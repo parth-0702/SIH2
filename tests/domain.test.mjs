@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { simulate, defaultScenario, validationMetrics, parseValidation, simulatedPrediction } from '../src/demo/domain.ts';
+test('referable confusion counts use grade 2 threshold',()=>{const m=validationMetrics([{truth:0,predicted:1},{truth:1,predicted:2},{truth:2,predicted:1},{truth:4,predicted:3}]);assert.deepEqual([m.tp,m.tn,m.fp,m.fn],[1,1,1,1]);assert.equal(m.sensitivity,.5);assert.equal(m.specificity,.5);});
+test('missing positive and confidence data produce unavailable metrics',()=>{const m=validationMetrics([{truth:0,predicted:0}]);assert.equal(m.sensitivity,null);assert.equal(m.ece,null);assert.equal(m.specificity,1);});
+test('malformed and empty CSV rows are rejected',()=>{for(const csv of ['truth,predicted\n','truth,predicted\n,2','truth,predicted\n5,1','truth,predicted,confidence\n1,1,2','truth,predicted\n1.5,2'])assert.throws(()=>parseValidation(csv));});
+test('CSV supports CRLF and confidence endpoints',()=>{const rows=parseValidation('truth,predicted,confidence\r\n0,0,1\r\n4,0,0');const m=validationMetrics(rows);assert.equal(m.ece,0);assert.equal(m.accuracy,.5);});
+test('all synthetic grades have a normalized distribution',()=>{for(let g=0;g<5;g++){const p=simulatedPrediction(g);assert.equal(p.probabilities.indexOf(Math.max(...p.probabilities)),g);assert.ok(Math.abs(p.probabilities.reduce((a,b)=>a+b,0)-1)<1e-10);assert.equal(p.source,'simulation');}});
+test('bandwidth restricts completion and retains backlog',()=>{const r=simulate({...defaultScenario,bandwidth:.1});assert.equal(r.bottleneck,'Bandwidth');assert.equal(r.completed,120);assert.equal(r.backlog,840);assert.equal(r.annual,30000);assert.equal(r.hourly.at(-1).reviewed,r.completed);});
+test('review and processing bottlenecks are independent',()=>{assert.equal(simulate({...defaultScenario,doctors:1,reviewSeconds:180}).bottleneck,'Clinical review');assert.equal(simulate({...defaultScenario,processing:60}).bottleneck,'Processing');});
+test('default annual volume conserves acquired cases',()=>{const r=simulate(defaultScenario);assert.equal(r.completed+r.backlog,r.demand);assert.equal(r.annual,240000);});
