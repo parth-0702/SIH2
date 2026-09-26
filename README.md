@@ -41,7 +41,7 @@ The official SIH page returned HTTP 403 during research. Requirement wording was
 
 ## Data and demo roles
 
-Cases persist in this browser under `retina-demo-v2`; the latest 12 are retained. Uploaded images are resized to at most 900 pixels on the long side. Use synthetic/non-sensitive data only. Storage failures are surfaced. JSON export includes the image and case history. Reset removes this demo's records after an in-app confirmation. This is not production storage, account authentication or a medical system. The patient view filters to approved cases; the role picker is explicitly a presentation tool, not a security boundary.
+Cases persist in this browser under `retina-demo-v2`; the latest 12 are retained. Uploaded images retain their original bytes; optional server enhancement is bounded to 1536 pixels on the long edge. Use synthetic/non-sensitive data only. Storage failures are surfaced. JSON export includes the image and case history. Reset removes this demo's records after an in-app confirmation. This is not production storage, account authentication or a medical system. The patient view filters to approved cases; the role picker is explicitly a presentation tool, not a security boundary.
 
 ## Optional trained-model service
 
@@ -52,11 +52,13 @@ To enable real uploaded-image grading, supply your trusted compatible five-class
 ```powershell
 python -m venv services/ml/.venv
 services/ml/.venv/Scripts/python -m pip install -r services/ml/requirements.txt
-$env:MODEL_PATH = 'C:/path/to/balanced_efficientnet_b4_dr.pth'
+# Default checkpoint: services/ml/models/balanced_efficientnet_b4_dr.pth
 services/ml/.venv/Scripts/python services/ml/app.py
 ```
 
-Alternatively place it at `services/ml/models/balanced_efficientnet_b4_dr.pth`. Class indices must be 0–4 in the order No DR, Mild, Moderate, Severe, Proliferative. Architecture and preprocessing must match the original training. Weights are loaded with `weights_only=True`. `/health` reports checkpoint presence (not readiness or validation); `/predict` returns an error if dependencies/weights are absent. Uploaded images are processed locally by this service only when Analyze is pressed. No random or fabricated predictions are returned for uploads. The custom bridge returns final-feature Grad-CAM and uncalibrated probabilities. Browser overlays use the same aspect ratio as the original image; the model input is resized to 380×380. Do not expose this unauthenticated demo service publicly.
+Alternatively place it at `services/ml/models/balanced_efficientnet_b4_dr.pth`. Class indices must be 0–4 in the order No DR, Mild, Moderate, Severe, Proliferative, from `shared/dr-grades.json`. Architecture and preprocessing must match the original training. Weights are loaded with `weights_only=True`. No public download URL for that checkpoint is recorded here. `services/ml/train.py --confirm` can train one from validated APTOS or IDRiD labels; it does not run on startup. `/health` reports APTOS, DR, vessel and lesion files as AVAILABLE or MISSING. AVAILABLE means the file was found, not that inference was verified. `/predict` returns an error if dependencies or weights are absent, and it returns recapture instead of a grade when server-side quality is UNGRADABLE. Uploaded images are processed locally by this service only when Analyze is pressed. Demonstration samples stay behind an explicit checkbox and never supply the grade for an uploaded image. The bridge returns final-feature Grad-CAM from that forward pass and uncalibrated probabilities. Browser overlays use the same aspect ratio as the original image; the model input is resized to 380×380. Do not expose this unauthenticated demo service publicly.
+
+APTOS setup is `python services/ml/setup_aptos.py`, then `python services/ml/validate.py dataset aptos2019`. Details are in `data/README.md`.
 
 ## MATLAB and Simulink
 
@@ -69,3 +71,37 @@ In MATLAB with Simulink, call `buildWorkflow` or `buildWorkflow('workflow-scenar
 Production build and TypeScript checks pass. Eight automated tests cover referable metrics, missing-class denominators, CSV validation, calibration endpoints, all five demo probability distributions, bandwidth/review/processing bottlenecks, and conservation of throughput/backlog. Python service files pass syntax compilation. Real inference and MATLAB/Simulink execution remain unverified because the required model and MATLAB runtime are absent.
 
 Browser verification: synthetic upload/check/enhance/grading; clinician grade override preserves the original prediction; approval and patient report visibility; persistence after reload; poor-quality and non-fundus rejection; evidence toggles; CSV confusion matrix; bandwidth slider produces 120 completed and 840 backlog/day; 390px mobile layout has no horizontal overflow; no browser console errors observed. Approved HTML reports were downloaded and found on disk. The optional API passed health, unsupported-type, corrupt-image and missing-model response checks (`python tests/ml_contract.py`, requires installed Python dependencies and httpx). Full real-model inference remains untested.
+
+## Asset integration update
+
+Model contracts and drop-in paths: [services/ml/models/README.md](services/ml/models/README.md).
+Dataset layouts and manifests: [data/README.md](data/README.md).
+The shared five-class mapping is `shared/dr-grades.json`. Relative model/data
+paths resolve from the repository root. `/predict` now applies server-side quality
+checks before loading the classifier: GOOD/BORDERLINE continue; UNGRADABLE returns
+422 with recapture feedback and no prediction. Quality remains heuristic. Existing
+browser enhancement is retained; enhanced images preserve their aspect ratio.
+The service does not automatically apply new preprocessing incompatible with the
+classifier's training contract. Validate the optional enhancement
+choices against your training before using real field images.
+
+Responses persist checkpoint version, server quality and optional mask results in
+cases/reports. Optional TorchScript masks are shown only when actually computed;
+missing/error status is explicit. Grad-CAM remains model-derived and scores remain
+uncalibrated. No performance targets have been claimed as achieved.
+
+Checks (use your Python environment with requirements.txt installed):
+
+```sh
+npm test
+npm run build
+python tests/ml_contract.py
+python tests/datasets_test.py
+python services/ml/validate.py dataset aptos2019
+python services/ml/validate.py model --sample path/to/fundus.png
+```
+
+API contract tests additionally require `httpx`. The dataset tests use tiny generated
+fixtures and do not require downloads. Actual model inference and MATLAB/Simulink
+must still be verified with supplied assets/runtimes. Earlier browser verification
+above describes the original demo; it is not a new UI verification of this update.

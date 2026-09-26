@@ -14,6 +14,7 @@ Recreates the exact model architecture from the training notebook:
 
 import os
 import io
+import hashlib
 import torch
 import torch.nn as nn
 from torchvision import transforms
@@ -31,6 +32,56 @@ from config import (
 )
 
 
+def build_transforms() -> transforms.Compose:
+    """RGB resize and ImageNet normalization. This is the classifier contract."""
+    return transforms.Compose([
+        transforms.Resize(IMAGE_SIZE),
+        transforms.ToTensor(),
+        transforms.Normalize(mean=NORMALIZE_MEAN, std=NORMALIZE_STD),
+    ])
+
+
+def build_classifier() -> nn.Module:
+    """EfficientNet-B4 with Dropout(0.4) and a 5-logit head. No pretrained weights."""
+    model = efficientnet_b4(weights=None)
+    num_features = model.classifier[1].in_features
+    model.classifier = nn.Sequential(
+        nn.Dropout(p=0.4, inplace=True),
+        nn.Linear(num_features, 5),
+    )
+    return model
+
+
+def explain(model: nn.Module, tensor: torch.Tensor):
+    """Grad-CAM at features[-1] for the predicted class of the first image.
+
+    The heatmap is the ReLU of the gradient-weighted activations for that pass.
+    """
+    if tensor.ndim != 4 or tensor.shape[1] != 3:
+        raise ValueError('Expected a batch of RGB tensors.')
+    activations = []
+
+    def capture(_module, _inputs, output):
+        activations.append(output)
+
+    handle = model.features[-1].register_forward_hook(capture)
+    try:
+        model.zero_grad(set_to_none=True)
+        logits = model(tensor)
+        if tuple(logits.shape) != (tensor.shape[0], 5) or not torch.isfinite(logits).all():
+            raise ValueError('Classifier must return five finite logits.')
+        if not activations:
+            raise RuntimeError('Grad-CAM hook did not capture features[-1].')
+        grade = int(logits[0].argmax().item())
+        gradients = torch.autograd.grad(logits[0, grade], activations[0])[0]
+        cam = torch.relu((gradients.mean(dim=(2, 3), keepdim=True) * activations[0]).sum(dim=1))[0]
+        cam = cam.detach().cpu().numpy()
+        cam = (cam - cam.min()) / max(float(cam.max() - cam.min()), 1e-8)
+        return logits.detach(), grade, cam
+    finally:
+        handle.remove()
+
+
 class DRInferenceEngine:
     """Singleton Inference Engine for Diabetic Retinopathy Classification."""
 
@@ -43,6 +94,8 @@ class DRInferenceEngine:
 
     def _select_device(self) -> torch.device:
         """Select CUDA if available, MPS for Apple Silicon (if supported), else CPU."""
+        if os.getenv('ML_DEVICE') == 'cpu':
+            return torch.device('cpu')
         if torch.cuda.is_available():
             device = torch.device("cuda")
         elif torch.backends.mps.is_available():
@@ -53,11 +106,7 @@ class DRInferenceEngine:
 
     def _build_transforms(self) -> transforms.Compose:
         """Preprocessing pipeline matching the training pipeline exactly."""
-        return transforms.Compose([
-            transforms.Resize(IMAGE_SIZE),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=NORMALIZE_MEAN, std=NORMALIZE_STD),
-        ])
+        return build_transforms()
 
     def _load_model(self) -> None:
         """Construct the EfficientNet-B4 architecture and load state_dict."""
@@ -68,19 +117,13 @@ class DRInferenceEngine:
             )
 
         print(f"Loading EfficientNet-B4 architecture on {self.device}...")
-        # Instantiate base EfficientNet-B4
-        model = efficientnet_b4(weights=None)
-
-        # Replace classifier head with exact 5-class dropout + linear architecture
-        num_features = model.classifier[1].in_features
-        model.classifier = nn.Sequential(
-            nn.Dropout(p=0.4, inplace=True),
-            nn.Linear(num_features, 5)
-        )
+        model = build_classifier()
 
         # Load weights
         print(f"Loading state_dict from: {self.model_path}...")
         state_dict = torch.load(self.model_path, map_location=self.device, weights_only=True)
+        if isinstance(state_dict, dict) and 'state_dict' in state_dict:
+            state_dict = state_dict['state_dict']
         missing_keys, unexpected_keys = model.load_state_dict(state_dict)
 
         if missing_keys or unexpected_keys:
@@ -89,6 +132,11 @@ class DRInferenceEngine:
         model = model.to(self.device)
         model.eval()
         self.model = model
+        digest = hashlib.sha256()
+        with open(self.model_path, 'rb') as checkpoint:
+            for block in iter(lambda: checkpoint.read(1024 * 1024), b''):
+                digest.update(block)
+        self.model_version = 'efficientnet-b4:' + digest.hexdigest()[:16]
 
         print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
         print("  RetinaCare AI — EfficientNet-B4 Loaded Successfully")
@@ -122,6 +170,8 @@ class DRInferenceEngine:
         # 3. Model inference with torch.no_grad()
         with torch.no_grad():
             logits = self.model(tensor_batch)
+            if tuple(logits.shape) != (1, 5) or not torch.isfinite(logits).all():
+                raise ValueError('Classifier must return five finite logits.')
             probabilities = torch.softmax(logits, dim=1).squeeze(0)
 
         # 4. Extract metrics
@@ -145,13 +195,15 @@ class DRInferenceEngine:
             "confidence": round(confidence, 4),
             "classProbabilities": class_probabilities,
             "referable": is_referable,
-            "referableProbability": round(referable_prob, 4),
+            "referableProbability": referable_prob,
             "imageMetadata": {
                 "originalFormat": pil_image.format if hasattr(pil_image, "format") else "RGB",
                 "originalWidth": pil_image.width,
                 "originalHeight": pil_image.height,
             },
             "disclaimer": "AI prediction is a screening aid and requires doctor review.",
+            "modelVersion": self.model_version,
+            "calibrated": False,
         }
 
 

@@ -7,10 +7,13 @@ export async function readUpload(file: File) {
   try {
     const image = await loadImage(url);
     if (image.width < 128 || image.height < 128) throw new Error('Image must be at least 128 × 128 pixels.');
-    const canvas = document.createElement('canvas'); const ratio = Math.min(1, 900 / Math.max(image.width, image.height));
-    canvas.width = Math.round(image.width * ratio); canvas.height = Math.round(image.height * ratio);
-    canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/jpeg', .82);
+    if (image.width * image.height > 25_000_000) throw new Error('Image exceeds 25 megapixels.');
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('Could not read image.'));
+      reader.readAsDataURL(file);
+    });
   } finally { URL.revokeObjectURL(url); }
 }
 export async function assess(src: string): Promise<Quality> {
@@ -45,5 +48,10 @@ export async function enhance(src: string) {
     const top = maps[y0 * 8 + x0][v] * (1 - fx) + maps[y0 * 8 + Math.min(7, x0 + 1)][v] * fx; const bottom = maps[Math.min(7, y0 + 1) * 8 + x0][v] * (1 - fx) + maps[Math.min(7, y0 + 1) * 8 + Math.min(7, x0 + 1)][v] * fx;
     const gain = v < 15 ? 1 : (top * (1 - fy) + bottom * fy) / Math.max(1, v); for (let channel = 0; channel < 3; channel++) frame.data[i * 4 + channel] = original[i * 4 + channel] * gain;
   }
-  c.putImageData(frame, 0, 0); return canvas.toDataURL('image/jpeg', .85);
+  c.putImageData(frame, 0, 0);
+  // Restore the source aspect ratio so computed masks align with the original.
+  const output = document.createElement('canvas');
+  output.width = image.width; output.height = image.height;
+  output.getContext('2d')!.drawImage(canvas, 0, 0, output.width, output.height);
+  return output.toDataURL('image/jpeg', .85);
 }
