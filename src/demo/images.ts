@@ -28,7 +28,7 @@ export async function assess(src: string): Promise<Quality> {
   const field = Math.round(Math.min(100, count / gray.length / .65 * 100));
   const score = Math.round((focus + illumination + field) / 3);
   const status = focus < 15 || illumination < 25 || field < 25 || red / (count || 1) < .2 ? 'ungradeable' : focus < 45 || illumination < 60 || field < 65 ? 'borderline' : 'adequate';
-  const feedback = []; if (focus < 45) feedback.push('Refocus the camera and keep the eye steady.'); if (illumination < 60) feedback.push('Adjust illumination and avoid glare.'); if (field < 65) feedback.push('Centre the retina and capture the full field.'); if (red / (count || 1) < .2) feedback.push('Image does not resemble a colour fundus photograph.');
+  const feedback = []; if (focus < 45) feedback.push('Refocus the camera and keep the eye steady.'); if (illumination < 60) feedback.push('Adjust illumination and avoid glare.'); if (field < 25) feedback.push('Image is not gradable because retinal field of view is insufficient. Please recapture with the camera centred and the retina filling the field.'); else if (field < 65) feedback.push('Centre the retina and capture the full field.'); if (red / (count || 1) < .2) feedback.push('Image does not resemble a colour fundus photograph.');
   return { focus, illumination, field, score, status, feedback };
 }
 // Tile-based clipped histogram equalization, illumination normalization and 3×3 denoising.

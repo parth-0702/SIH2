@@ -1,8 +1,19 @@
 # External model contracts
 
-CPU setup: install `torch torchvision` from https://download.pytorch.org/whl/cpu
-and the remaining packages in `services/ml/requirements.txt` into your environment.
-Set `ML_DEVICE=cpu` to explicitly force CPU. Run `python services/ml/app.py` from
+CPU setup: install `torch torchvision` from https://download.pytorch.org/whl/cpu.
+This machine's driver (CUDA 13.1) and RTX 2050 instead use the CUDA 13.0 build,
+which includes Turing GPUs:
+
+```sh
+python -m pip install torch==2.14.0 torchvision==0.29.0 --index-url https://download.pytorch.org/whl/cu130
+python -m pip install --force-reinstall --no-deps torchvision==0.29.0 --index-url https://download.pytorch.org/whl/cu130
+```
+
+The second command is required so pip does not keep a `+cpu` torchvision that
+already satisfies `0.29.0`. Install the remaining packages in
+`services/ml/requirements.txt` into the same environment. The service uses CUDA
+when `torch.cuda.is_available()` is true. Set `ML_DEVICE=cpu` to force CPU.
+The RTX 2050 has 4 GB of VRAM, so training needs a small batch. Run `python services/ml/app.py` from
 that environment. Health reports presence/dependencies, never assumes a checkpoint
 is loadable merely because its file exists. Real uploads preserve original bytes;
 optional server enhancement applies median denoising, illumination normalization
@@ -16,16 +27,27 @@ classifier must be Dropout(0.4) + Linear(1792, 5), in grade order 0–4. Input i
 380×380, ImageNet normalization as defined in `../config.py`. No arbitrary pickle
 or MATLAB `.mat` model is accepted. The checkpoint hash identifies its version.
 
-Optional: `vessel_segmentation/model.ts` and `lesion_detection/model.ts`, trusted
-TorchScript modules. Input: float32 RGB `[1,3,512,512]` in [0,1], no normalization.
-Output: finite probabilities `[1,C,512,512]`, C=1 for vessels; C=4 for lesions in
-order microaneurysms, exudates, hemorrhages, neovascularization. Export a wrapper
-matching this contract if your architecture uses different preprocessing/logits.
-Masks use threshold 0.5. Missing modules return `not_installed`; failures return
-`error`, never empty detections presented as negative findings. No metrics are
-available without reference annotations. These are integration interfaces, not
-trained detectors. Optic-disc/fovea localization remains the existing MATLAB
-candidate scaffold; no trained localization model is claimed.
+Optional TorchScript modules. Input: float32 RGB in [0,1], no ImageNet
+normalization. Masks use threshold 0.5. Missing modules return `not_installed`;
+failures return `error`, never empty detections presented as negative findings.
+
+- `vessel_segmentation/model.ts`: `[1,1,512,512]` vessel probability. Trained by
+  `python services/ml/train_structures.py` on DRIVE training images. Official
+  DRIVE test vessel masks are not in this download, so vessel scores are an
+  image holdout of the 20 training images.
+- `lesion_detection/model.ts`: four channels in the order microaneurysms,
+  exudates, hemorrhages, neovascularization, if you supply that contract.
+- `lesion_detection/idrid.ts`: used when `model.ts` is absent. Four channels:
+  microaneurysms, hemorrhages, hard exudates (exposed as `exudates`), soft
+  exudates. Neovascularization is not predicted; IDRiD has no such masks.
+- `optic_disc/model.ts`: `[1,1,512,512]` optic-disc probability.
+- `localization/model.ts`: input `[1,3,128,128]`, output four sigmoid values
+  (disc x, disc y, fovea x, fovea y), normalized to the image.
+
+`train_structures.py` trains these on CPU from IDRiD and DRIVE and writes
+`structures_eval.json`. That file is the measured score, not a clinical claim.
+MATLAB `retinaPipeline.m` still builds heuristic candidate masks and is separate
+from these weights.
 
 Override paths with MODEL_PATH, VESSEL_MODEL_PATH, LESION_MODEL_PATH environment
 variables. Relative paths resolve from the project root regardless of working

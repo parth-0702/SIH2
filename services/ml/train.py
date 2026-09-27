@@ -76,6 +76,18 @@ def dry_run(name, root=None, limit=1):
     }
 
 
+def select_device():
+    import os
+    import torch
+    if os.getenv('ML_DEVICE') == 'cpu':
+        return torch.device('cpu')
+    if torch.cuda.is_available():
+        return torch.device('cuda')
+    if hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
+        return torch.device('mps')
+    return torch.device('cpu')
+
+
 def _fit(records, epochs, batch_size, lr, output, holdout_fraction):
     import torch
     from PIL import Image
@@ -84,12 +96,17 @@ def _fit(records, epochs, batch_size, lr, output, holdout_fraction):
     from config import CLASS_LABELS
     from evaluate import classification
     from inference import build_classifier, build_transforms
+    device = select_device()
+    print(f'device: {device}', flush=True)
+    if device.type == 'cuda':
+        print(f'gpu: {torch.cuda.get_device_name(0)}', flush=True)
     transform = build_transforms()
     holdout = []
     train_records = records
     image_level = not any(record.get('patient_id') for record in records)
     if holdout_fraction is not None:
         train_records, holdout = assign_holdout(records, holdout_fraction)
+        print(f'split: train {len(train_records)} holdout {len(holdout)}', flush=True)
         if image_level:
             print('WARNING: this holdout is image-level. Public APTOS files do not identify patients, so the same patient may occur on both sides.')
 
@@ -105,9 +122,9 @@ def _fit(records, epochs, batch_size, lr, output, holdout_fraction):
             return tensor, record['grade']
 
     counts = [sum(record['grade'] == grade for record in train_records) for grade in CLASS_LABELS]
-    weights = torch.tensor([sum(counts) / (len(CLASS_LABELS) * max(count, 1)) for count in counts], dtype=torch.float32)
+    weights = torch.tensor([sum(counts) / (len(CLASS_LABELS) * max(count, 1)) for count in counts], dtype=torch.float32, device=device)
     loader = DataLoader(Eyes(train_records), batch_size=batch_size, shuffle=True)
-    model = build_classifier()
+    model = build_classifier().to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
     loss_fn = nn.CrossEntropyLoss(weight=weights)
     model.train()
@@ -116,6 +133,7 @@ def _fit(records, epochs, batch_size, lr, output, holdout_fraction):
         total = 0.0
         seen = 0
         for inputs, target in loader:
+            inputs, target = inputs.to(device), target.to(device)
             optimizer.zero_grad(set_to_none=True)
             logits = model(inputs)
             if tuple(logits.shape) != (inputs.shape[0], 5):
@@ -134,7 +152,7 @@ def _fit(records, epochs, batch_size, lr, output, holdout_fraction):
         with torch.no_grad():
             for record in holdout:
                 with Image.open(record['image']) as image:
-                    logits = model(transform(image.convert('RGB')).unsqueeze(0))
+                    logits = model(transform(image.convert('RGB')).unsqueeze(0).to(device))
                 probabilities = torch.softmax(logits, dim=1)[0]
                 scored.append({'truth': record['grade'], 'predicted': int(probabilities.argmax()), 'referableProbability': float(sum(probabilities[grade] for grade in (2, 3, 4)))})
         holdout_metrics = classification(scored)
@@ -146,6 +164,7 @@ def _fit(records, epochs, batch_size, lr, output, holdout_fraction):
         'grades': [CLASS_LABELS[grade] for grade in range(5)],
         'preprocessing': 'Resize 380, ImageNet normalization, no enhancement',
         'classCounts': counts,
+        'device': str(device),
         'epochs': epochs,
         'history': history,
         'patientLevelSeparation': not image_level,

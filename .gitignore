@@ -8,6 +8,7 @@ __pycache__/
 *.pyc
 .venv/
 .uv-cache/
+services/ml/.cache/
 services/ml/models/*
 !services/ml/models/README.md
 data/*

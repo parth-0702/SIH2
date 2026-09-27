@@ -52,6 +52,7 @@ def assess(image):
     if min(image.size) < 128: feedback.append('Capture at least 128 x 128 pixels.')
     if focus < 45: feedback.append('Refocus the camera and keep the eye steady.')
     if illumination < 60: feedback.append('Adjust illumination and avoid glare.')
-    if coverage < 65: feedback.append('Centre the retina and capture the full field.')
+    if coverage < 25: feedback.append('Image is not gradable because retinal field of view is insufficient. Please recapture with the camera centred and the retina filling the field.')
+    elif coverage < 65: feedback.append('Centre the retina and capture the full field.')
     if red < .2: feedback.append('Image does not resemble a colour fundus photograph.')
     return dict(status=status, focus=focus, illumination=illumination, field=coverage, feedback=feedback, thresholdsValidated=False)

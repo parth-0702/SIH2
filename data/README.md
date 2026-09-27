@@ -85,6 +85,19 @@ precision/recall/F1 and rank-based ROC-AUC. Segmentation reports per-image Dice,
 IoU, sensitivity and specificity only for annotated categories. Undefined ratios
 are null. Missing assets fail explicitly. No benchmark performance is precomputed.
 
+## Measured local inventory
+
+Counted from the folders on this machine. These counts are file and CSV checks, not model performance.
+
+| Dataset | Role | Images / annotations | Split used by this project |
+| --- | --- | --- | --- |
+| APTOS 2019 | Five-class DR grades 0–4 | `train.csv` 3,662 unique ids, grades {0: 1805, 1: 370, 2: 999, 3: 193, 4: 295}; `train_images` 3,662 PNG, 0 missing, 0 extra. `test.csv` 1,928 ids, 0 overlap with train, no diagnosis | Deterministic image-level holdout: 2,913 train / 749 holdout. Not patient-disjoint. Public test is not scored |
+| IDRiD disease grading | Indian DR grades, not used to train the EfficientNet | 413 training images, 103 test images, `Retinopathy grade` | Official grading folders. Macular-edema risk is not a DR grade |
+| IDRiD segmentation | Microaneurysms, haemorrhages, hard exudates, soft exudates, optic disc | 54 train / 27 test images. Masks: MA 54/27, haemorrhages 53/27, hard exudates 54/27, soft exudates 26/14, optic disc 54/27 | Official test folders for lesion and disc scores. Missing soft-exudate files are ignored, not treated as negatives |
+| IDRiD localization | Optic disc and fovea coordinates | 413 train / 103 test images and markup CSVs | Official localization test set for pixel error |
+| DRIVE | Vessel segmentation | 20 training images, 20 vessel manuals, 20 FOV masks, 565×584. 20 test images and 20 FOV masks. 0 official test vessel manuals | Image holdout of the 20 training images. Official test vessel scores are not available |
+| Messidor-2 | External validation | Folder exists and contains 0 files | External validation pending — Messidor-2 access unavailable. Not substituted |
+
 Run `python services/ml/validate.py dataset aptos2019` (or idrid, drive, messidor2).
 `--root <folder>` selects a particular subset. Validation decodes one image at a
 time, checks label ranges, every referenced mask, matching dimensions, duplicate

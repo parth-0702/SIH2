@@ -134,7 +134,9 @@ class Contracts(unittest.TestCase):
 
     def test_recapture_and_missing_optional_models(self):
         image = Image.new('RGB', (256, 256))
-        self.assertEqual(assess(image)['status'], 'UNGRADABLE')
+        quality = assess(image)
+        self.assertEqual(quality['status'], 'UNGRADABLE')
+        self.assertTrue(any('field of view is insufficient' in item for item in quality['feedback']))
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as folder, patch('structures.VESSEL_MODEL_PATH', Path(folder) / 'absent.ts'):
             result = analyze(image, 'vessels')
