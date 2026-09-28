@@ -138,13 +138,13 @@ class DRInferenceEngine:
                 digest.update(block)
         self.model_version = 'efficientnet-b4:' + digest.hexdigest()[:16]
 
-        print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-        print("  RetinaCare AI — EfficientNet-B4 Loaded Successfully")
-        print(f"  Classes    : 5 (0: No DR, 1: Mild, 2: Moderate, 3: Severe, 4: Proliferative)")
+        print("-" * 53)
+        print("  RetinaCare AI - EfficientNet-B4 loaded")
+        print("  Classes    : 5 (0 No DR, 1 Mild, 2 Moderate, 3 Severe, 4 Proliferative)")
         print(f"  Input size : {IMAGE_SIZE[0]}x{IMAGE_SIZE[1]}")
         print(f"  Device     : {self.device}")
         print(f"  Model Path : {self.model_path}")
-        print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+        print("-" * 53)
 
     def predict(self, image_bytes: bytes) -> Dict[str, Any]:
         """

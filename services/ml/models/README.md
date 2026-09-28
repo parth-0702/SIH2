@@ -27,27 +27,19 @@ classifier must be Dropout(0.4) + Linear(1792, 5), in grade order 0–4. Input i
 380×380, ImageNet normalization as defined in `../config.py`. No arbitrary pickle
 or MATLAB `.mat` model is accepted. The checkpoint hash identifies its version.
 
-Optional TorchScript modules. Input: float32 RGB in [0,1], no ImageNet
-normalization. Masks use threshold 0.5. Missing modules return `not_installed`;
-failures return `error`, never empty detections presented as negative findings.
-
-- `vessel_segmentation/model.ts`: `[1,1,512,512]` vessel probability. Trained by
-  `python services/ml/train_structures.py` on DRIVE training images. Official
-  DRIVE test vessel masks are not in this download, so vessel scores are an
-  image holdout of the 20 training images.
-- `lesion_detection/model.ts`: four channels in the order microaneurysms,
-  exudates, hemorrhages, neovascularization, if you supply that contract.
-- `lesion_detection/idrid.ts`: used when `model.ts` is absent. Four channels:
-  microaneurysms, hemorrhages, hard exudates (exposed as `exudates`), soft
-  exudates. Neovascularization is not predicted; IDRiD has no such masks.
-- `optic_disc/model.ts`: `[1,1,512,512]` optic-disc probability.
-- `localization/model.ts`: input `[1,3,128,128]`, output four sigmoid values
-  (disc x, disc y, fovea x, fovea y), normalized to the image.
-
-`train_structures.py` trains these on CPU from IDRiD and DRIVE and writes
-`structures_eval.json`. That file is the measured score, not a clinical claim.
-MATLAB `retinaPipeline.m` still builds heuristic candidate masks and is separate
-from these weights.
+Optional TorchScript modules, already trained on the local DRIVE and IDRiD
+files and scored in `structures_eval.json`: `vessel_segmentation/model.ts`,
+`lesion_detection/idrid.ts`, `optic_disc/model.ts`, and `localization/model.ts`.
+Vessel, lesion, and optic-disc input is float32 RGB `[1,3,512,512]` in [0,1].
+Localization input is `[1,3,128,128]` and returns four normalized coordinates
+(disc x, disc y, fovea x, fovea y). Lesion channels are microaneurysms,
+hemorrhages, hard exudates, soft exudates. Neovascularization is not an output.
+Hard exudates are shown on the exudates layer. Masks use threshold 0.5. On the
+recorded evaluation that threshold produced no positive lesion pixels (Dice 0).
+A probability below 0.5 is not reported as a confirmed absence. Missing modules
+return `not_installed`; failures return `error`. These scores are not clinical
+validation. The MATLAB file `public/matlab/retinaPipeline.m` remains a separate
+heuristic scaffold and is not the Python inference path.
 
 Override paths with MODEL_PATH, VESSEL_MODEL_PATH, LESION_MODEL_PATH environment
 variables. Relative paths resolve from the project root regardless of working
@@ -60,7 +52,7 @@ training is explicit and writes a real state dict only when you confirm it:
 
 ```sh
 python services/ml/train.py --dataset aptos2019 --dry-run
-python services/ml/train.py --dataset aptos2019 --confirm --epochs 5 --output services/ml/models/balanced_efficientnet_b4_dr.pth
+python services/ml/train.py --dataset aptos2019 --root data/aptos2019-blindness-detection --confirm --epochs 15 --batch-size 2 --holdout-fraction 0.2 --output services/ml/models/balanced_efficientnet_b4_dr.pth --overwrite
 ```
 
 `--dry-run` checks preprocessing, five logits and Grad-CAM shapes on random

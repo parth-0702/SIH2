@@ -18,7 +18,7 @@ MODEL_PATH = str(project_path(os.getenv("MODEL_PATH", "services/ml/models/balanc
 DATA_ROOT = project_path(os.getenv("DATA_ROOT", "data"))
 # Optional trusted TorchScript segmentation models; contract in models/README.md.
 VESSEL_MODEL_PATH = project_path(os.getenv("VESSEL_MODEL_PATH", "services/ml/models/vessel_segmentation/model.ts"))
-LESION_MODEL_PATH = project_path(os.getenv("LESION_MODEL_PATH", "services/ml/models/lesion_detection/model.ts"))
+LESION_MODEL_PATH = project_path(os.getenv("LESION_MODEL_PATH", "services/ml/models/lesion_detection/idrid.ts"))
 
 # Service Config
 HOST = os.getenv("ML_HOST", "127.0.0.1")

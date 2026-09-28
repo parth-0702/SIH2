@@ -1,4 +1,13 @@
-# External datasets (not included)
+# External datasets (downloaded locally, not committed)
+
+Local inventory checked on this machine:
+
+| Dataset | Role | What is present |
+|---|---|---|
+| APTOS 2019 `data/aptos2019-blindness-detection` | Five-class DR grading | 3,662 `train.csv` rows and 3,662 `train_images`. Grades: 0=1,805, 1=370, 2=999, 3=193, 4=295. Every training id has a PNG. 1,928 `test_images` have no diagnosis. `id_code` is an image id, not a patient id. The trainer holds out 20% of the labelled images by SHA-256. `validate.py dataset aptos2019 --root` this folder decoded 5,590 images with status PASS. Health also accepts `data/aptos2019`. |
+| IDRiD `data/idrid` | Grading, lesions, disc, fovea | Disease grading: 413 training and 103 testing images, with retinopathy-grade CSVs. Segmentation: 54 training and 27 testing images. Training masks: microaneurysms 54, hemorrhages 53, hard exudates 54, soft exudates 26, optic disc 54. Testing masks: 27, 27, 27, 14, 27. Localization: 413/103 images and optic-disc and fovea centre files. Macular-edema risk is not used as a DR grade. Neovascularization masks are not in this download. |
+| DRIVE `data/drive` | Vessel segmentation only | 20 training images, 20 manual vessel masks, 20 FOV masks. 20 test images and 20 test FOV masks. Official test vessel manuals are not in this copy. |
+| Messidor-2 `data/Messidor-2` | External validation | The folder is empty. External validation pending — Messidor-2 access unavailable. |
 
 Official sources from the SIH statement:
 
@@ -84,19 +93,6 @@ coverage, five-class accuracy/confusion matrix, referable sensitivity/specificit
 precision/recall/F1 and rank-based ROC-AUC. Segmentation reports per-image Dice,
 IoU, sensitivity and specificity only for annotated categories. Undefined ratios
 are null. Missing assets fail explicitly. No benchmark performance is precomputed.
-
-## Measured local inventory
-
-Counted from the folders on this machine. These counts are file and CSV checks, not model performance.
-
-| Dataset | Role | Images / annotations | Split used by this project |
-| --- | --- | --- | --- |
-| APTOS 2019 | Five-class DR grades 0–4 | `train.csv` 3,662 unique ids, grades {0: 1805, 1: 370, 2: 999, 3: 193, 4: 295}; `train_images` 3,662 PNG, 0 missing, 0 extra. `test.csv` 1,928 ids, 0 overlap with train, no diagnosis | Deterministic image-level holdout: 2,913 train / 749 holdout. Not patient-disjoint. Public test is not scored |
-| IDRiD disease grading | Indian DR grades, not used to train the EfficientNet | 413 training images, 103 test images, `Retinopathy grade` | Official grading folders. Macular-edema risk is not a DR grade |
-| IDRiD segmentation | Microaneurysms, haemorrhages, hard exudates, soft exudates, optic disc | 54 train / 27 test images. Masks: MA 54/27, haemorrhages 53/27, hard exudates 54/27, soft exudates 26/14, optic disc 54/27 | Official test folders for lesion and disc scores. Missing soft-exudate files are ignored, not treated as negatives |
-| IDRiD localization | Optic disc and fovea coordinates | 413 train / 103 test images and markup CSVs | Official localization test set for pixel error |
-| DRIVE | Vessel segmentation | 20 training images, 20 vessel manuals, 20 FOV masks, 565×584. 20 test images and 20 FOV masks. 0 official test vessel manuals | Image holdout of the 20 training images. Official test vessel scores are not available |
-| Messidor-2 | External validation | Folder exists and contains 0 files | External validation pending — Messidor-2 access unavailable. Not substituted |
 
 Run `python services/ml/validate.py dataset aptos2019` (or idrid, drive, messidor2).
 `--root <folder>` selects a particular subset. Validation decodes one image at a

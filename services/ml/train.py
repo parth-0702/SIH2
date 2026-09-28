@@ -88,7 +88,7 @@ def select_device():
     return torch.device('cpu')
 
 
-def _fit(records, epochs, batch_size, lr, output, holdout_fraction):
+def _fit(records, epochs, batch_size, lr, output, holdout_fraction, resume=False):
     import torch
     from PIL import Image
     from torch import nn
@@ -106,7 +106,6 @@ def _fit(records, epochs, batch_size, lr, output, holdout_fraction):
     image_level = not any(record.get('patient_id') for record in records)
     if holdout_fraction is not None:
         train_records, holdout = assign_holdout(records, holdout_fraction)
-        print(f'split: train {len(train_records)} holdout {len(holdout)}', flush=True)
         if image_level:
             print('WARNING: this holdout is image-level. Public APTOS files do not identify patients, so the same patient may occur on both sides.')
 
@@ -127,9 +126,23 @@ def _fit(records, epochs, batch_size, lr, output, holdout_fraction):
     model = build_classifier().to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
     loss_fn = nn.CrossEntropyLoss(weight=weights)
-    model.train()
+    output = Path(output)
+    partial = output.with_name(output.stem + '.partial.pth')
     history = []
-    for epoch in range(epochs):
+    start_epoch = 0
+    if resume and partial.is_file():
+        saved = torch.load(partial, map_location=device, weights_only=False)
+        if saved.get('counts') != counts or saved.get('epochs') != epochs:
+            raise ValueError('Partial checkpoint does not match this dataset split or epoch count. Refusing to resume.')
+        model.load_state_dict(saved['model'])
+        optimizer.load_state_dict(saved['optimizer'])
+        history = saved['history']
+        start_epoch = int(saved['epoch'])
+        print(f'resumed at epoch {start_epoch}/{epochs} from {partial}', flush=True)
+    elif resume:
+        print('no partial checkpoint; starting from randomly initialized weights', flush=True)
+    model.train()
+    for epoch in range(start_epoch, epochs):
         total = 0.0
         seen = 0
         for inputs, target in loader:
@@ -145,6 +158,8 @@ def _fit(records, epochs, batch_size, lr, output, holdout_fraction):
             seen += inputs.shape[0]
         history.append({'epoch': epoch + 1, 'meanLoss': total / max(seen, 1)})
         print(f'epoch {epoch + 1}/{epochs} meanLoss {history[-1]["meanLoss"]:.4f}', flush=True)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        torch.save({'model': model.state_dict(), 'optimizer': optimizer.state_dict(), 'epoch': epoch + 1, 'epochs': epochs, 'history': history, 'counts': counts}, partial)
     model.eval()
     holdout_metrics = None
     if holdout:
@@ -156,7 +171,6 @@ def _fit(records, epochs, batch_size, lr, output, holdout_fraction):
                 probabilities = torch.softmax(logits, dim=1)[0]
                 scored.append({'truth': record['grade'], 'predicted': int(probabilities.argmax()), 'referableProbability': float(sum(probabilities[grade] for grade in (2, 3, 4)))})
         holdout_metrics = classification(scored)
-    output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     torch.save(model.state_dict(), output)
     meta = {
@@ -190,6 +204,7 @@ def main():
     parser.add_argument('--holdout-fraction', type=float)
     parser.add_argument('--output', type=Path, default=Path(MODEL_PATH))
     parser.add_argument('--overwrite', action='store_true')
+    parser.add_argument('--resume-partial', action='store_true', help='Continue a same-split partial checkpoint. A missing partial file still starts from random weights.')
     args = parser.parse_args()
     try:
         if args.dry_run:
@@ -204,7 +219,7 @@ def main():
             raise FileExistsError(f'Refusing to overwrite {args.output}. Pass --overwrite to replace it.')
         records, info = labelled_training_records(args.dataset, args.root)
         print(info.get('patientIdentifier', ''))
-        meta = _fit(records, args.epochs, args.batch_size, args.lr, args.output, args.holdout_fraction)
+        meta = _fit(records, args.epochs, args.batch_size, args.lr, args.output, args.holdout_fraction, resume=args.resume_partial)
         print(json.dumps({key: meta[key] for key in ('checkpoint', 'patientLevelSeparation', 'clinicallyValidated', 'classCounts')}, indent=2))
         return 0
     except Exception as exc:

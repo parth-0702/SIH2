@@ -214,17 +214,31 @@ def _mask_indexes(root):
         note = 'Multiple exudate folders were found. exudates_mask was not assigned.'
     return groups, note
 
-def _match_mask(files, image_id):
+def _match_mask(files, image_id, split=None):
     exact = [path for path in files if path.stem == image_id]
-    if len(exact) == 1:
-        return exact[0]
-    if len(exact) > 1:
-        raise ValueError(f'Ambiguous masks for {image_id}: {exact}')
     prefixed = [path for path in files if path.stem.startswith(image_id + '_')]
-    if len(prefixed) == 1:
-        return prefixed[0]
-    if len(prefixed) > 1:
-        raise ValueError(f'Ambiguous masks for {image_id}: {prefixed}')
+    matches = exact or prefixed
+    if split and len(matches) > 1:
+        hint = 'training' if split == 'train' else 'testing'
+        preferred = [path for path in matches if hint in path.as_posix().lower()]
+        if len(preferred) == 1:
+            matches = preferred
+    if len(matches) > 1:
+        raise ValueError(f'Ambiguous masks for {image_id}: {matches}')
+    return matches[0] if matches else None
+
+
+def _grading_images(csv_path, split):
+    hint = 'training' if split == 'train' else 'testing'
+    for parent in csv_path.parents:
+        images = parent.parent / '1. Original Images' if 'groundtruth' in parent.name.lower() or parent.name.lower().startswith('2.') else parent / '1. Original Images'
+        if not images.is_dir():
+            continue
+        folders = [path for path in images.iterdir() if path.is_dir() and hint in path.name.lower()]
+        if len(folders) == 1:
+            return folders[0]
+        if len(folders) > 1:
+            raise ValueError(f'Multiple IDRiD {split} image folders under {images}')
     return None
 
 def _from_idrid(root):
@@ -242,7 +256,6 @@ def _from_idrid(root):
             f'{root / "manifest.csv"} required, or a grading CSV with an image-name column and a retinopathy grade column. '
             'Macular-edema risk is not a DR grade. See data/README.md.'
         )
-    index = _image_index(root)
     masks, exudate_note = _mask_indexes(root)
     records, seen = [], set()
     for path, rows, id_field, grade_field, patient_field in tables:
@@ -254,27 +267,44 @@ def _from_idrid(root):
         else:
             folder = path.as_posix().lower()
             split = 'test' if 'test' in folder and 'train' not in folder else 'train'
+        images = _grading_images(path, split)
+        index = None if images else _image_index(root)
         for row in rows:
-            image_id = row[id_field]
+            image_id = Path(row[id_field].strip()).stem
             if not image_id:
                 raise ValueError(f'Blank image id in {path}')
-            if image_id in seen:
-                raise ValueError(f'Duplicate image id: {image_id}')
-            seen.add(image_id)
-            image, _found = _resolve_id(index, image_id, split, root)
+            key = (split, image_id)
+            if key in seen:
+                raise ValueError(f'Duplicate image id in {split}: {image_id}')
+            seen.add(key)
+            if images:
+                matches = [item for item in images.iterdir() if item.is_file() and item.stem == image_id and item.suffix.lower() in IMAGE_SUFFIXES]
+                image = matches[0] if len(matches) == 1 else images / f'{image_id}.jpg'
+                if len(matches) > 1:
+                    raise ValueError(f'Ambiguous IDRiD files for {image_id}: {matches}')
+            else:
+                image, _found = _resolve_id(index, image_id, split, root)
             record = {'image': image, 'id': image_id, 'split': split, 'grade': _grade(row[grade_field], path)}
             if patient_field and row.get(patient_field):
                 record['patient_id'] = row[patient_field]
-            for key, files in masks.items():
-                match = _match_mask(files, image_id)
+            for mask_key, files in masks.items():
+                match = _match_mask(files, image_id, split)
                 if match:
-                    record[key] = match
+                    record[mask_key] = match
             records.append(record)
+    reused = {}
+    for record in records:
+        reused.setdefault(record['id'], set()).add(record['split'])
+    collisions = {image_id for image_id, splits in reused.items() if len(splits) > 1}
+    for record in records:
+        if record['id'] in collisions:
+            record['id'] = f"{record['split']}:{record['id']}"
     info = {
         'patientIdentifier': 'patient_id column' if any('patient_id' in record for record in records) else 'No patient id column in the IDRiD grading CSV. Image names are not patient ids.',
         'exudateAnnotations': exudate_note or 'Exudate masks are attached only when one unambiguous file exists for that image.',
         'labelSource': 'shared/dr-grades.json',
         'searchedRoot': str(root),
+        'reusedImageNumbers': 'Official IDRiD training and testing folders both number images from IDRiD_001. Those files are different. Colliding names are stored as split:name.' if collisions else 'none',
     }
     return records, info
 
@@ -287,8 +317,13 @@ def _from_drive(root):
             continue
         for path in sorted(images.glob('*.tif')):
             prefix = path.name.split('_')[0]
-            records.append({'image': path.resolve(), 'id': prefix, 'vessel_mask': (base / split / '1st_manual' / f'{prefix}_manual1.gif').resolve(), 'split': split})
-    return records, {'patientIdentifier': 'DRIVE does not provide a patient id in this layout. Splits follow the official training and test folders.', 'labelSource': 'vessel masks only; not DR grades', 'searchedRoot': str(base)}
+            record = {'image': path.resolve(), 'id': f'{split}:{prefix}', 'split': split}
+            mask = base / split / '1st_manual' / f'{prefix}_manual1.gif'
+            if mask.is_file():
+                record['vessel_mask'] = mask.resolve()
+            records.append(record)
+    manuals = sum('vessel_mask' in record for record in records)
+    return records, {'patientIdentifier': 'DRIVE does not provide a patient id in this layout. Splits follow the official training and test folders.', 'labelSource': 'vessel masks only; not DR grades', 'searchedRoot': str(base), 'vesselManuals': manuals, 'testManuals': 'Official DRIVE test vessel manuals are absent in this copy.' if any(record['split'] == 'test' and 'vessel_mask' not in record for record in records) else 'present'}
 
 def _from_manifest(root):
     records = []
@@ -411,8 +446,9 @@ def validate(name, root=None):
     if problems:
         raise ValueError('Dataset validation failed; nothing was skipped. ' + ' '.join(problems))
     if name == 'drive':
-        if not count or coverage['vessel_mask'] != count:
-            raise ValueError(f'No complete DRIVE image/mask pairs discovered in {name}')
+        training = [record for record in records if record['split'] == 'training']
+        if not training or coverage['vessel_mask'] < len(training):
+            raise ValueError(f'No complete DRIVE training image/mask pairs discovered in {name}')
     elif not labelled:
         raise ValueError(f'No labelled images discovered in {name}')
     result = {
@@ -445,11 +481,13 @@ def presence():
     assets['vesselModel'] = 'AVAILABLE' if VESSEL_MODEL_PATH.is_file() else 'MISSING'
     assets['lesionModel'] = 'AVAILABLE' if LESION_MODEL_PATH.is_file() else 'MISSING'
     try:
-        root = DATA_ROOT / 'aptos2019'
-        if root.is_dir():
+        for root in (DATA_ROOT / 'aptos2019', DATA_ROOT / 'aptos2019-blindness-detection'):
+            if not root.is_dir():
+                continue
             records, _info = collect('aptos2019', root)
             if records and all(record['image'].is_file() for record in records) and any('grade' in record for record in records):
                 assets['aptos'] = 'AVAILABLE'
+                break
     except (OSError, ValueError, FileNotFoundError, json.JSONDecodeError, KeyError, Image.DecompressionBombError):
         assets['aptos'] = 'MISSING'
     return assets

@@ -13,9 +13,9 @@ from fastapi import FastAPI, UploadFile, File, HTTPException
 from PIL import Image, UnidentifiedImageError
 from fastapi.responses import JSONResponse
 from config import MODEL_PATH, CLASS_LABELS, REFERABLE_CLASSES, HOST, PORT
+from anatomy import describe
 from datasets import presence
 from quality import assess, enhance
-from anatomy import describe
 from structures import analyze
 
 def asset_lines(assets):
@@ -98,9 +98,9 @@ def predict(file: UploadFile = File(...)):
         rgba[..., 0] = 255; rgba[..., 1] = np.uint8(values * 230); rgba[..., 3] = np.uint8(values * 210)
         buffer = io.BytesIO(); Image.fromarray(rgba).save(buffer, format='PNG')
         values = probabilities.detach().cpu().tolist()
-        referable_probability = float(sum(values[grade_index] for grade_index in REFERABLE_CLASSES))
         attention = 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode()
-        return {'predictedClass': grade, 'predictedLabel': CLASS_LABELS[grade], 'classProbabilities': {str(i): p for i, p in enumerate(values)}, 'confidence': max(values), 'referable': grade in REFERABLE_CLASSES, 'referableProbability': referable_probability, 'attention': attention, 'calibrated': False, 'calibration': 'Confidence is the maximum class probability and has not been clinically calibrated.', 'modelVersion': engine.model_version, 'imageQuality': quality, 'processingStatus': 'awaiting_review', 'vessels': analyze(image, 'vessels'), 'lesions': analyze(image, 'lesions'), 'landmarks': describe(image), 'explainability': {'method': 'Grad-CAM', 'targetClass': grade, 'score': max(values), 'referableProbability': referable_probability, 'layer': 'features[-1]', 'attention': attention}, 'disclaimer': 'AI-assisted screening result. Requires clinician review. Not a diagnosis.'}
+        referable_probability = float(sum(values[index] for index in REFERABLE_CLASSES))
+        return {'predictedClass': grade, 'predictedLabel': CLASS_LABELS[grade], 'classProbabilities': {str(i): p for i, p in enumerate(values)}, 'confidence': max(values), 'referable': grade in REFERABLE_CLASSES, 'referableProbability': referable_probability, 'attention': attention, 'calibrated': False, 'modelVersion': engine.model_version, 'imageQuality': quality, 'processingStatus': 'awaiting_review', 'vessels': analyze(image, 'vessels'), 'lesions': analyze(image, 'lesions'), 'landmarks': describe(image), 'explainability': {'method': 'Grad-CAM', 'targetClass': grade, 'score': max(values), 'layer': 'features[-1]', 'attention': attention}, 'disclaimer': 'AI screening aid; requires clinician review. Confidence is the maximum class probability and has not been clinically calibrated.'}
     finally:
         inference_lock.release()
 
