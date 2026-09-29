@@ -7,4 +7,11 @@ dist/
 __pycache__/
 *.pyc
 .venv/
-services/ml/models/
+.uv-cache/
+docs/audit-assets/
+docs/audit-assets/
+services/ml/.cache/
+services/ml/models/*
+!services/ml/models/README.md
+data/*
+!data/README.md

@@ -3,14 +3,22 @@ config.py — Configuration for the RetinaCare AI ML Inference Service.
 """
 
 import os
+import json
 from pathlib import Path
 
 # Paths
 BASE_DIR = Path(__file__).resolve().parent
-MODEL_PATH = os.getenv(
-    "MODEL_PATH",
-    str(BASE_DIR / "models" / "balanced_efficientnet_b4_dr.pth")
-)
+PROJECT_DIR = BASE_DIR.parents[1]
+
+def project_path(value):
+    path = Path(value).expanduser()
+    return path if path.is_absolute() else PROJECT_DIR / path
+
+MODEL_PATH = str(project_path(os.getenv("MODEL_PATH", "services/ml/models/balanced_efficientnet_b4_dr.pth")))
+DATA_ROOT = project_path(os.getenv("DATA_ROOT", "data"))
+# Optional trusted TorchScript segmentation models; contract in models/README.md.
+VESSEL_MODEL_PATH = project_path(os.getenv("VESSEL_MODEL_PATH", "services/ml/models/vessel_segmentation/model.ts"))
+LESION_MODEL_PATH = project_path(os.getenv("LESION_MODEL_PATH", "services/ml/models/lesion_detection/idrid.ts"))
 
 # Service Config
 HOST = os.getenv("ML_HOST", "127.0.0.1")
@@ -22,13 +30,7 @@ NORMALIZE_MEAN = [0.485, 0.456, 0.406]
 NORMALIZE_STD = [0.229, 0.224, 0.225]
 
 # Class Mappings
-CLASS_LABELS = {
-    0: "No DR",
-    1: "Mild DR",
-    2: "Moderate DR",
-    3: "Severe DR",
-    4: "Proliferative DR",
-}
+CLASS_LABELS = dict(enumerate(json.loads((PROJECT_DIR / 'shared' / 'dr-grades.json').read_text(encoding='utf-8'))))
 
 # Referable DR Definition (Classes 2, 3, 4 require ophthalmologist referral)
 REFERABLE_CLASSES = {2, 3, 4}

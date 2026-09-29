@@ -1,6 +1,8 @@
-export const grades = ['No DR', 'Mild NPDR', 'Moderate NPDR', 'Severe NPDR', 'Proliferative DR'];
+import gradeLabels from '../../shared/dr-grades.json' with { type: 'json' };
+export const grades = gradeLabels;
 export type Quality = { focus: number; illumination: number; field: number; score: number; status: 'adequate' | 'borderline' | 'ungradeable'; feedback: string[] };
-export type Prediction = { grade: number; probabilities: number[]; source: 'simulation' | 'model'; attention?: string; calibrated: boolean };
+export type StructureResult = { status: 'available' | 'not_installed' | 'error'; masks?: Record<string, string>; message?: string; modelVersion?: string };
+export type Prediction = { grade: number; probabilities: number[]; source: 'simulation' | 'model'; attention?: string; calibrated: boolean; referableProbability?: number; gradeName?: string; modelVersion?: string; imageQuality?: { status: string; focus: number; illumination: number; field: number }; vessels?: StructureResult; lesions?: StructureResult; landmarks?: { status: string; message?: string; opticDisc?: { x: number; y: number }; fovea?: { x: number; y: number }; opticDiscMask?: string }; reviewReasons?: string[]; inferenceImage?: 'original'; processingStatus?: string };
 export type Review = { decision: 'approved' | 'reassess'; grade: number; notes: string; reviewer: string; at: string; seconds: number };
 export type ScreeningCase = { id: string; patient: string; eye: 'OD' | 'OS'; centre: string; created: string; image: string; enhanced?: string; sampleGrade?: number; quality?: Quality; prediction?: Prediction; review?: Review; reviewDraft?: { grade: number; notes: string; reviewer: string }; audit: string[] };
 export const workflowSteps = ['Capture', 'Analyze', 'Explain', 'Review', 'Report'];

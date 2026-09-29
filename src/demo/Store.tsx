@@ -21,6 +21,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const [storageError,setStorageError] = useState(''); const [notice,notify] = useState('');
   const current = id === '' ? undefined : cases.find(c => c.id === id) || cases[0];
   const currentRef = useRef(current); currentRef.current = current;
+  useEffect(()=>{if(role!=='patient')setStep(previous=>Math.min(previous,lastAvailableStep(current)));},[current,role]);
+  useEffect(()=>{if(role!=='patient')setStep(previous=>Math.min(previous,lastAvailableStep(current)));},[current,role]);
   useEffect(()=>{try{localStorage.setItem('retina-demo-v2',JSON.stringify(cases));setStorageError('');}catch{setStorageError('Changes are saved for this session only. Browser storage is unavailable or full; export your reports before closing.');}},[cases]);
   useEffect(()=>{try{if(id!==undefined)sessionStorage.setItem('retina-selected',id);}catch{/* Session persistence is optional. */}},[id]);
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>notify(''),5000);return()=>clearTimeout(timer);},[notice]);

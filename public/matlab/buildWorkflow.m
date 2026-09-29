@@ -33,6 +33,19 @@ add_block('simulink/Sinks/To Workspace',[model '/Backlog'],'VariableName','backl
 add_line(model,'BacklogPerHour/1','CumulativeBacklog/1'); add_line(model,'CumulativeBacklog/1','Backlog/1');
 set_param(model,'StopTime',num2str(s.hours),'Solver','ode45','MaxStep','0.1');
 save_system(model); sim(model);
-fprintf('Completed/day: %g; annual capacity: %g; backlog/day: %g\n',min(capacity),min(capacity)*s.days,capacity(1)-min(capacity));
+daily = min(capacity);
+[~, bottleneck] = min(capacity);
+utilization = daily ./ capacity;
+transmissionSeconds = s.imageMB * 8 / s.bandwidth;
+fprintf('Completed/day: %g; annual capacity: %g; backlog/day: %g\n',daily,daily*s.days,capacity(1)-daily);
+fprintf('images/day demand: %g\n', capacity(1));
+fprintf('acquisition/day: %g\n', capacity(1));
+fprintf('bandwidth images/day: %g\n', capacity(2));
+fprintf('inference images/day: %g\n', capacity(3));
+fprintf('reviewer images/day: %g\n', capacity(4));
+fprintf('transmission seconds/image: %g\n', transmissionSeconds);
+fprintf('bottleneck: %s\n', labels{bottleneck});
+fprintf('utilization acquisition, bandwidth, processing, review: %g %g %g %g\n', utilization);
+% Equations match src/demo/domain.ts simulate(). Runtime needs MATLAB + Simulink.
 % This deterministic fluid model is a scaffold, not a validated field simulation.
 end
