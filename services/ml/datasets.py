@@ -463,7 +463,7 @@ def validate(name, root=None):
         'maskCoverage': {key: value for key, value in coverage.items() if value},
         'imageExtensions': sorted(extensions),
         'patientsChecked': len(patients),
-        'patientLevelSeparation': 'PASS' if patients else 'unavailable',
+        'patientLevelSeparation': 'PASS' if patients and all(record.get('patient_id') for record in records) else 'PARTIAL_IDENTIFIERS' if patients else 'unavailable',
     }
     result.update(info)
     return result

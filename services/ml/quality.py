@@ -55,4 +55,6 @@ def assess(image):
     if coverage < 25: feedback.append('Image is not gradable because retinal field of view is insufficient. Please recapture with the camera centred and the retina filling the field.')
     elif coverage < 65: feedback.append('Centre the retina and capture the full field.')
     if red < .2: feedback.append('Image does not resemble a colour fundus photograph.')
-    return dict(status=status, focus=focus, illumination=illumination, field=coverage, feedback=feedback, thresholdsValidated=False)
+    return dict(status=status, focus=focus, illumination=illumination, field=coverage, feedback=feedback, thresholdsValidated=False,
+                measurements={'laplacianStd':float(values.std()) if values.size else 0., 'meanFieldIntensity':float(gray[field].sum())/count, 'visibleFraction':float(field.mean()), 'saturatedFraction':float((gray>245).sum())/count},
+                limitation='Heuristics do not establish clinical gradability or detect all artifacts, occlusions or out-of-distribution images.')

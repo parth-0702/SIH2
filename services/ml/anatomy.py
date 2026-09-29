@@ -26,16 +26,18 @@ def describe(image):
         import torch
         result = {'status': 'available', 'validated': False}
         if disc_path.is_file():
-            tensor = torch.from_numpy(np.asarray(image.resize((512, 512)), dtype=np.float32).copy()).permute(2, 0, 1).unsqueeze(0) / 255
+            tensor = torch.from_numpy(np.asarray(image.resize((512, 512), Image.Resampling.BILINEAR), dtype=np.float32).copy()).permute(2, 0, 1).unsqueeze(0) / 255
             with torch.no_grad():
                 output = torch.jit.load(str(disc_path), map_location='cpu').eval()(tensor)
             if tuple(output.shape) != (1, 1, 512, 512):
                 raise ValueError(f'Optic disc model returned {tuple(output.shape)}')
+            if not torch.isfinite(output).all() or output.min() < 0 or output.max() > 1:
+                raise ValueError('Optic disc probabilities must be finite and in [0, 1].')
             mask = Image.fromarray(np.uint8(output[0, 0].numpy() >= .5) * 255).resize(image.size, Image.Resampling.NEAREST)
             result['opticDiscMask'] = _png(np.asarray(mask))
             result['opticDiscModel'] = disc_path.name
         if point_path.is_file():
-            tensor = torch.from_numpy(np.asarray(image.resize((128, 128)), dtype=np.float32).copy()).permute(2, 0, 1).unsqueeze(0) / 255
+            tensor = torch.from_numpy(np.asarray(image.resize((128, 128), Image.Resampling.BILINEAR), dtype=np.float32).copy()).permute(2, 0, 1).unsqueeze(0) / 255
             with torch.no_grad():
                 output = torch.jit.load(str(point_path), map_location='cpu').eval()(tensor)[0]
             values = output.tolist()

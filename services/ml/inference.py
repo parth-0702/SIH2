@@ -181,7 +181,7 @@ class DRInferenceEngine:
 
         # Class probabilities mapping
         class_probabilities = {
-            str(idx): round(float(prob), 4)
+            str(idx): float(prob)
             for idx, prob in enumerate(probs_list)
         }
 
@@ -192,7 +192,7 @@ class DRInferenceEngine:
         return {
             "predictedClass": predicted_class_idx,
             "predictedLabel": CLASS_LABELS.get(predicted_class_idx, "Unknown"),
-            "confidence": round(confidence, 4),
+            "confidence": confidence,
             "classProbabilities": class_probabilities,
             "referable": is_referable,
             "referableProbability": referable_prob,

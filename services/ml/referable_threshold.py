@@ -1,8 +1,9 @@
-"""Choose one referable-DR threshold on a validation slice, then score holdout once.
+"""Exploratory threshold diagnostics on training images; NOT independent validation.
 
 The validation slice is taken only from images that the training split kept
 (SHA-256 digest >= 0.2). The final holdout (digest < 0.2) is not used to pick
-the threshold. APTOS has no patient id, so this split is image-level.
+the threshold, but the proposed tuning slice was used to fit the checkpoint.
+The holdout was inspected across epochs. APTOS has no verified patient IDs.
 """
 import json
 import sys
@@ -76,6 +77,15 @@ def per_class(matrix):
 
 
 def main():
+    import argparse
+    parser = argparse.ArgumentParser(description='Exploratory in-sample threshold analysis; NOT validation.')
+    parser.add_argument('--exploratory', action='store_true')
+    args = parser.parse_args()
+    if not args.exploratory:
+        print('REFUSED: the proposed validation slice was used to fit this checkpoint. '
+              'Reserve a separate validation cohort before fitting. '
+              '--exploratory permits only explicitly labelled in-sample diagnostics.', file=sys.stderr)
+        return 2
     if not CHECKPOINT.is_file():
         print('NOT EVALUATED: checkpoint missing', file=sys.stderr)
         return 1
@@ -105,7 +115,8 @@ def main():
         'checkpoint': str(CHECKPOINT),
         'patientLevelSeparation': False,
         'imageLevelHoldout': True,
-        'limitation': 'APTOS public files have image ids only. Threshold selection used a validation slice of the training images and was applied once to the holdout. This is not patient-disjoint and is not clinical validation.',
+        'status': 'EXPLORATORY_IN_SAMPLE_NOT_VALIDATION',
+        'limitation': 'Threshold tuning images were used to FIT this checkpoint. This is in-sample tuning, not independent validation. The holdout has also been inspected across epochs. APTOS public files do not establish patient separation. Do not deploy this threshold or report unbiased final-test performance.',
         'validationImages': len(validation),
         'holdoutImages': len(holdout),
         'rule': 'Maximum Youden J on thresholds 0.05, 0.10, ..., 0.95. Ties take the higher threshold. The holdout was not used to choose it.',
@@ -116,7 +127,7 @@ def main():
         'perClassFromArgmax': per_class(argmax['confusionMatrix']),
         'predictionDistribution': [sum(row[grade] for row in argmax['confusionMatrix']) for grade in range(5)],
         'target': {'sensitivity': 0.9, 'specificity': 0.85},
-        'targetMet': bool(
+        'exploratoryTargetComparison': bool(
             holdout_point['sensitivity'] is not None
             and holdout_point['specificity'] is not None
             and holdout_point['sensitivity'] > 0.9
@@ -128,9 +139,10 @@ def main():
     if EPOCH5.is_file():
         previous = json.loads(EPOCH5.read_text(encoding='utf-8'))
         report['epoch5Holdout'] = previous.get('holdout')
-    destination = CHECKPOINT.with_name('referable_threshold.json')
+    from datetime import datetime, timezone
+    destination = CHECKPOINT.with_name('referable_threshold_exploratory_' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f') + '.json')
     destination.write_text(json.dumps(report, indent=2), encoding='utf-8')
-    print(json.dumps({'chosen': chosen, 'holdout': holdout_point, 'targetMet': report['targetMet'], 'argmaxReferable': argmax['referable']}, indent=2))
+    print(json.dumps({'status': report['status'], 'chosen': chosen, 'holdout': holdout_point, 'argmaxReferable': argmax['referable']}, indent=2))
     return 0
 
 

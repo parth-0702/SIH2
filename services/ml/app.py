@@ -35,6 +35,17 @@ async def lifespan(_app):
 app = FastAPI(title="RetinaAI optional model service", lifespan=lifespan)
 inference_lock = Lock()
 
+def review_context(probabilities, quality):
+    """Engineering flags only; never a clinical clearance or tuned threshold."""
+    reasons = ['Uncalibrated model output requires human review.']
+    if quality['status'] == 'BORDERLINE':
+        reasons.append('Borderline image quality; review adequacy before interpreting the grade.')
+    grade = int(np.argmax(probabilities))
+    if grade < 2 and sum(probabilities[2:]) > sum(probabilities[:2]):
+        reasons.append('Non-referable argmax grade conflicts with greater total probability in grades 2–4.')
+    entropy = -sum(p * np.log(p) for p in probabilities if p > 0) / np.log(5)
+    return {'reviewRequired': True, 'screeningClearance': False, 'reviewReasons': reasons, 'normalizedEntropy': float(entropy), 'uncertaintyThresholdValidated': False}
+
 @app.get('/health')
 def health():
     path = Path(MODEL_PATH)
@@ -100,7 +111,8 @@ def predict(file: UploadFile = File(...)):
         values = probabilities.detach().cpu().tolist()
         attention = 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode()
         referable_probability = float(sum(values[index] for index in REFERABLE_CLASSES))
-        return {'predictedClass': grade, 'predictedLabel': CLASS_LABELS[grade], 'classProbabilities': {str(i): p for i, p in enumerate(values)}, 'confidence': max(values), 'referable': grade in REFERABLE_CLASSES, 'referableProbability': referable_probability, 'attention': attention, 'calibrated': False, 'modelVersion': engine.model_version, 'imageQuality': quality, 'processingStatus': 'awaiting_review', 'vessels': analyze(image, 'vessels'), 'lesions': analyze(image, 'lesions'), 'landmarks': describe(image), 'explainability': {'method': 'Grad-CAM', 'targetClass': grade, 'score': max(values), 'layer': 'features[-1]', 'attention': attention}, 'disclaimer': 'AI screening aid; requires clinician review. Confidence is the maximum class probability and has not been clinically calibrated.'}
+        review = review_context(values, quality)
+        return {**review, 'predictedClass': grade, 'predictedLabel': CLASS_LABELS[grade], 'classProbabilities': {str(i): p for i, p in enumerate(values)}, 'confidence': max(values), 'referable': grade in REFERABLE_CLASSES, 'referableProbability': referable_probability, 'attention': attention, 'calibrated': False, 'modelVersion': engine.model_version, 'imageQuality': quality, 'processingStatus': 'awaiting_review', 'vessels': analyze(image, 'vessels'), 'lesions': analyze(image, 'lesions'), 'landmarks': describe(image), 'explainability': {'method': 'Grad-CAM', 'targetClass': grade, 'score': max(values), 'layer': 'features[-1]', 'attention': attention}, 'disclaimer': 'AI screening aid; requires clinician review. Confidence is the maximum class probability and has not been clinically calibrated.'}
     finally:
         inference_lock.release()
 

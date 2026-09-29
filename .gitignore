@@ -8,6 +8,8 @@ __pycache__/
 *.pyc
 .venv/
 .uv-cache/
+docs/audit-assets/
+docs/audit-assets/
 services/ml/.cache/
 services/ml/models/*
 !services/ml/models/README.md

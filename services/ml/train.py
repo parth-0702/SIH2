@@ -88,8 +88,12 @@ def select_device():
     return torch.device('cpu')
 
 
-def _fit(records, epochs, batch_size, lr, output, holdout_fraction, resume=False):
+def _fit(records, epochs, batch_size, lr, output, holdout_fraction, resume=False, seed=42):
     import torch
+    import random
+    import numpy as np
+    random.seed(seed); np.random.seed(seed); torch.manual_seed(seed)
+    if torch.cuda.is_available(): torch.cuda.manual_seed_all(seed)
     from PIL import Image
     from torch import nn
     from torch.utils.data import DataLoader, Dataset
@@ -103,7 +107,7 @@ def _fit(records, epochs, batch_size, lr, output, holdout_fraction, resume=False
     transform = build_transforms()
     holdout = []
     train_records = records
-    image_level = not any(record.get('patient_id') for record in records)
+    image_level = not all(record.get('patient_id') for record in records)
     if holdout_fraction is not None:
         train_records, holdout = assign_holdout(records, holdout_fraction)
         if image_level:
@@ -180,6 +184,15 @@ def _fit(records, epochs, batch_size, lr, output, holdout_fraction, resume=False
         'classCounts': counts,
         'device': str(device),
         'epochs': epochs,
+        'seed': seed,
+        'batchSize': batch_size,
+        'learningRate': lr,
+        'optimizer': 'AdamW',
+        'torchVersion': torch.__version__,
+        'classWeights': weights.detach().cpu().tolist(),
+        'trainIds': [str(r.get('id') or r['image']) for r in train_records],
+        'holdoutIds': [str(r.get('id') or r['image']) for r in holdout],
+        'reproducibilityLimit': 'Seeds and split membership recorded; bitwise reproducibility and legacy resume RNG state are not guaranteed.',
         'history': history,
         'patientLevelSeparation': not image_level,
         'imageLevelHoldout': bool(holdout) and image_level,
@@ -201,6 +214,7 @@ def main():
     parser.add_argument('--epochs', type=int, default=5)
     parser.add_argument('--batch-size', type=int, default=4)
     parser.add_argument('--lr', type=float, default=1e-4)
+    parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--holdout-fraction', type=float)
     parser.add_argument('--output', type=Path, default=Path(MODEL_PATH))
     parser.add_argument('--overwrite', action='store_true')
@@ -219,7 +233,7 @@ def main():
             raise FileExistsError(f'Refusing to overwrite {args.output}. Pass --overwrite to replace it.')
         records, info = labelled_training_records(args.dataset, args.root)
         print(info.get('patientIdentifier', ''))
-        meta = _fit(records, args.epochs, args.batch_size, args.lr, args.output, args.holdout_fraction, resume=args.resume_partial)
+        meta = _fit(records, args.epochs, args.batch_size, args.lr, args.output, args.holdout_fraction, resume=args.resume_partial, seed=args.seed)
         print(json.dumps({key: meta[key] for key in ('checkpoint', 'patientLevelSeparation', 'clinicallyValidated', 'classCounts')}, indent=2))
         return 0
     except Exception as exc:

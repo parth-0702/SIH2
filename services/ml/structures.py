@@ -19,7 +19,7 @@ def analyze(image, kind):
         return {'status': 'not_installed', 'message': f'{unavailable}. Place a compatible TorchScript module at: {path}', 'path': str(path)}
     try:
         import torch
-        tensor = torch.from_numpy(np.asarray(image.resize((512, 512)), dtype=np.float32).copy()).permute(2, 0, 1).unsqueeze(0) / 255
+        tensor = torch.from_numpy(np.asarray(image.resize((512, 512), Image.Resampling.BILINEAR), dtype=np.float32).copy()).permute(2, 0, 1).unsqueeze(0) / 255
         with torch.no_grad():
             output = load(path, path.stat().st_mtime_ns)(tensor)
         if not isinstance(output, torch.Tensor) or tuple(output.shape) != (1, len(labels), 512, 512):

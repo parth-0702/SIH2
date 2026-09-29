@@ -34,9 +34,37 @@ def classification(rows):
         while end < len(scored) and scored[end][0] == scored[index][0]: end += 1
         ranks += sum(y for _, y in scored[index:end]) * (index + 1 + end) / 2
         index = end
-    return dict(n=len(rows), accuracy=ratio(int(matrix.trace()), len(rows)), confusionMatrix=matrix.tolist(),
+    result = dict(n=len(rows), accuracy=ratio(int(matrix.trace()), len(rows)), confusionMatrix=matrix.tolist(),
                 referable={**binary(tp, tn, fp, fn), 'rocAuc': ratio(ranks - positive * (positive + 1) / 2, positive * negative),
                            'tp': tp, 'tn': tn, 'fp': fp, 'fn': fn})
+    result['perClass'] = []
+    for grade in range(5):
+        correct = int(matrix[grade, grade]); support = int(matrix[grade].sum())
+        false_positive = int(matrix[:, grade].sum()) - correct
+        false_negative = support - correct
+        result['perClass'].append({'grade': grade, 'support': support, **binary(correct, len(rows)-correct-false_positive-false_negative, false_positive, false_negative)})
+    # Non-interpolated average precision, grouping tied scores.
+    found = seen = 0; average_precision = 0.; index = len(scored)
+    while index:
+        start = index - 1
+        while start and scored[start-1][0] == scored[index-1][0]: start -= 1
+        new_positive = sum(y for _, y in scored[start:index]); found += new_positive; seen += index-start
+        average_precision += new_positive * found / seen
+        index = start
+    result['referable']['averagePrecision'] = ratio(average_precision, positive)
+    bins = [{'count':0, 'scoreSum':0., 'correct':0} for _ in range(10)]
+    for row in rows:
+        if 'confidence' not in row: continue
+        score = row['confidence']
+        if not np.isfinite(score) or not 0 <= score <= 1: raise ValueError('Invalid class score')
+        bucket = bins[min(9, int(score*10))]
+        bucket['count'] += 1; bucket['scoreSum'] += score; bucket['correct'] += int(row['truth'] == row['predicted'])
+    n = sum(b['count'] for b in bins)
+    result['calibration'] = {'n':n, 'ece':sum(abs(b['correct']-b['scoreSum']) for b in bins)/n if n else None, 'bins':bins, 'calibrated':False}
+    result['errors'] = {'falseNegatives':[r for r in rows if r['truth'] >= 2 and r['predicted'] < 2],
+                        'falsePositives':[r for r in rows if r['truth'] < 2 and r['predicted'] >= 2],
+                        'severeUndergraded':[r for r in rows if r['truth'] >= 3 and r['predicted'] < r['truth']]}
+    return result
 
 def segmentation(truth, prediction):
     truth, prediction = np.asarray(truth, dtype=bool), np.asarray(prediction, dtype=bool)
@@ -68,7 +96,7 @@ def main():
                 if quality['status'] == 'UNGRADABLE':
                     rejected.append({'image': str(record['image']), 'truth': record['grade'], 'quality': quality}); continue
                 p = engine.predict(record['image'].read_bytes())
-                results.append({'image': str(record['image']), 'truth': record['grade'], 'predicted': p['predictedClass'], 'referableProbability': p['referableProbability']})
+                results.append({'image': str(record['image']), 'truth': record['grade'], 'predicted': p['predictedClass'], 'referableProbability': p['referableProbability'], 'confidence':p['confidence'], 'probabilities':p['classProbabilities']})
             report = {'metrics': classification(results), 'modelVersion': engine.model_version, 'rejected': rejected,
                       'coverage': ratio(len(results), len(records)), 'metricScope': 'Gradeable images only; all quality exclusions listed'}
         else:
@@ -88,7 +116,8 @@ def main():
                 results.append({'image': str(record['image']), 'metrics': measured, 'modelVersion': output['modelVersion']})
             report = {'metricScope': 'Per image and annotated category; empty denominators are null'}
         report.update(dataset=args.dataset, split=args.split, task=args.task, results=results, targets={'sensitivity': .90, 'specificity': .85}, clinicallyValidated=False)
-        args.output.write_text(json.dumps(report, indent=2), encoding='utf-8')
+        with args.output.open('x', encoding='utf-8') as output:
+            json.dump(report, output, indent=2)
         print(f'Evaluation written: {args.output}')
         return 0
     except Exception as exc:
