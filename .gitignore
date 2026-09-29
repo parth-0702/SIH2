@@ -8,3 +8,33 @@ __pycache__/
 *.pyc
 .venv/
 services/ml/models/
+services/backend/netra.db*
+services/backend/uploads/
+tmp/
+
+# Optional research data and immutable training runs
+services/ml/runs/
+services/ml/.cache/
+data/*
+!data/README.md
+.uv-cache/
+services/ml/.download-venv/
+
+# Local environment values (keep shareable templates)
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+
+# Local test and analysis output
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage/
+
+# Imported comparison archive; recovery copy stays under ignored tmp/
+/SIH2-main.zip

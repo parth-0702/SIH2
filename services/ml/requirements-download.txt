@@ -1,0 +1,2 @@
+# Optional dataset acquisition only; not needed by application or ML inference.
+kagglehub==0.3.13

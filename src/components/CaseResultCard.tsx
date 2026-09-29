@@ -1,0 +1,133 @@
+import { useState } from 'react';
+import type { Case } from '../api';
+import { GRADE_LABELS, GRADE_COLORS, formatDate, statusBadge, urgencyBadge, confLabel } from '../dash-utils';
+
+interface Props {
+  c: Case;
+  role: 'health_worker' | 'doctor';
+  onClose: () => void;
+  onPdf?: () => void;
+  photoUrl: string;
+  heatmapUrl: string;
+  onReview?: () => void;
+}
+
+export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heatmapUrl, onReview }: Props) {
+  const [showHeatmap, setShowHeatmap] = useState(false);
+  const grade = c.doctor_grade ?? c.ai_grade ?? 0;
+  const gradeColor = GRADE_COLORS[grade] ?? '#888';
+
+  return (
+    <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal-card" role="dialog" aria-modal="true" aria-label="Case detail">
+        <div className="modal-header">
+          <div>
+            <h2 className="modal-title">{c.patient_name}</h2>
+            <div className="modal-meta">
+              {c.patient_place} · Age {c.patient_age} · {formatDate(c.submitted_at)}
+            </div>
+          </div>
+          <div className="modal-header-right">
+            {urgencyBadge(c.urgent)}
+            {statusBadge(c.status)}
+            {c.simulated ? <span className="badge badge-sim">SIMULATED</span> : null}
+            <button className="modal-close" onClick={onClose} aria-label="Close">✕</button>
+          </div>
+        </div>
+
+        <p className="dash-alert">PLACEHOLDER MODEL. These values are not clinical predictions.</p>
+        <div className="modal-body">
+          <div className="modal-images">
+            {c.simulated ? <p>SIMULATED routing case. No photo was acquired and no image quality checks were run.</p> : <>
+              <div className="modal-img-wrap"><img src={photoUrl} alt="Retinal photo" className="modal-img" /><p>Submitted photo</p></div>
+              {(role === 'health_worker' || showHeatmap) && <div className="modal-img-wrap"><img src={heatmapUrl} alt="Placeholder heatmap illustration" className="modal-img" /><p>Illustrative heatmap - not Grad-CAM or disease evidence</p></div>}
+              {role === 'doctor' && <button className="button" onClick={() => setShowHeatmap(!showHeatmap)}>{showHeatmap ? 'Hide' : 'Show'} placeholder heatmap</button>}
+            </>}
+          </div>
+
+          {/* AI Result */}
+          <div className="modal-result">
+            <div className="result-grade-block" style={{ borderColor: gradeColor }}>
+              <span className="result-grade-num" style={{ color: gradeColor }}>Placeholder grade {c.ai_grade ?? '—'}</span>
+              <span className="result-grade-label">{GRADE_LABELS[c.ai_grade ?? 0] ?? '—'}</span>
+              {c.ai_confidence !== undefined && (
+                <span className="result-conf">Dummy confidence: {confLabel(c.ai_confidence)}</span>
+              )}
+            </div>
+
+            {c.doctor_grade !== undefined && c.doctor_grade !== null && (
+              <div className="result-doctor-grade">
+                <span className="micro">Doctor decision</span>
+                <strong style={{ color: GRADE_COLORS[c.doctor_grade] }}>
+                  Grade {c.doctor_grade} — {GRADE_LABELS[c.doctor_grade]}
+                </strong>
+              </div>
+            )}
+
+            {/* Patient info */}
+            <dl className="modal-dl">
+              <div><dt>Mobile</dt><dd>
+                {role === 'doctor'
+                  ? <a href={`tel:${c.patient_mobile}`} className="call-link">📞 {c.patient_mobile}</a>
+                  : c.patient_mobile}
+              </dd></div>
+              {c.diabetes_duration ? <div><dt>Diabetes Duration</dt><dd>{c.diabetes_duration} yrs</dd></div> : null}
+              <div><dt>Assigned Doctor</dt><dd>{c.doctor_name} ({c.doctor_place})</dd></div>
+              {c.routing_note && <div className="modal-routing"><dt>Routing</dt><dd>{c.routing_note}</dd></div>}
+            </dl>
+
+            {/* QC Info */}
+            {!c.simulated && c.qc_blur != null && (
+              <details className="qc-details">
+                <summary>Image quality info</summary>
+                <dl className="modal-dl">
+                  <div><dt>Blur score</dt><dd>{c.qc_blur?.toFixed(1)}</dd></div>
+                  <div><dt>Brightness</dt><dd>{c.qc_brightness?.toFixed(1)}</dd></div>
+                  <div><dt>Circle coverage</dt><dd>{((c.qc_circle ?? 0) * 100).toFixed(1)}%</dd></div>
+                  {c.qc_message && <div><dt>Message</dt><dd>{c.qc_message}</dd></div>}
+                </dl>
+              </details>
+            )}
+
+            {/* Doctor note */}
+            {c.doctor_note && (
+              <div className="modal-note">
+                <span className="micro">Clinical Note</span>
+                <p>{c.doctor_note}</p>
+              </div>
+            )}
+            {c.referral_note && (
+              <div className="modal-note">
+                <span className="micro">Referral Note</span>
+                <p>{c.referral_note}</p>
+              </div>
+            )}
+
+            {/* Actions */}
+            <div className="modal-actions">
+              {onPdf && (
+                <button className="button" onClick={onPdf}>
+                  Download PDF Report ↓
+                </button>
+              )}
+              {role === 'doctor' && onReview && c.status === 'Pending' && (
+                <button className="button primary" onClick={onReview}>
+                  Review Case ↗
+                </button>
+              )}
+              {role === 'doctor' && c.urgent && (
+                <a className="button primary call-btn" href={`tel:${c.patient_mobile}`}>
+                  📞 Call Patient (Urgent)
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="modal-footer-disclaimer">
+          Screening support tool. Not a diagnosis. The doctor makes the final decision.
+        </div>
+      </div>
+    </div>
+  );
+}

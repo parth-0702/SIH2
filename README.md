@@ -1,71 +1,172 @@
-# RETINAAI — SIH26038 demonstration workspace
+# Netra-Screen — Diabetic Retinopathy Screening & Referral System
+### Demonstration workflow with an explicitly placeholder model
 
-The existing cinematic React / Three.js website now has a connected, locally persisted screening workflow. No database, accounts or Python setup is required for the guided demo.
+---
 
-## Run
+## Quick Start
 
-```sh
+### 1. Install frontend dependencies (once)
+```powershell
 npm install
+```
+
+### 2. Install backend dependencies (once)
+```powershell
+python -m venv services/backend/.venv
+services/backend/.venv/Scripts/python -m pip install -r services/backend/requirements.txt
+```
+
+### 3. Seed the database (once — prints all demo credentials)
+```powershell
+services/backend/.venv/Scripts/python services/backend/seed.py
+```
+
+### 4. Start the backend (Terminal 1)
+```powershell
+services/backend/.venv/Scripts/python services/backend/app.py
+```
+Backend runs at **http://127.0.0.1:5001**
+
+### 5. Start the frontend (Terminal 2)
+```powershell
 npm run dev
 ```
+Frontend runs at **http://127.0.0.1:5173**
 
-Open http://127.0.0.1:5173. Build with `npm run build`; run calculation tests with `npm test` (Node 22.6+; tested with Node 24). The development and preview servers proxy `/ml` to the optional local Python service on port 5002.
+---
 
-## Five-minute demonstration
+## Demo Credentials
 
-1. Open **Screening**. Enter a demonstration patient alias, eye and health centre.
-2. Choose **2 · Moderate NPDR**, then **Load demo sample** and **Check image quality**.
-3. Optionally **Enhance & recheck** to apply image processing. Continue to grading and **Analyze current case**.
-4. Inspect original/enhanced views, attention, optic disc/fovea, vessels, microaneurysms, exudates, hemorrhages and new-vessel illustration layers. Explain that the synthetic sample's grade and overlays are a guided scenario.
-5. **Enter clinician demo**, optionally change the final grade, enter review notes and **Approve & release**. The original AI grade remains unchanged. Download the HTML report, open it and use **Print / Save as PDF**.
-6. Select **Patient reports** in the screening desk to show released reports and same-alias history. Switch back to **Health worker** to continue.
-7. Load **Poor quality / recapture** and check quality. Analysis must remain blocked.
-8. In **Simulation**, reduce shared bandwidth and run again. Inspect the bottleneck, backlog and annual capacity; export JSON/CSV.
-9. Open **Validation**, load synthetic data or import your own labelled CSV, inspect the confusion matrix, sensitivity, specificity and calibration error. Pin a baseline before evaluating a second dataset.
+| Role | Name | Username | Password | Place |
+|------|------|----------|----------|-------|
+| Health Worker | Priya Sharma | `priya.hw` | `Netra@HW1` | Anandpur PHC |
+| Health Worker | Ravi Kumar | `ravi.hw` | `Netra@HW2` | Bhavani Village Health Centre |
+| Health Worker | Meena Devi | `meena.hw` | `Netra@HW3` | Suryapet Primary Centre |
+| Doctor | Dr. Arjun Rao | `arjun.doc` | `Netra@Doc1` | Hyderabad District Hospital |
+| Doctor | Dr. Sunita Patel | `sunita.doc` | `Netra@Doc2` | Warangal Eye Care Centre |
+| Doctor | Dr. Mohammed Irfan | `irfan.doc` | `Netra@Doc3` | Nalgonda District Eye Hospital |
+| Doctor | Dr. Kavitha Reddy | `kavitha.doc` | `Netra@Doc4` | Karimnagar Retina Clinic |
 
-## What works and what remains
+> Login at **http://127.0.0.1:5173/login**  
+> Health workers are redirected to `/health-worker`, doctors to `/doctor`.
 
-| SIH26038 area | Delivered in this website | Remaining for a complete validated PS implementation |
-|---|---|---|
-| Image adequacy | Real pixel-based focus, illumination and field heuristics; rejection and recapture feedback | Camera-specific calibration and clinical validation |
-| Enhancement | Browser denoising, illumination normalization, tile-based clipped histogram equalization and quality recheck | Validate against field images and MATLAB reference outputs |
-| Structures / lesions | Every named structure is selectable on synthetic examples; MATLAB candidate-mask scaffold | Trained/validated fovea, vessel and lesion segmentation, hemorrhage classification, sub-pixel microaneurysm and new-vessel detection |
-| Five grades | Five guided scenarios; optional EfficientNet-B4 interface from supplied ZIP | Compatible weights and independent held-out evaluation |
-| Explainability | Synthetic attention/evidence overlays; optional real Grad-CAM implementation; separate original and clinician grades | Real-model execution, clinician usefulness evaluation and confidence calibration |
-| Reports / review | Timestamped approval or recapture, notes, review timer, downloadable annotated HTML, print/PDF through browser | Secure clinical authentication and durable shared backend |
-| Rural capacity | Adjustable acquisition, bandwidth, image size, processing, workers and review capacity; exports | Real operational inputs and field validation |
-| MATLAB / Simulink | Downloadable MATLAB processing scaffold and Simulink .slx builder accepting exported scenario JSON | MATLAB execution and model verification; no MATLAB executable was found here |
-| Validation | CSV importer, five-class confusion matrix, referable sensitivity/specificity, accuracy, ECE, baseline comparison | Benchmark cohorts, matched protocols, confidence intervals and proof of >90% sensitivity / >85% specificity |
+---
 
-The official SIH page returned HTTP 403 during research. Requirement wording was read from the community-maintained archive at https://sih2026.vuce.in/ps/SIH26038; verify it against the official statement before submission.
+## Project Structure
 
-## Data and demo roles
-
-Cases persist in this browser under `retina-demo-v2`; the latest 12 are retained. Uploaded images are resized to at most 900 pixels on the long side. Use synthetic/non-sensitive data only. Storage failures are surfaced. JSON export includes the image and case history. Reset removes this demo's records after an in-app confirmation. This is not production storage, account authentication or a medical system. The patient view filters to approved cases; the role picker is explicitly a presentation tool, not a security boundary.
-
-## Optional trained-model service
-
-`services/ml/inference.py`, `config.py` and the base dependency list were reused from `Diabetic_Retinopathy-main (2).zip`. The ZIP contains no model checkpoint. Its MongoDB/authentication backend was not copied into the demo because the demo runs without external services; the case lifecycle and separate clinician decision follow its workflow.
-
-To enable real uploaded-image grading, supply your trusted compatible five-class EfficientNet-B4 state dict:
-
-```powershell
-python -m venv services/ml/.venv
-services/ml/.venv/Scripts/python -m pip install -r services/ml/requirements.txt
-$env:MODEL_PATH = 'C:/path/to/balanced_efficientnet_b4_dr.pth'
-services/ml/.venv/Scripts/python services/ml/app.py
+```
+SIH2/
+├── src/                        # Frontend (React + TypeScript + Vite)
+│   ├── App.tsx                 # Landing page (info only, no CTAs)
+│   ├── main.tsx                # Router + AuthProvider
+│   ├── api.ts                  # Typed fetch client for backend
+│   ├── auth-context.tsx        # JWT auth context
+│   ├── dash.css                # Dashboard styles
+│   ├── dash-utils.tsx          # Shared badges, labels, helpers
+│   ├── pages/
+│   │   ├── Login.tsx           # /login
+│   │   ├── HealthWorker.tsx    # /health-worker
+│   │   └── Doctor.tsx          # /doctor
+│   └── components/
+│       ├── CaseResultCard.tsx  # Shared case detail modal
+│       ├── DoctorReviewPanel.tsx  # Doctor review form
+│       ├── SimulationPanel.tsx    # 100-patient simulation
+│       └── Chrome.tsx          # Navigation (+ Login link)
+│
+└── services/backend/           # Python Flask backend
+    ├── app.py                  # All API routes
+    ├── config.py               # ← ALL thresholds and constants
+    ├── db.py                   # SQLite schema + query helpers
+    ├── auth.py                 # JWT generation + decorators
+    ├── routing.py              # Haversine doctor assignment
+    ├── image_qc.py             # OpenCV quality checks
+    ├── model_service.py        # ← AI model interface (PLACEHOLDER)
+    ├── pdf_report.py           # ReportLab PDF generator
+    ├── seed.py                 # Demo account seeder
+    └── requirements.txt
 ```
 
-Alternatively place it at `services/ml/models/balanced_efficientnet_b4_dr.pth`. Class indices must be 0–4 in the order No DR, Mild, Moderate, Severe, Proliferative. Architecture and preprocessing must match the original training. Weights are loaded with `weights_only=True`. `/health` reports checkpoint presence (not readiness or validation); `/predict` returns an error if dependencies/weights are absent. Uploaded images are processed locally by this service only when Analyze is pressed. No random or fabricated predictions are returned for uploads. The custom bridge returns final-feature Grad-CAM and uncalibrated probabilities. Browser overlays use the same aspect ratio as the original image; the model input is resized to 380×380. Do not expose this unauthenticated demo service publicly.
+---
 
-## MATLAB and Simulink
+## How Routing Works
 
-`public/matlab/retinaPipeline.m` uses Image Processing Toolbox for enhancement and candidate masks. Supply a compatible trained SeriesNetwork/DAGNetwork with Deep Learning Toolbox for classification and `gradCAM`; the PyTorch checkpoint cannot be passed directly to MATLAB. Candidate masks are not validated segmentation. No fovea or neovascularization predictions are fabricated.
+1. On submission, the health worker's stored latitude/longitude is used as the case origin.
+2. All doctors are sorted by **Haversine distance** (stdlib `math` only, no paid APIs).
+3. The nearest doctor is assigned **unless** their pending count ≥ `OVERFLOW_THRESHOLD` (default: 10).
+4. If the nearest is full, the system tries the next-nearest, and so on.
+5. If **all** doctors are over threshold, the one with the **smallest queue** is assigned.
+6. The routing decision is recorded in `cases.routing_note` and shown in the UI.
 
-In MATLAB with Simulink, call `buildWorkflow` or `buildWorkflow('workflow-scenario.json')`. It generates and saves a uniquely named `.slx` capacity model and simulates cumulative reviews/backlog over operating hours. This fluid model assumes constant arrivals and a shared uplink. The browser simulator runs independently with matching capacity equations.
+---
+
+## Configuration
+
+All tunable values are in **`services/backend/config.py`**:
+
+| Setting | Default | Purpose |
+|---------|---------|---------|
+| `BLUR_THRESHOLD` | `60.0` | Min Laplacian variance (focus check) |
+| `BRIGHTNESS_MIN` | `40.0` | Min mean pixel intensity |
+| `BRIGHTNESS_MAX` | `220.0` | Max mean pixel intensity |
+| `RETINA_CIRCLE_MIN_RATIO` | `0.20` | Min lit-circle / image area ratio |
+| `URGENT_GRADE_THRESHOLD` | `3` | Grade ≥ this → urgent |
+| `URGENT_CONFIDENCE_THRESHOLD` | `0.60` | Confidence < this → urgent |
+| `OVERFLOW_THRESHOLD` | `10` | Max pending before skipping doctor |
+
+---
+
+## Model status
+
+`services/backend/model_service.py` exposes:
+```python
+predict(image_path: str) -> {"grade": int, "confidence": float, "heatmap_path": str}
+```
+It prints `USING PLACEHOLDER MODEL` at startup. Grades and confidence are dummy values derived from image bytes; the heatmap is a radial illustration. These values are labelled as placeholders in the screens and PDF reports. No trained model, clinical evaluation, calibrated confidence, or validated lesion explanation is supplied.
+
+Connecting a trained model requires implementing and testing this interface with appropriate preprocessing, weights, and evaluation. Setting a model path alone does not enable predictions. The optional `services/ml` research tools are not connected to the current case workflow. They provide dataset checks, training, evaluation, numerical validation, and Grad-CAM; no trained assets are supplied. See [services/ml/README.md](services/ml/README.md).
+
+---
+
+## Security Notes
+
+- Passwords are hashed with **bcrypt** (cost factor 12).
+- All patient, case, image, report, simulation, and grade routes enforce authentication server-side. Login and logout are public session endpoints.
+- Roles are checked with `@role_required(...)` decorators — not just UI hiding.
+- There is **no signup page**. Accounts are seeded only.
+- No SMS, WhatsApp, email or paid APIs used anywhere.
+
+---
+
+## Limits and behavior
+
+- This is a local demonstration, not a clinically validated system or a production deployment.
+- OpenCV runs on form submission. Blur, brightness, and circular-field checks are configurable heuristics. A textured circle can pass: this is not reliable retinal identity detection or a clinical gradeability assessment. QC resizes large images to `QC_MAX_DIMENSION` before scoring; no retinal test-set evaluation has been performed.
+- The file limit is 15 MB; decoded images are limited to `MAX_IMAGE_PIXELS`. JPEG/PNG content is verified rather than trusting MIME headers. These are validation limits, not performance measurements.
+- Health-worker lists poll the server every 15 seconds. Status updates appear on the next successful poll. Failed requests display errors.
+- Routing uses the submitting health worker centre's coordinates, not geocoding of the patient's typed village. The all-queues-full fallback chooses the smallest pending queue; the default threshold of 10 is not a hard cap.
+- The 100-patient simulation uses the same routing function but counts only that worker's simulated queue. Simulated cases cannot fill ordinary-case queues. Clearing simulation removes only that worker's simulated cases and associated events. The button remains available after reload.
+- “Doctor notified in-app” means the case was placed in the assigned doctor's queue. There is no delivery receipt or external messaging service.
+- Consent confirmation and doctor review/referral actions are logged. Older cases without recorded consent show “Not recorded” in reports; no history is backfilled.
+- Report downloads rebuild the PDF with current labels. Previously downloaded copies cannot be changed by the app.
+- `SECRET_KEY` may be supplied through the environment. If absent, the server generates a random key at startup, invalidating prior sessions on restart. Demo credentials are for local use only; no production deployment or security certification is claimed.
+- The separate browser-only studio, capacity calculator, sample evaluation screens, and MATLAB downloads were removed from the application. The old calculation module remains only for its existing unit tests and is not imported by the running app.
 
 ## Verification
 
-Production build and TypeScript checks pass. Eight automated tests cover referable metrics, missing-class denominators, CSV validation, calibration endpoints, all five demo probability distributions, bandwidth/review/processing bottlenecks, and conservation of throughput/backlog. Python service files pass syntax compilation. Real inference and MATLAB/Simulink execution remain unverified because the required model and MATLAB runtime are absent.
+See `AUDIT.md` for the item-by-item status and actual test evidence.
 
-Browser verification: synthetic upload/check/enhance/grading; clinician grade override preserves the original prediction; approval and patient report visibility; persistence after reload; poor-quality and non-fundus rejection; evidence toggles; CSV confusion matrix; bandwidth slider produces 120 completed and 840 backlog/day; 390px mobile layout has no horizontal overflow; no browser console errors observed. Approved HTML reports were downloaded and found on disk. The optional API passed health, unsupported-type, corrupt-image and missing-model response checks (`python tests/ml_contract.py`, requires installed Python dependencies and httpx). Full real-model inference remains untested.
+```powershell
+npm run build
+npm test
+services/backend/.venv/Scripts/python tests/backend_audit.py
+```
+
+The API audit uses a unique database under `tmp/`, generates synthetic image fixtures, and exercises real OpenCV, routing, SQLite, placeholder output, and ReportLab. It does not test clinical accuracy.
+
+`tests/browser_audit.cjs` uses Playwright and installed Microsoft Edge. It starts isolated servers on ports 5180 and 5101 and a unique test database. Set `NODE_PATH` to a Playwright installation if it is not locally installed, then run `node tests/browser_audit.cjs`. Run the API audit first to create its synthetic image fixture.
+
+Screening support tool. Not a diagnosis. The doctor makes the final decision.
+
+## Optional ML research tooling
+
+The application still uses the labelled placeholder model. Research tools, setup, immutable training runs, resume requirements, and limitations are documented in [services/ml/README.md](services/ml/README.md). Current integration verification is recorded in [AUDIT.md](AUDIT.md); it is not a reconstruction of a historical audit.

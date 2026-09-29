@@ -1,0 +1,71 @@
+"""ReportLab demonstration case report. No clinical performance is claimed."""
+from pathlib import Path
+from html import escape
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image
+from config import GRADE_LABELS, BLUR_THRESHOLD, BRIGHTNESS_MIN, BRIGHTNESS_MAX, RETINA_CIRCLE_MIN_RATIO
+
+
+def build_pdf(case: dict, output_path: str) -> str:
+    styles = getSampleStyleSheet()
+    styles.add(ParagraphStyle('Notice', parent=styles['Normal'], textColor=colors.HexColor('#8a2500'), backColor=colors.HexColor('#fff1df'), borderPadding=8, spaceAfter=12))
+    def p(value, style='Normal'):
+        return Paragraph(escape(str(value if value is not None else 'Not recorded')), styles[style])
+    story = [p('Netra-Screen', 'Title'), p('Demonstration screening workflow report', 'Heading2'),
+             p('PLACEHOLDER MODEL: AI grades and confidence are dummy values. The heatmap is an illustration, not Grad-CAM or disease evidence. No trained model or clinical evaluation is supplied.', 'Notice')]
+    if case.get('simulated'):
+        story.append(p('SIMULATED CASE: fictitious patient and random outputs. No image was acquired or quality-checked.', 'Notice'))
+    rows = [('Case ID', case.get('id')), ('Patient', case.get('patient_name')),
+            ('Mobile', case.get('patient_mobile')), ('Place', case.get('patient_place')),
+            ('Age', case.get('patient_age')), ('Diabetes duration (years)', case.get('diabetes_duration')),
+            ('Submitted (UTC)', case.get('submitted_at')), ('Consent recorded (UTC)', case.get('consent_at')),
+            ('Status', case.get('status')), ('Assigned doctor', case.get('doctor_name'))]
+    table = Table([[p(k), p(v)] for k, v in rows], colWidths=[52*mm, 122*mm])
+    table.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('ROWBACKGROUNDS',(0,0),(-1,-1),[colors.white,colors.HexColor('#edf3f7')]),('BOTTOMPADDING',(0,0),(-1,-1),5)]))
+    story.extend([table, Spacer(1, 5*mm), p('Placeholder output', 'Heading2')])
+    grade = case.get('ai_grade')
+    confidence = case.get('ai_confidence')
+    story.append(p(f'Dummy grade: {grade} - {GRADE_LABELS.get(grade, "Unknown")}'))
+    story.append(p(f'Dummy confidence: {confidence:.1%}' if confidence is not None else 'Dummy confidence: not recorded'))
+    story.append(p('Urgent flag: ' + ('Yes' if case.get('urgent') else 'No') + ' (configured rule applied to placeholder values)'))
+    if not case.get('simulated'):
+        cells = []
+        for key, caption in [('image_path', 'Submitted photo'), ('heatmap_path', 'Illustrative placeholder heatmap')]:
+            path = case.get(key)
+            if path and Path(path).is_file():
+                img = Image(path)
+                scale = min(70*mm/img.imageWidth, 58*mm/img.imageHeight)
+                img.drawWidth, img.drawHeight = img.imageWidth*scale, img.imageHeight*scale
+                cells.append([img, p(caption)])
+            else:
+                cells.append([p(caption + ': unavailable')])
+        images = Table([cells], colWidths=[87*mm, 87*mm])
+        images.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP')]))
+        story.extend([Spacer(1, 4*mm), images])
+        story.append(p('Image quality heuristics (not clinical validation)', 'Heading2'))
+        values = [('Blur score', case.get('qc_blur'), lambda x: x >= BLUR_THRESHOLD),
+                  ('Mean brightness', case.get('qc_brightness'), lambda x: BRIGHTNESS_MIN <= x <= BRIGHTNESS_MAX),
+                  ('Circular field ratio', case.get('qc_circle'), lambda x: x >= RETINA_CIRCLE_MIN_RATIO)]
+        for label, value, passed in values:
+            story.append(p(f'{label}: {value} - ' + ('Not measured' if value is None else 'Pass' if passed(value) else 'Fail') + ' (current configuration)'))
+        story.append(p(case.get('qc_message')))
+    story.extend([p('Routing reason', 'Heading2'), p(case.get('routing_note')),
+                  p('Doctor decision', 'Heading2')])
+    doctor_grade = case.get('doctor_grade')
+    story.append(p('No doctor grade recorded' if doctor_grade is None else f'Doctor grade: {doctor_grade} - {GRADE_LABELS.get(doctor_grade, "Unknown")}'))
+    for label, key in [('Doctor note', 'doctor_note'), ('Referral note', 'referral_note')]:
+        if case.get(key):
+            story.extend([p(label, 'Heading3'), p(case[key])])
+    story.extend([Spacer(1, 5*mm), p('Screening support tool. Not a diagnosis. The doctor makes the final decision. Demonstration only; not clinically validated.', 'Notice')])
+    def footer(canvas, doc):
+        canvas.saveState()
+        canvas.setFont('Helvetica', 8)
+        canvas.drawString(18*mm, 10*mm, 'DEMONSTRATION ONLY - Screening support, not a diagnosis')
+        canvas.drawRightString(192*mm, 10*mm, f'Page {doc.page}')
+        canvas.restoreState()
+    doc = SimpleDocTemplate(output_path, pagesize=A4, leftMargin=18*mm, rightMargin=18*mm, topMargin=14*mm, bottomMargin=20*mm)
+    doc.build(story, onFirstPage=footer, onLaterPages=footer)
+    return output_path

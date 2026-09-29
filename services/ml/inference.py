@@ -31,6 +31,30 @@ from config import (
 )
 
 
+def build_transforms() -> transforms.Compose:
+    """RGB resize and ImageNet normalization. This is the classifier contract."""
+    return transforms.Compose([
+        transforms.Resize(IMAGE_SIZE),
+        transforms.ToTensor(),
+        transforms.Normalize(mean=NORMALIZE_MEAN, std=NORMALIZE_STD),
+    ])
+
+
+def build_classifier() -> nn.Module:
+    """EfficientNet-B4 with Dropout(0.4) and a 5-logit head. No pretrained weights."""
+    model = efficientnet_b4(weights=None)
+    num_features = model.classifier[1].in_features
+    model.classifier = nn.Sequential(
+        nn.Dropout(p=0.4, inplace=True),
+        nn.Linear(num_features, 5),
+    )
+    return model
+
+
+from gradcam import explain
+from safety import finite, sha256_file
+
+
 class DRInferenceEngine:
     """Singleton Inference Engine for Diabetic Retinopathy Classification."""
 
@@ -43,6 +67,8 @@ class DRInferenceEngine:
 
     def _select_device(self) -> torch.device:
         """Select CUDA if available, MPS for Apple Silicon (if supported), else CPU."""
+        if os.getenv('ML_DEVICE') == 'cpu':
+            return torch.device('cpu')
         if torch.cuda.is_available():
             device = torch.device("cuda")
         elif torch.backends.mps.is_available():
@@ -53,11 +79,7 @@ class DRInferenceEngine:
 
     def _build_transforms(self) -> transforms.Compose:
         """Preprocessing pipeline matching the training pipeline exactly."""
-        return transforms.Compose([
-            transforms.Resize(IMAGE_SIZE),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=NORMALIZE_MEAN, std=NORMALIZE_STD),
-        ])
+        return build_transforms()
 
     def _load_model(self) -> None:
         """Construct the EfficientNet-B4 architecture and load state_dict."""
@@ -68,19 +90,16 @@ class DRInferenceEngine:
             )
 
         print(f"Loading EfficientNet-B4 architecture on {self.device}...")
-        # Instantiate base EfficientNet-B4
-        model = efficientnet_b4(weights=None)
-
-        # Replace classifier head with exact 5-class dropout + linear architecture
-        num_features = model.classifier[1].in_features
-        model.classifier = nn.Sequential(
-            nn.Dropout(p=0.4, inplace=True),
-            nn.Linear(num_features, 5)
-        )
+        model = build_classifier()
 
         # Load weights
         print(f"Loading state_dict from: {self.model_path}...")
+        checkpoint_hash = sha256_file(self.model_path)
         state_dict = torch.load(self.model_path, map_location=self.device, weights_only=True)
+        if sha256_file(self.model_path) != checkpoint_hash:
+            raise RuntimeError('Checkpoint changed while loading; retry with an immutable artifact')
+        if isinstance(state_dict, dict) and 'state_dict' in state_dict:
+            state_dict = state_dict['state_dict']
         missing_keys, unexpected_keys = model.load_state_dict(state_dict)
 
         if missing_keys or unexpected_keys:
@@ -89,14 +108,16 @@ class DRInferenceEngine:
         model = model.to(self.device)
         model.eval()
         self.model = model
+        self.checkpoint_hash = checkpoint_hash
+        self.model_version = 'efficientnet-b4:' + self.checkpoint_hash
 
-        print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-        print("  RetinaCare AI — EfficientNet-B4 Loaded Successfully")
-        print(f"  Classes    : 5 (0: No DR, 1: Mild, 2: Moderate, 3: Severe, 4: Proliferative)")
+        print("-" * 53)
+        print("  RetinaCare AI - EfficientNet-B4 loaded")
+        print("  Classes    : 5 (0 No DR, 1 Mild, 2 Moderate, 3 Severe, 4 Proliferative)")
         print(f"  Input size : {IMAGE_SIZE[0]}x{IMAGE_SIZE[1]}")
         print(f"  Device     : {self.device}")
         print(f"  Model Path : {self.model_path}")
-        print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+        print("-" * 53)
 
     def predict(self, image_bytes: bytes) -> Dict[str, Any]:
         """
@@ -122,7 +143,9 @@ class DRInferenceEngine:
         # 3. Model inference with torch.no_grad()
         with torch.no_grad():
             logits = self.model(tensor_batch)
+            finite(logits, 'logits', shape=(1, 5))
             probabilities = torch.softmax(logits, dim=1).squeeze(0)
+            finite(probabilities, "probabilities", shape=(5,), probability=True, normalized=True)
 
         # 4. Extract metrics
         probs_list = probabilities.cpu().tolist()
@@ -131,7 +154,7 @@ class DRInferenceEngine:
 
         # Class probabilities mapping
         class_probabilities = {
-            str(idx): round(float(prob), 4)
+            str(idx): float(prob)
             for idx, prob in enumerate(probs_list)
         }
 
@@ -142,16 +165,19 @@ class DRInferenceEngine:
         return {
             "predictedClass": predicted_class_idx,
             "predictedLabel": CLASS_LABELS.get(predicted_class_idx, "Unknown"),
-            "confidence": round(confidence, 4),
+            "confidence": confidence,
             "classProbabilities": class_probabilities,
             "referable": is_referable,
-            "referableProbability": round(referable_prob, 4),
+            "referableProbability": referable_prob,
             "imageMetadata": {
                 "originalFormat": pil_image.format if hasattr(pil_image, "format") else "RGB",
                 "originalWidth": pil_image.width,
                 "originalHeight": pil_image.height,
             },
             "disclaimer": "AI prediction is a screening aid and requires doctor review.",
+            "modelVersion": self.model_version,
+            "checkpointSha256": self.checkpoint_hash,
+            "calibrated": False,
         }
 
 
