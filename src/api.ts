@@ -74,7 +74,8 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, body.error || "Request failed");
+    const message = body.error || (res.status >= 500 ? "Backend service is unavailable. Please verify the server is running." : "Request failed");
+    throw new ApiError(res.status, message, body);
   }
   return res.json();
 }
@@ -86,7 +87,8 @@ async function reqForm<T>(path: string, form: FormData): Promise<T> {
   const res = await fetch(`${BASE}${path}`, { method: "POST", body: form, headers });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, body.error || "Request failed", body);
+    const message = body.error || (res.status >= 500 ? "Backend service is unavailable. Please verify the server is running." : "Request failed");
+    throw new ApiError(res.status, message, body);
   }
   return res.json();
 }

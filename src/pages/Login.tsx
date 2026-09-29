@@ -3,6 +3,12 @@ import { useNavigate, Link } from 'react-router-dom';
 import type { Role } from '../api';
 import { useAuth } from '../auth-context';
 
+// Temporary convenience for the existing seeded demonstration accounts.
+const demoCredentials: Record<Role, { username: string; password: string }> = {
+  health_worker: { username: 'priya.hw', password: 'Netra@HW1' },
+  doctor: { username: 'arjun.doc', password: 'Netra@Doc1' },
+};
+
 export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -43,6 +49,18 @@ export default function Login() {
 
         <form className="login-form" onSubmit={handleSubmit}>
           <label className="login-field" htmlFor="login-role"><span>Role</span><select id="login-role" aria-label="Role" value={role} onChange={e => setRole(e.target.value as Role)} disabled={busy}><option value="health_worker">Health worker</option><option value="doctor">Doctor</option></select></label>
+          <button
+            type="button"
+            className="button login-submit"
+            disabled={busy}
+            onClick={() => {
+              setUsername(demoCredentials[role].username);
+              setPassword(demoCredentials[role].password);
+              setError('');
+            }}
+          >
+            Autofill {role === 'health_worker' ? 'health worker' : 'doctor'} demo
+          </button>
           <label className="login-field">
             <span>Username</span>
             <input
