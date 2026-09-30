@@ -80,10 +80,13 @@ MAX_IMAGE_PIXELS = 20_000_000
 QC_MAX_DIMENSION = 1024
 
 # ── Image quality thresholds ────────────────────────────────────────────────
-BLUR_THRESHOLD = 60.0          # variance of Laplacian; below = too blurry
-BRIGHTNESS_MIN = 40.0          # mean pixel intensity; below = too dark
-BRIGHTNESS_MAX = 220.0         # mean pixel intensity; above = over-exposed
-RETINA_CIRCLE_MIN_RATIO = 0.20 # min ratio of image area that must be lit circle
+# Fundus photographs naturally contain broad, smooth regions. A generic-photo
+# Laplacian cutoff of 60 rejected usable retinal images (commonly scoring 10-30).
+# Keep these environment-overridable so a validated camera workflow can tune them.
+BLUR_THRESHOLD = float(os.getenv("BLUR_THRESHOLD", "10.0"))
+BRIGHTNESS_MIN = float(os.getenv("BRIGHTNESS_MIN", "40.0"))
+BRIGHTNESS_MAX = float(os.getenv("BRIGHTNESS_MAX", "220.0"))
+RETINA_CIRCLE_MIN_RATIO = float(os.getenv("RETINA_CIRCLE_MIN_RATIO", "0.20"))
 
 # ── AI / urgency ────────────────────────────────────────────────────────────
 URGENT_GRADE_THRESHOLD = 3         # grade >= this → urgent

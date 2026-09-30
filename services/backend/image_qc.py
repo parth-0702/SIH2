@@ -5,7 +5,8 @@ Supports in-memory image bytes as well as filesystem paths.
 Three checks:
   1. Blur      — variance of Laplacian of the grayscale image
   2. Brightness — mean pixel intensity of the grayscale image
-  3. Retina circle — whether a sufficiently large bright circular region exists
+  3. Retinal field — Hough circle detection with a colour-field fallback for
+     valid fundus photos whose circular boundary is cropped by the camera
 
 All thresholds live in config.py.
 """
@@ -70,7 +71,10 @@ def check_quality(image_input: Union[bytes, str, Path]) -> dict:
     # 2. Brightness — mean intensity
     brightness = float(gray.mean())
 
-    # 3. Retina circle detection via Hough circles
+    # 3. Retinal-field detection. Hough works well when the complete circular
+    # boundary is visible, but returns nothing for common edge-cropped fundus
+    # photos. The colour fallback finds the largest connected warm, saturated
+    # field and deliberately ignores small isolated objects.
     blurred = cv2.GaussianBlur(gray, (9, 9), 2)
     min_r = int(min(h, w) * 0.25)
     max_r = int(min(h, w) * 0.55)
@@ -80,12 +84,29 @@ def check_quality(image_input: Union[bytes, str, Path]) -> dict:
         param1=60, param2=30,
         minRadius=min_r, maxRadius=max_r,
     )
+    hough_ratio = 0.0
     if circles is not None:
         c = sorted(circles[0], key=lambda x: x[2], reverse=True)[0]
         circle_area = math.pi * float(c[2]) ** 2
-        circle_ratio = min(circle_area / image_area, 1.0)
-    else:
-        circle_ratio = 0.0
+        hough_ratio = min(circle_area / image_area, 1.0)
+
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    blue, green, red = cv2.split(img)
+    warm_field = (
+        (hsv[:, :, 1] >= 35)
+        & (hsv[:, :, 2] >= 35)
+        & (red.astype(np.float32) >= blue.astype(np.float32) * 1.05)
+        & (red >= green)
+    ).astype(np.uint8) * 255
+    kernel_size = max(5, int(min(h, w) * 0.025) | 1)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kernel_size, kernel_size))
+    warm_field = cv2.morphologyEx(warm_field, cv2.MORPH_CLOSE, kernel)
+    contours, _ = cv2.findContours(warm_field, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    colour_ratio = (
+        max(cv2.contourArea(contour) for contour in contours) / image_area
+        if contours else 0.0
+    )
+    circle_ratio = min(max(hough_ratio, colour_ratio), 1.0)
 
     # Evaluate issues against thresholds
     issues = []
@@ -96,11 +117,11 @@ def check_quality(image_input: Union[bytes, str, Path]) -> dict:
     if brightness > BRIGHTNESS_MAX:
         issues.append(f"Image over-exposed (brightness {brightness:.1f}, need ≤{BRIGHTNESS_MAX:.0f}). Reduce light.")
     if circle_ratio < RETINA_CIRCLE_MIN_RATIO:
-        issues.append(f"No clear retinal field detected (circle coverage {circle_ratio:.0%}, need ≥{RETINA_CIRCLE_MIN_RATIO:.0%}). Ensure the camera is aligned.")
+        issues.append(f"No clear retinal field detected (field coverage {circle_ratio:.0%}, need ≥{RETINA_CIRCLE_MIN_RATIO:.0%}). Ensure the camera is aligned.")
 
     passed = len(issues) == 0
     message = (
-        "Please retake the photo. " + " ".join(issues)
+        " ".join(issues)
         if issues
         else "Configured image heuristics passed; retinal identity and clinical gradeability are not verified."
     )

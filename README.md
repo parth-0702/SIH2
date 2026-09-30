@@ -107,10 +107,10 @@ All tunable values are in **`services/backend/config.py`**:
 
 | Setting | Default | Purpose |
 |---------|---------|---------|
-| `BLUR_THRESHOLD` | `60.0` | Min Laplacian variance (focus check) |
+| `BLUR_THRESHOLD` | `10.0` | Min Laplacian variance (fundus-calibrated focus check) |
 | `BRIGHTNESS_MIN` | `40.0` | Min mean pixel intensity |
 | `BRIGHTNESS_MAX` | `220.0` | Max mean pixel intensity |
-| `RETINA_CIRCLE_MIN_RATIO` | `0.20` | Min lit-circle / image area ratio |
+| `RETINA_CIRCLE_MIN_RATIO` | `0.20` | Min detected retinal-field / image area ratio |
 | `URGENT_GRADE_THRESHOLD` | `3` | Grade ≥ this → urgent |
 | `URGENT_CONFIDENCE_THRESHOLD` | `0.60` | Confidence < this → urgent |
 | `OVERFLOW_THRESHOLD` | `10` | Max pending before skipping doctor |
