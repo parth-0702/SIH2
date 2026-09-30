@@ -1,81 +1,110 @@
-"""
-model_service.py — Single public interface for DR prediction.
+"""Validated bridge from the web backend to the trained DR model service.
 
-PUBLIC API:
-    predict(image_input: bytes | str | Path) -> {
-        "grade":         int,    # 0-4
-        "confidence":    float,  # 0.0-1.0
-        "heatmap_bytes": bytes,  # PNG bytes for GridFS storage
-    }
-
-PLACEHOLDER MODEL - NOT A REAL PREDICTION.
-Returns deterministic dummy output and an illustrative heatmap.
-Startup prints "USING PLACEHOLDER MODEL".
-A trained model requires a separately implemented and evaluated replacement.
+Synthetic grades and heatmaps are intentionally not generated here. The ML
+service must return a prediction from a loaded checkpoint and a PNG Grad-CAM.
 """
+import base64
+import binascii
 import io
+import json
+import math
 import os
-import sys
-import hashlib
-import numpy as np
+import uuid
 from pathlib import Path
 from typing import Union
-from PIL import Image
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
-MODEL_PATH = os.getenv("MODEL_PATH", str(Path(__file__).parent / "models" / "efficientnet_b0_dr.pth"))
+from PIL import Image, UnidentifiedImageError
 
 
-def _placeholder_predict(image_input: Union[bytes, str, Path]) -> dict:
-    """
-    Deterministic dummy that derives grade from image content hash so each
-    case gets a consistent result. Generates an illustrative gradient heatmap PNG.
-    """
-    if isinstance(image_input, bytes):
-        raw_bytes = image_input
-    else:
-        raw_bytes = Path(image_input).read_bytes()
+ML_SERVICE_URL = os.getenv("ML_SERVICE_URL", "").strip().rstrip("/")
+ML_SERVICE_TIMEOUT_SECONDS = float(os.getenv("ML_SERVICE_TIMEOUT_SECONDS", "90"))
 
-    h = hashlib.sha256(raw_bytes).hexdigest()
-    grade = int(h[0], 16) % 5          # 0-4, deterministic per image
-    confidence = 0.55 + (int(h[1], 16) / 15) * 0.40  # 0.55-0.95
 
-    # Generate a fake radial gradient heatmap
-    size = 224
-    y, x = np.mgrid[-1:1:size * 1j, -1:1:size * 1j]
-    cx = float(int(h[2], 16)) / 15 * 0.6 - 0.3
-    cy = float(int(h[3], 16)) / 15 * 0.6 - 0.3
-    dist = np.sqrt((x - cx) ** 2 + (y - cy) ** 2)
-    heat = np.clip(1.0 - dist / dist.max(), 0, 1) ** 2
-    heat = (heat * 255).astype(np.uint8)
+class ModelUnavailableError(RuntimeError):
+    """Raised when verified model output cannot be obtained."""
 
-    rgba = np.zeros((size, size, 4), dtype=np.uint8)
-    rgba[..., 0] = heat               # red channel
-    rgba[..., 1] = (heat * 0.4).astype(np.uint8)
-    rgba[..., 3] = (heat * 0.78).astype(np.uint8)  # alpha
 
-    buf = io.BytesIO()
-    Image.fromarray(rgba, "RGBA").save(buf, format="PNG")
-    heatmap_bytes = buf.getvalue()
+def _read_bytes(image_input: Union[bytes, str, Path]) -> bytes:
+    return image_input if isinstance(image_input, bytes) else Path(image_input).read_bytes()
 
+
+def _multipart_image(raw: bytes) -> tuple[bytes, str]:
+    boundary = f"----NetraScreen{uuid.uuid4().hex}"
+    mime = "image/png" if raw.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
+    extension = "png" if mime == "image/png" else "jpg"
+    body = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="retina.{extension}"\r\n'
+        f"Content-Type: {mime}\r\n\r\n"
+    ).encode("ascii") + raw + f"\r\n--{boundary}--\r\n".encode("ascii")
+    return body, boundary
+
+
+def _decode_gradcam(value: object) -> bytes:
+    if not isinstance(value, str) or not value.startswith("data:image/png;base64,"):
+        raise ModelUnavailableError("Model service did not return a PNG Grad-CAM explanation.")
+    try:
+        result = base64.b64decode(value.split(",", 1)[1], validate=True)
+        with Image.open(io.BytesIO(result)) as image:
+            if image.format != "PNG" or image.width < 16 or image.height < 16:
+                raise ModelUnavailableError("Model service returned an invalid Grad-CAM image.")
+            image.verify()
+        return result
+    except (binascii.Error, UnidentifiedImageError, OSError) as exc:
+        raise ModelUnavailableError("Model service returned an invalid Grad-CAM image.") from exc
+
+
+def _validate_prediction(payload: object) -> dict:
+    if not isinstance(payload, dict):
+        raise ModelUnavailableError("Model service returned an invalid response.")
+    grade = payload.get("predictedClass")
+    confidence = payload.get("confidence")
+    if isinstance(grade, bool) or not isinstance(grade, int) or not 0 <= grade <= 4:
+        raise ModelUnavailableError("Model service returned an invalid DR grade.")
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
+        raise ModelUnavailableError("Model service returned an invalid confidence value.")
+    confidence = float(confidence)
+    if not math.isfinite(confidence) or not 0 <= confidence <= 1:
+        raise ModelUnavailableError("Model service returned an invalid confidence value.")
+    version = payload.get("modelVersion")
+    if not isinstance(version, str) or not version.strip():
+        raise ModelUnavailableError("Model service did not report its checkpoint version.")
     return {
         "grade": grade,
-        "confidence": round(confidence, 4),
-        "heatmap_bytes": heatmap_bytes,
+        "confidence": confidence,
+        "heatmap_bytes": _decode_gradcam(payload.get("attention")),
+        "model_mode": "trained",
+        "model_version": version.strip(),
+        "explanation_type": "gradcam",
+        "model_calibrated": bool(payload.get("calibrated", False)),
     }
 
 
 def predict(image_input: Union[bytes, str, Path]) -> dict:
-    """
-    predict(image_input) -> {"grade": int, "confidence": float, "heatmap_bytes": bytes}
-    Replace the placeholder only after implementing and evaluating a trained model.
-    """
-    return _placeholder_predict(image_input)
-
-
-# ── Startup notice ────────────────────────────────────────────────────────────
-print("=" * 60, file=sys.stderr)
-print("  NETRA-SCREEN: USING PLACEHOLDER MODEL", file=sys.stderr)
-print("  AI grades are DUMMY values — not real predictions.", file=sys.stderr)
-print(f"  Expected model path: {MODEL_PATH}", file=sys.stderr)
-print("  See model_service.py to plug in trained weights.", file=sys.stderr)
-print("=" * 60, file=sys.stderr)
+    """Return only checkpoint-derived grade, confidence and Grad-CAM output."""
+    if not ML_SERVICE_URL:
+        raise ModelUnavailableError(
+            "Real AI analysis is not configured. Set ML_SERVICE_URL to a model service with validated trained weights."
+        )
+    raw = _read_bytes(image_input)
+    body, boundary = _multipart_image(raw)
+    request = Request(
+        f"{ML_SERVICE_URL}/predict",
+        data=body,
+        method="POST",
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+    )
+    try:
+        with urlopen(request, timeout=ML_SERVICE_TIMEOUT_SECONDS) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        try:
+            detail = json.loads(exc.read().decode("utf-8")).get("detail")
+        except (ValueError, AttributeError):
+            detail = None
+        raise ModelUnavailableError(detail or f"Model service failed with HTTP {exc.code}.") from exc
+    except (URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        raise ModelUnavailableError("Real AI model service is unavailable or returned invalid data.") from exc
+    return _validate_prediction(payload)

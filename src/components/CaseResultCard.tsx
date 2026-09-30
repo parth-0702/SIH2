@@ -18,6 +18,7 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
   const [showHeatmap, setShowHeatmap] = useState(false);
   const grade = c.doctor_grade ?? c.ai_grade ?? 0;
   const gradeColor = GRADE_COLORS[grade] ?? '#888';
+  const hasRealModelOutput = c.model_mode === 'trained' && c.explanation_type === 'gradcam';
 
   return (
     <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
@@ -37,24 +38,32 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
           </div>
         </div>
 
-        <p className="dash-alert">PLACEHOLDER MODEL. These values are not clinical predictions.</p>
+        <p className="dash-alert">{hasRealModelOutput
+          ? `AI SCREENING OUTPUT · ${c.model_version ?? 'Model version unavailable'} · Requires doctor review; not a diagnosis.`
+          : 'LEGACY PLACEHOLDER OUTPUT. These values are not clinical predictions.'}</p>
         <div className="modal-body">
           <div className="modal-images">
             {c.simulated ? <p>SIMULATED routing case. No photo was acquired and no image quality checks were run.</p> : <>
               <div className="modal-img-wrap"><LoadingImage key={photoUrl} src={photoUrl} alt="Retinal photo" className="modal-img" /><p>Submitted photo</p></div>
-              {(role === 'health_worker' || showHeatmap) && <div className="modal-img-wrap"><LoadingImage key={heatmapUrl} src={heatmapUrl} alt="Placeholder heatmap illustration" className="modal-img" /><p>Illustrative heatmap - not Grad-CAM or disease evidence</p></div>}
+              {(role === 'health_worker' || showHeatmap) && <div className="modal-img-wrap">{hasRealModelOutput ? <>
+                <div className="gradcam-stack">
+                  <LoadingImage key={`${photoUrl}-overlay-base`} src={photoUrl} alt="Retinal photograph" className="modal-img gradcam-base" />
+                  <LoadingImage key={`${heatmapUrl}-overlay`} src={heatmapUrl} alt="Grad-CAM model attention overlay" className="modal-img gradcam-layer" />
+                </div>
+                <p>Grad-CAM attention overlay · Shows model influence, not confirmed lesions</p>
+              </> : <><LoadingImage key={heatmapUrl} src={heatmapUrl} alt="Legacy placeholder heatmap illustration" className="modal-img" /><p>Legacy illustration · Not disease evidence</p></>}</div>}
               {role === 'doctor' && <Link className="button primary" to={`/doctor/cases/${c.id}/retina`}>Open full-page retinal view ↗</Link>}
-              {role === 'doctor' && <button className="button" onClick={() => setShowHeatmap(!showHeatmap)}>{showHeatmap ? 'Hide' : 'Show'} placeholder heatmap</button>}
+              {role === 'doctor' && <button className="button" onClick={() => setShowHeatmap(!showHeatmap)}>{showHeatmap ? 'Hide' : 'Show'} {hasRealModelOutput ? 'Grad-CAM overlay' : 'legacy illustration'}</button>}
             </>}
           </div>
 
           {/* AI Result */}
           <div className="modal-result">
             <div className="result-grade-block" style={{ borderColor: gradeColor }}>
-              <span className="result-grade-num" style={{ color: gradeColor }}>Placeholder grade {c.ai_grade ?? '—'}</span>
+              <span className="result-grade-num" style={{ color: gradeColor }}>{hasRealModelOutput ? 'AI grade' : 'Placeholder grade'} {c.ai_grade ?? '—'}</span>
               <span className="result-grade-label">{GRADE_LABELS[c.ai_grade ?? 0] ?? '—'}</span>
               {c.ai_confidence !== undefined && (
-                <span className="result-conf">Dummy confidence: {confLabel(c.ai_confidence)}</span>
+                <span className="result-conf">{hasRealModelOutput ? `Model confidence${c.model_calibrated ? '' : ' (uncalibrated)'}` : 'Dummy confidence'}: {confLabel(c.ai_confidence)}</span>
               )}
             </div>
 

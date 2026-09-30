@@ -89,7 +89,7 @@ export default function Doctor() {
       {openingCase && <LogoLoader fullscreen label="Opening case details…" />}
       {/* Main content */}
       <main className="dash-main">
-        <p className="dash-alert" role="note">Model service · Test outputs. Grades and confidence are synthetic; heatmaps are illustrations. Record clinical decisions through doctor review.</p>
+        <p className="dash-alert" role="note">AI screening support · Review model provenance and the original photograph. Record an independent clinical decision for every case.</p>
         {loadError && <p className="dash-error" role="alert">{loadError}</p>}
         {isProfile ? <DoctorProfile /> : <div className="dash-section">
           <div className="dash-section-header">

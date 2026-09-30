@@ -149,7 +149,7 @@ export default function HealthWorker() {
       {openingCase && <LogoLoader fullscreen label="Opening case details…" />}
       {/* Main content */}
       <main className="dash-main">
-        <p className="dash-alert" role="note">Model service · Test outputs. Grades and confidence are synthetic; heatmaps are illustrations, not disease evidence.</p>
+        <p className="dash-alert" role="note">AI screening support · Model provenance is shown per case. Outputs require doctor review and are not a diagnosis.</p>
         {loadError && <p className="dash-error" role="alert">{loadError}</p>}
         {/* ── My Cases ── */}
         {tab === 'cases' && (

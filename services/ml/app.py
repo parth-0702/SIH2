@@ -60,7 +60,7 @@ def predict(file: UploadFile = File(...)):
         values = probabilities.detach().cpu().tolist()
         # referable flag stays argmax grade>=2. Probability is P(2)+P(3)+P(4) for thresholded scoring.
         referable_probability = float(sum(values[index] for index in sorted(REFERABLE_CLASSES)))
-        return {'predictedClass': grade, 'predictedLabel': CLASS_LABELS[grade], 'classProbabilities': {str(i): p for i, p in enumerate(values)}, 'confidence': max(values), 'referable': grade >= 2, 'referableProbability': referable_probability, 'attention': 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode(), 'calibrated': False}
+        return {'predictedClass': grade, 'predictedLabel': CLASS_LABELS[grade], 'classProbabilities': {str(i): p for i, p in enumerate(values)}, 'confidence': max(values), 'referable': grade >= 2, 'referableProbability': referable_probability, 'attention': 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode(), 'attentionMethod': 'gradcam', 'modelVersion': engine.model_version, 'checkpointSha256': engine.checkpoint_hash, 'calibrated': False}
     except (ValueError, RuntimeError) as exc:
         return JSONResponse(status_code=503, content={"detail": "Model output unavailable", "reason": str(exc)})
     finally:

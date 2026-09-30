@@ -1,7 +1,7 @@
 # Netra-Screen — Diabetic Retinopathy Screening & Referral System
 ### Screening, case assignment and clinician review
 
-Model training is in progress. The connected inference service currently produces synthetic test outputs. See [Model integration](services/backend/models/README.md) for the model-file location and integration contract.
+The case workflow now accepts only checkpoint-derived predictions from the private ML service; it does not fabricate grades or heatmaps when that service is unavailable. No trained checkpoint is included. See [Model integration](services/backend/models/README.md) for activation requirements.
 
 ---
 
@@ -121,11 +121,12 @@ All tunable values are in **`services/backend/config.py`**:
 
 `services/backend/model_service.py` exposes:
 ```python
-predict(image_path: str) -> {"grade": int, "confidence": float, "heatmap_path": str}
+predict(image_input) -> {"grade": int, "confidence": float, "heatmap_bytes": bytes,
+                         "model_version": str, "explanation_type": "gradcam"}
 ```
-It prints `USING PLACEHOLDER MODEL` at startup. Grades and confidence are dummy values derived from image bytes; the heatmap is a radial illustration. These values are labelled as placeholders in the screens and PDF reports. No trained model, clinical evaluation, calibrated confidence, or validated lesion explanation is supplied.
+It calls the private `services/ml` API configured by `ML_SERVICE_URL`, validates the returned grade, confidence, checkpoint version and PNG Grad-CAM, and stores provenance with the case. Missing weights or an unavailable service returns HTTP 503; there is no synthetic fallback. Existing placeholder cases remain clearly labelled as legacy output.
 
-Connecting a trained model requires implementing and testing this interface with appropriate preprocessing, weights, and evaluation. Setting a model path alone does not enable predictions. The optional `services/ml` research tools are not connected to the current case workflow. They provide dataset checks, training, evaluation, numerical validation, and Grad-CAM; no trained assets are supplied. See [services/ml/README.md](services/ml/README.md).
+The repository supplies the EfficientNet-B4 loading and Grad-CAM code but no trained assets, clinical evaluation or calibrated thresholds. A compatible checkpoint and its validation evidence are required before activation. See [services/ml/README.md](services/ml/README.md).
 
 ---
 
@@ -160,15 +161,15 @@ See `AUDIT.md` for the item-by-item status and actual test evidence.
 ```powershell
 npm run build
 npm test
-services/backend/.venv/Scripts/python tests/backend_audit.py
+services/backend/.venv/Scripts/python -m unittest tests/image_qc_test.py tests/model_service_test.py
 ```
 
-The API audit uses a unique database under `tmp/`, generates synthetic image fixtures, and exercises real OpenCV, routing, SQLite, placeholder output, and ReportLab. It does not test clinical accuracy.
+The focused backend tests verify image-quality regressions and ensure the model bridge rejects missing provenance or fabricated explanations. They do not test clinical accuracy.
 
 `tests/browser_audit.cjs` uses Playwright and installed Microsoft Edge. It starts isolated servers on ports 5180 and 5101 and a unique test database. Set `NODE_PATH` to a Playwright installation if it is not locally installed, then run `node tests/browser_audit.cjs`. Run the API audit first to create its synthetic image fixture.
 
 Screening support tool. Not a diagnosis. The doctor makes the final decision.
 
-## Optional ML research tooling
+## ML service and research tooling
 
-The application still uses the labelled placeholder model. Research tools, setup, immutable training runs, resume requirements, and limitations are documented in [services/ml/README.md](services/ml/README.md). Current integration verification is recorded in [AUDIT.md](AUDIT.md); it is not a reconstruction of a historical audit.
+New submissions require the private ML service and a compatible trained checkpoint; otherwise the API returns a clear service-unavailable response. Training tools, setup, immutable runs, resume requirements, and limitations are documented in [services/ml/README.md](services/ml/README.md). Current integration verification is recorded in [AUDIT.md](AUDIT.md).

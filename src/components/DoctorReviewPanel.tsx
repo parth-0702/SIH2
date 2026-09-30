@@ -9,6 +9,7 @@ interface Props {
 }
 
 export default function DoctorReviewPanel({ c, onClose, onDone }: Props) {
+  const hasRealModelOutput = c.model_mode === 'trained';
   const [action, setAction] = useState<'review' | 'refer'>('review');
   const [doctorGrade, setDoctorGrade] = useState<number | ''>(c.ai_grade ?? '');
   const [note, setNote] = useState('');
@@ -44,7 +45,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone }: Props) {
         <div className="modal-header">
           <div>
             <h2 className="modal-title">Review: {c.patient_name}</h2>
-            <p className="modal-meta">Placeholder grade: {c.ai_grade} — {GRADE_LABELS[c.ai_grade ?? 0]} · Dummy confidence: {((c.ai_confidence ?? 0) * 100).toFixed(1)}%</p>
+            <p className="modal-meta">{hasRealModelOutput ? 'AI screening grade' : 'Placeholder grade'}: {c.ai_grade} — {GRADE_LABELS[c.ai_grade ?? 0]} · {hasRealModelOutput ? 'Uncalibrated model' : 'Dummy'} confidence: {((c.ai_confidence ?? 0) * 100).toFixed(1)}%</p>
           </div>
           <button className="modal-close" onClick={onClose} aria-label="Close">✕</button>
         </div>
@@ -52,7 +53,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone }: Props) {
         <form className="review-form" onSubmit={handleSubmit} >
           {/* Grade */}
           <label className="dash-label">
-            Doctor grade (confirm placeholder or override)
+            Doctor grade (independently assess, then confirm or override)
             <select required value={doctorGrade} onChange={e => setDoctorGrade(e.target.value === '' ? '' : Number(e.target.value))}>
               
               {[0,1,2,3,4].map(g => (

@@ -36,7 +36,7 @@ from db import init_db, get_db, ping_db, doc_to_dict
 from auth import make_token, login_required, role_required
 from routing import assign_doctor
 from image_qc import check_quality
-from model_service import predict as model_predict
+from model_service import ModelUnavailableError, predict as model_predict
 from pdf_report import build_pdf
 from storage import save_image_to_gridfs, get_image_from_gridfs, delete_case_images
 
@@ -319,8 +319,13 @@ def hw_submit():
     if not qc["passed"]:
         return jsonify({"error": "image_quality", "message": qc["message"], "qc": qc}), 422
 
-    # 5. AI placeholder prediction & heatmap generation
-    pred = model_predict(photo_bytes)
+    # 5. Trained-model prediction and genuine Grad-CAM generation. Never fall
+    # back to a fabricated grade or explanation when the model is unavailable.
+    try:
+        pred = model_predict(photo_bytes)
+    except ModelUnavailableError as exc:
+        logger.warning("Real model analysis unavailable: %s", exc)
+        return jsonify({"error": "model_unavailable", "message": str(exc)}), 503
     grade = pred["grade"]
     confidence = pred["confidence"]
     heatmap_bytes = pred.get("heatmap_bytes", b"")
@@ -384,6 +389,10 @@ def hw_submit():
         "qc_message": qc["message"],
         "ai_grade": grade,
         "ai_confidence": confidence,
+        "model_mode": pred["model_mode"],
+        "model_version": pred["model_version"],
+        "explanation_type": pred["explanation_type"],
+        "model_calibrated": pred["model_calibrated"],
         "doctor_grade": None,
         "doctor_note": "",
         "referral_note": "",

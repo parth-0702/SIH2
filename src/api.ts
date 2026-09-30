@@ -51,6 +51,10 @@ export interface Case {
   qc_message?: string;
   ai_grade?: number;
   ai_confidence?: number;
+  model_mode?: "trained" | "placeholder";
+  model_version?: string;
+  explanation_type?: "gradcam" | "placeholder";
+  model_calibrated?: boolean;
   doctor_grade?: number;
   doctor_note?: string;
   referral_note?: string;
@@ -94,7 +98,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     const res = await fetch(`${BASE}${path}`, { ...init, headers, signal });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      const message = body.error || (
+      const message = body.message || body.error || (
         res.status >= 500
           ? "Backend service is unavailable. If the server is on Render free tier, it may be waking from sleep. Please retry in 30 seconds."
           : "Request failed"
@@ -121,7 +125,7 @@ async function reqForm<T>(path: string, form: FormData): Promise<T> {
     const res = await fetch(`${BASE}${path}`, { method: "POST", body: form, headers, signal });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      const message = body.error || (
+      const message = body.message || body.error || (
         res.status >= 500
           ? "Backend service is unavailable. Please verify the server is running."
           : "Request failed"

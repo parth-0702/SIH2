@@ -22,5 +22,9 @@ services:
         sync: false
       - key: ALLOW_DEMO_MUTATIONS
         value: "false"
+      - key: ML_SERVICE_URL
+        sync: false
+      - key: ML_SERVICE_TIMEOUT_SECONDS
+        value: "90"
       - key: JWT_EXPIRY_HOURS
         value: "12"
