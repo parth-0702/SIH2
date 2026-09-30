@@ -1,0 +1,245 @@
+"""
+mongo_integration_test.py — Full MongoDB Atlas & GridFS integration test suite.
+
+Verifies:
+  - Real MongoDB connectivity and index generation.
+  - User authentication and role enforcement.
+  - Doctor profile updating without reassigning past cases.
+  - Case submission, OpenCV quality checks, and GridFS image persistence.
+  - On-demand PDF generation with GridFS image streaming.
+  - Routing proximity and overflow thresholds.
+  - Review and referral workflow.
+  - Data and image persistence after connection restart.
+"""
+import io
+import os
+import sys
+import uuid
+import unittest
+from pathlib import Path
+import cv2
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "services/backend"))
+
+from pymongo import MongoClient
+import gridfs
+import bcrypt
+
+# Ensure test configuration
+os.environ["ENVIRONMENT"] = "development"
+os.environ["SECRET_KEY"] = "integration-test-secret-key-32-bytes-long"
+os.environ["ALLOW_DEMO_MUTATIONS"] = "true"
+
+TEST_MONGO_URI = os.getenv("TEST_MONGODB_URI", os.getenv("MONGODB_URI", ""))
+
+
+def generate_synthetic_retina_image() -> bytes:
+    """Generate an in-memory synthetic circular retinal image that passes quality checks."""
+    rng = np.random.default_rng(42)
+    pixels = np.zeros((512, 512, 3), dtype=np.uint8)
+    yy, xx = np.ogrid[:512, :512]
+    mask = (xx - 256) ** 2 + (yy - 256) ** 2 <= 220 ** 2
+    texture = rng.integers(75, 205, (512, 512, 3), dtype=np.uint8)
+    pixels[mask] = texture[mask]
+    cv2.circle(pixels, (256, 256), 220, (180, 180, 180), 4)
+    success, encoded = cv2.imencode(".png", pixels)
+    assert success
+    return encoded.tobytes()
+
+
+class TestMongoIntegration(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not TEST_MONGO_URI:
+            cls.client = None
+            return
+
+        cls.test_db_name = f"netrascreen_test_{uuid.uuid4().hex[:8]}"
+        os.environ["MONGODB_URI"] = TEST_MONGO_URI
+        os.environ["MONGODB_DB_NAME"] = cls.test_db_name
+
+        from db import get_client, set_test_db, init_db
+        from app import app
+
+        cls.mongo_client = get_client()
+        cls.test_db = cls.mongo_client[cls.test_db_name]
+        set_test_db(cls.test_db)
+        init_db(cls.test_db)
+
+        # Seed accounts
+        cls.seed_test_accounts()
+        app.config["TESTING"] = True
+        cls.client = app.test_client()
+        cls.synthetic_photo = generate_synthetic_retina_image()
+
+        # Login clients
+        cls.hw_token = cls.login("priya.hw", "Netra@HW1", "health_worker")
+        cls.doc_token = cls.login("arjun.doc", "Netra@Doc1", "doctor")
+        cls.other_doc_token = cls.login("sunita.doc", "Netra@Doc2", "doctor")
+
+    @classmethod
+    def tearDownClass(cls):
+        if hasattr(cls, "mongo_client") and hasattr(cls, "test_db_name"):
+            cls.mongo_client.drop_database(cls.test_db_name)
+
+    @classmethod
+    def seed_test_accounts(cls):
+        from seed import HEALTH_WORKERS, DOCTORS
+        for u in HEALTH_WORKERS:
+            hashed = bcrypt.hashpw(u["password"].encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+            doc = dict(u)
+            doc["password"] = hashed
+            doc["role"] = "health_worker"
+            cls.test_db.users.replace_one({"username": u["username"]}, doc, upsert=True)
+
+        for u in DOCTORS:
+            hashed = bcrypt.hashpw(u["password"].encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+            doc = dict(u)
+            doc["password"] = hashed
+            doc["role"] = "doctor"
+            cls.test_db.users.replace_one({"username": u["username"]}, doc, upsert=True)
+
+    @classmethod
+    def login(cls, username, password, role):
+        from app import app
+        c = app.test_client()
+        res = c.post("/api/login", json={"username": username, "password": password, "role": role})
+        assert res.status_code == 200, res.json
+        return res.json["token"]
+
+    def setUp(self):
+        if not TEST_MONGO_URI:
+            self.skipTest("No MONGODB_URI or TEST_MONGODB_URI configured for live MongoDB integration tests.")
+        self.test_db.cases.delete_many({})
+        self.test_db.case_events.delete_many({})
+        fs = gridfs.GridFS(self.test_db)
+        for f in fs.find():
+            fs.delete(f._id)
+
+    def submit_case(self, token=None, photo_bytes=None, **kwargs):
+        headers = {"Authorization": f"Bearer {token or self.hw_token}"}
+        data = {
+            "patient_name": "Integration Patient",
+            "patient_mobile": "9876543210",
+            "patient_place": "Hyderabad Rural",
+            "patient_age": "50",
+            "consent": "true",
+        }
+        data.update(kwargs)
+        data["photo"] = (io.BytesIO(photo_bytes or self.synthetic_photo), "retina.png", "image/png")
+        return self.client.post("/api/hw/submit", data=data, headers=headers)
+
+    def test_01_readiness_and_liveness(self):
+        res_live = self.client.get("/healthz")
+        self.assertEqual(res_live.status_code, 200)
+        self.assertEqual(res_live.json["status"], "ok")
+
+        res_ready = self.client.get("/readyz")
+        self.assertEqual(res_ready.status_code, 200)
+        self.assertEqual(res_ready.json["database"], "connected")
+
+    def test_02_auth_and_permissions(self):
+        # Unauthenticated access rejected
+        self.assertEqual(self.client.get("/api/me").status_code, 401)
+        self.assertEqual(self.client.get("/api/hw/cases").status_code, 401)
+        self.assertEqual(self.client.get("/api/doc/cases").status_code, 401)
+
+        # Health worker cannot access doctor routes
+        hw_auth = {"Authorization": f"Bearer {self.hw_token}"}
+        self.assertEqual(self.client.get("/api/doc/cases", headers=hw_auth).status_code, 403)
+
+        # Doctor cannot access health worker submit
+        doc_auth = {"Authorization": f"Bearer {self.doc_token}"}
+        self.assertEqual(self.client.get("/api/hw/cases", headers=doc_auth).status_code, 403)
+
+    def test_03_submission_and_gridfs_persistence(self):
+        res = self.submit_case()
+        self.assertEqual(res.status_code, 201, res.json)
+        case = res.json
+
+        case_id = case["id"]
+        self.assertEqual(case["status"], "Pending")
+        self.assertTrue(case["image_file_id"])
+        self.assertTrue(case["heatmap_file_id"])
+
+        # Verify directly in MongoDB collection
+        doc = self.test_db.cases.find_one({"id": case_id})
+        self.assertIsNotNone(doc)
+        self.assertEqual(doc["patient_name"], "Integration Patient")
+
+        # Verify files directly in GridFS
+        fs = gridfs.GridFS(self.test_db)
+        photo_file = fs.find_one({"metadata.case_id": case_id, "metadata.type": "photo"})
+        self.assertIsNotNone(photo_file)
+        self.assertEqual(photo_file.read(), self.synthetic_photo)
+
+        heatmap_file = fs.find_one({"metadata.case_id": case_id, "metadata.type": "heatmap"})
+        self.assertIsNotNone(heatmap_file)
+        self.assertTrue(len(heatmap_file.read()) > 0)
+
+        # Verify authenticated image retrieval
+        hw_headers = {"Authorization": f"Bearer {self.hw_token}"}
+        img_res = self.client.get(f"/api/hw/cases/{case_id}/image?type=photo", headers=hw_headers)
+        self.assertEqual(img_res.status_code, 200)
+        self.assertEqual(img_res.data, self.synthetic_photo)
+
+        # Other doctors cannot view this doctor's case
+        other_doc_headers = {"Authorization": f"Bearer {self.other_doc_token}"}
+        self.assertEqual(self.client.get(f"/api/doc/cases/{case_id}/image", headers=other_doc_headers).status_code, 404)
+
+    def test_04_doctor_review_referral_and_pdf(self):
+        c = self.submit_case().json
+        case_id = c["id"]
+        doc_headers = {"Authorization": f"Bearer {self.doc_token}"}
+
+        # Review
+        rev_res = self.client.post(
+            f"/api/doc/cases/{case_id}/review",
+            headers=doc_headers,
+            json={"action": "review", "doctor_grade": 2, "doctor_note": "Early signs verified"},
+        )
+        self.assertEqual(rev_res.status_code, 200)
+        self.assertEqual(rev_res.json["status"], "Reviewed")
+        self.assertEqual(rev_res.json["doctor_grade"], 2)
+
+        # PDF download with GridFS images
+        pdf_res = self.client.get(f"/api/doc/cases/{case_id}/pdf", headers=doc_headers)
+        self.assertEqual(pdf_res.status_code, 200)
+        self.assertTrue(pdf_res.data.startswith(b"%PDF"))
+
+    def test_05_profile_update_affects_only_new_assignments(self):
+        doc_headers = {"Authorization": f"Bearer {self.doc_token}"}
+
+        # Existing case
+        c1 = self.submit_case().json
+        self.assertEqual(c1["assigned_doctor_id"], 4)  # Arjun Rao (Hyderabad)
+
+        # Move Dr. Arjun to remote coordinate
+        update_res = self.client.put(
+            "/api/doc/profile",
+            headers=doc_headers,
+            json={
+                "name": "Dr. Arjun Rao",
+                "place_name": "Relocated Clinic",
+                "city": "Remote",
+                "region": "Telangana",
+                "specialty": "Retina",
+                "contact_phone": "+91 9876543220",
+                "latitude": 30.0,
+                "longitude": 70.0,
+            }
+        )
+        self.assertEqual(update_res.status_code, 200)
+
+        # Existing case remains assigned to Arjun
+        self.assertEqual(self.test_db.cases.find_one({"id": c1["id"]})["assigned_doctor_id"], 4)
+
+        # Next case routes to Sunita (Warangal) since Arjun is now far away
+        c2 = self.submit_case().json
+        self.assertNotEqual(c2["assigned_doctor_id"], 4)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

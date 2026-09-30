@@ -1,17 +1,15 @@
 """
-routing.py — Haversine-based doctor assignment with overflow handling.
-
-All calculations use only Python stdlib math. No paid APIs.
+routing.py — Haversine-based doctor assignment with overflow handling backed by MongoDB.
+All distance calculations use Python stdlib math. No paid APIs.
 """
 import math
-from contextlib import nullcontext
-from typing import Optional
-from db import db
+from typing import Optional, Tuple
+from db import get_db
 from config import OVERFLOW_THRESHOLD
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Return distance in kilometres between two lat/lon points."""
+    """Return distance in kilometres between two lat/lon points using the haversine formula."""
     R = 6371.0
     phi1, phi2 = math.radians(lat1), math.radians(lat2)
     dphi = math.radians(lat2 - lat1)
@@ -20,30 +18,47 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return R * 2 * math.asin(math.sqrt(a))
 
 
-def assign_doctor(case_lat: float, case_lon: float, conn=None, simulated_by=None) -> tuple[int, str]:
+def assign_doctor(
+    case_lat: float,
+    case_lon: float,
+    db=None,
+    simulated_by: Optional[int] = None,
+) -> Tuple[int, str]:
     """
     Find the nearest available doctor.
-    Skip doctors whose pending count >= OVERFLOW_THRESHOLD.
-    If all are over threshold, assign to the doctor with the smallest queue.
+    Skip doctors whose pending case count >= OVERFLOW_THRESHOLD.
+    If all doctors are over threshold, assign to the doctor with the smallest pending queue.
 
     Returns (doctor_id, routing_note).
     """
-    with (nullcontext(conn) if conn is not None else db()) as conn:
-        doctors = conn.execute(
-            "SELECT id, name, place_name, latitude, longitude FROM users WHERE role = 'doctor'"
-        ).fetchall()
-        if not doctors:
-            raise RuntimeError("No doctors seeded in database.")
+    database = db if db is not None else get_db()
 
-        # Count pending cases per doctor
-        pending = {}
-        for doc in doctors:
-            scope = "simulated=0" if simulated_by is None else "simulated=1 AND health_worker_id=?"
-            args = (doc["id"],) if simulated_by is None else (doc["id"], simulated_by)
-            count = conn.execute(
-                f"SELECT COUNT(*) FROM cases WHERE assigned_doctor_id = ? AND status = 'Pending' AND {scope}", args
-            ).fetchone()[0]
-            pending[doc["id"]] = count
+    doctors = list(database.users.find(
+        {"role": "doctor"},
+        {"id": 1, "name": 1, "place_name": 1, "latitude": 1, "longitude": 1, "_id": 0}
+    ))
+    if not doctors:
+        raise RuntimeError("No doctors seeded in database.")
+
+    # Count pending cases per doctor
+    pending = {}
+    for doc in doctors:
+        doc_id = doc["id"]
+        if simulated_by is None:
+            query = {
+                "assigned_doctor_id": doc_id,
+                "status": "Pending",
+                "simulated": {"$ne": 1},
+            }
+        else:
+            query = {
+                "assigned_doctor_id": doc_id,
+                "status": "Pending",
+                "simulated": 1,
+                "health_worker_id": simulated_by,
+            }
+        count = database.cases.count_documents(query)
+        pending[doc_id] = count
 
     # Sort by distance
     ranked = sorted(
@@ -52,11 +67,9 @@ def assign_doctor(case_lat: float, case_lon: float, conn=None, simulated_by=None
     )
 
     skipped_notes = []
-    chosen = None
     for doc in ranked:
         dist_km = haversine_km(case_lat, case_lon, doc["latitude"], doc["longitude"])
         if pending[doc["id"]] < OVERFLOW_THRESHOLD:
-            chosen = doc
             note = f"Assigned to {doc['name']} ({doc['place_name']}, {dist_km:.0f} km away)."
             if skipped_notes:
                 note += " Skipped: " + "; ".join(skipped_notes) + "."

@@ -49,18 +49,11 @@ export default function Doctor() {
   };
 
   const downloadPdf = async (caseId: string) => {
-    const token = localStorage.getItem('netra_jwt');
-    const res = await fetch(`/api/doc/cases/${caseId}/pdf`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    if (!res.ok) { setLoadError('PDF download failed. Please sign in again or retry.'); return; }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `netra_report_${caseId.slice(0, 8)}.pdf`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    try {
+      await api.doc.downloadPdf(caseId);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'PDF download failed. Please retry.');
+    }
   };
 
   const handleLogout = async () => { await logout(); navigate('/login'); };

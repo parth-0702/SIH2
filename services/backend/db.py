@@ -1,90 +1,136 @@
 """
-db.py — SQLite schema initialisation and query helpers.
+db.py — MongoDB database driver and index management for Netra-Screen.
+Replaces all SQLite dependencies with official pymongo Atlas connectivity.
 """
-import sqlite3
-import contextlib
-from config import DB_PATH
+import logging
+import datetime
+from typing import Optional, Any, Dict
+from pymongo import MongoClient, ASCENDING, DESCENDING
+from pymongo.database import Database
+from config import MONGODB_URI, MONGODB_DB_NAME, IS_PRODUCTION
+
+logger = logging.getLogger("netrascreen.db")
+
+_client: Optional[MongoClient] = None
+_test_db: Optional[Database] = None
 
 
-def get_conn():
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    return conn
+def get_client() -> MongoClient:
+    """Return the singleton MongoClient or create one if not yet initialized."""
+    global _client
+    if _client is not None:
+        return _client
+
+    if not MONGODB_URI:
+        error_msg = (
+            "FATAL: MONGODB_URI is not set. Netra-Screen requires a valid MongoDB connection string. "
+            "Configure MONGODB_URI in your environment settings (e.g. Render Dashboard or .env)."
+        )
+        logger.critical(error_msg)
+        raise RuntimeError(error_msg)
+
+    # Establish connection with bounded timeouts
+    _client = MongoClient(
+        MONGODB_URI,
+        serverSelectionTimeoutMS=5000,
+        connectTimeoutMS=5000,
+        socketTimeoutMS=10000,
+        retryWrites=True,
+    )
+    return _client
 
 
-@contextlib.contextmanager
-def db():
-    conn = get_conn()
+def get_db() -> Database:
+    """Return the active MongoDB database instance."""
+    global _test_db
+    if _test_db is not None:
+        return _test_db
+    client = get_client()
+    return client[MONGODB_DB_NAME]
+
+
+def set_test_db(database: Optional[Database]):
+    """Set or clear a custom database instance for integration/unit testing."""
+    global _test_db
+    _test_db = database
+
+
+def ping_db() -> bool:
+    """Ping the database to verify connectivity. Returns True on success, False on failure."""
     try:
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
+        db = get_db()
+        db.command("ping")
+        return True
+    except Exception as e:
+        logger.error("MongoDB ping failed: %s", e)
+        return False
 
 
-def init_db():
-    with db() as conn:
-        conn.executescript("""
-        CREATE TABLE IF NOT EXISTS users (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            name        TEXT NOT NULL,
-            username    TEXT NOT NULL UNIQUE,
-            password    TEXT NOT NULL,
-            role        TEXT NOT NULL CHECK(role IN ('health_worker','doctor')),
-            place_name  TEXT NOT NULL,
-            latitude    REAL NOT NULL,
-            longitude   REAL NOT NULL,
-            created_at  TEXT NOT NULL DEFAULT (datetime('now'))
-        );
+def init_db(database: Optional[Database] = None):
+    """
+    Ensure all required indexes exist across users, cases, and case_events.
+    Idempotent and safe to run on startup.
+    Does NOT automatically seed demo accounts in production.
+    """
+    db = database or get_db()
+    logger.info("Initializing MongoDB indexes on database: %s", db.name)
 
-        CREATE TABLE IF NOT EXISTS cases (
-            id                  TEXT PRIMARY KEY,
-            health_worker_id    INTEGER NOT NULL REFERENCES users(id),
-            assigned_doctor_id  INTEGER NOT NULL REFERENCES users(id),
-            routing_note        TEXT,
-            patient_name        TEXT NOT NULL,
-            patient_mobile      TEXT NOT NULL,
-            patient_place       TEXT NOT NULL,
-            patient_age         INTEGER NOT NULL,
-            diabetes_duration   INTEGER,
-            image_path          TEXT NOT NULL,
-            heatmap_path        TEXT,
-            qc_blur             REAL,
-            qc_brightness       REAL,
-            qc_circle           REAL,
-            qc_passed           INTEGER NOT NULL DEFAULT 0,
-            qc_message          TEXT,
-            ai_grade            INTEGER,
-            ai_confidence       REAL,
-            doctor_grade        INTEGER,
-            doctor_note         TEXT,
-            referral_note       TEXT,
-            status              TEXT NOT NULL DEFAULT 'Pending'
-                                    CHECK(status IN ('Pending','Reviewed','Referred')),
-            urgent              INTEGER NOT NULL DEFAULT 0,
-            simulated           INTEGER NOT NULL DEFAULT 0,
-            submitted_at        TEXT NOT NULL DEFAULT (datetime('now')),
-            updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
-        );
+    # 1. Users collection indexes
+    users = db.users
+    users.create_index("username", unique=True, name="idx_users_username_unique")
+    users.create_index("id", unique=True, name="idx_users_id_unique")
+    users.create_index("role", name="idx_users_role")
 
-        CREATE TABLE IF NOT EXISTS case_events (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            case_id     TEXT NOT NULL REFERENCES cases(id),
-            actor_id    INTEGER REFERENCES users(id),
-            event_type  TEXT NOT NULL,
-            detail      TEXT,
-            created_at  TEXT NOT NULL DEFAULT (datetime('now'))
-        );
-        """)
-        columns = {r[1] for r in conn.execute("PRAGMA table_info(cases)")}
-        if "consent_at" not in columns:
-            conn.execute("ALTER TABLE cases ADD COLUMN consent_at TEXT")
-        user_columns = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
-        for column in ("city", "region", "specialty", "contact_phone"):
-            if column not in user_columns:
-                conn.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+    # 2. Cases collection indexes
+    cases = db.cases
+    cases.create_index("id", unique=True, name="idx_cases_id_unique")
+    cases.create_index(
+        [("assigned_doctor_id", ASCENDING), ("status", ASCENDING), ("simulated", ASCENDING)],
+        name="idx_cases_doc_status_sim",
+    )
+    cases.create_index(
+        [("health_worker_id", ASCENDING), ("submitted_at", DESCENDING)],
+        name="idx_cases_hw_submitted",
+    )
+    cases.create_index(
+        [("assigned_doctor_id", ASCENDING), ("urgent", DESCENDING), ("submitted_at", ASCENDING)],
+        name="idx_cases_doc_queue_order",
+    )
+    cases.create_index("submitted_at", name="idx_cases_submitted_at")
+    cases.create_index("simulated", name="idx_cases_simulated")
+
+    # 3. Case events collection indexes
+    case_events = db.case_events
+    case_events.create_index(
+        [("case_id", ASCENDING), ("created_at", ASCENDING)],
+        name="idx_events_case_time",
+    )
+
+    logger.info("MongoDB index initialization completed.")
+
+
+def get_next_user_id(db: Optional[Database] = None) -> int:
+    """
+    Generate the next sequential integer user ID to maintain 100% compatibility
+    with existing frontend TypeScript contracts (User.id: number).
+    """
+    database = db or get_db()
+    highest = database.users.find_one(sort=[("id", DESCENDING)], projection={"id": 1})
+    if highest and isinstance(highest.get("id"), int):
+        return highest["id"] + 1
+    return 1
+
+
+def doc_to_dict(doc: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """
+    Convert a MongoDB BSON document into a JSON-serializable Python dict.
+    Strips internal `_id` and formats datetime fields to ISO strings.
+    """
+    if doc is None:
+        return None
+    res = dict(doc)
+    res.pop("_id", None)
+    for k, v in list(res.items()):
+        if isinstance(v, (datetime.datetime, datetime.date)):
+            res[k] = v.isoformat()
+    return res

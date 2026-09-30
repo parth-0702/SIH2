@@ -1,30 +1,85 @@
 """
 config.py — Netra-Screen backend configuration.
-Edit values here to tune behaviour without touching application code.
+Supports MongoDB Atlas, GridFS image persistence, Render WSGI deployment, and CORS origin controls.
 """
 import os
-import secrets
+import sys
+import logging
 from pathlib import Path
+
+# Load local .env if present
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
 BASE_DIR = Path(__file__).resolve().parent
 
-# ── Database ────────────────────────────────────────────────────────────────
-DB_PATH = os.getenv("DB_PATH", str(BASE_DIR / "netra.db"))
+# ── Environment & Logging ───────────────────────────────────────────────────
+ENVIRONMENT = os.getenv("ENVIRONMENT", "production" if os.getenv("RENDER") else "development").lower()
+IS_PRODUCTION = ENVIRONMENT in ("production", "prod") or bool(os.getenv("RENDER"))
 
-# ── Auth ────────────────────────────────────────────────────────────────────
-SECRET_KEY = os.getenv("SECRET_KEY") or secrets.token_hex(32)
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO" if IS_PRODUCTION else "DEBUG").upper()
+logging.basicConfig(
+    level=getattr(logging, LOG_LEVEL, logging.INFO),
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    handlers=[logging.StreamHandler(sys.stdout)],
+)
+logger = logging.getLogger("netrascreen.config")
+
+# ── Database (MongoDB Atlas) ────────────────────────────────────────────────
+MONGODB_URI = os.getenv("MONGODB_URI", "").strip()
+MONGODB_DB_NAME = os.getenv("MONGODB_DB_NAME", "netrascreen").strip() or "netrascreen"
+
+# SQLite compatibility path for migration tooling only
+SQLITE_DB_PATH = os.getenv("SQLITE_DB_PATH", os.getenv("DB_PATH", str(BASE_DIR / "netra.db")))
+
+# ── Auth & Security ─────────────────────────────────────────────────────────
+SECRET_KEY = os.getenv("SECRET_KEY", "").strip()
+if not SECRET_KEY:
+    if IS_PRODUCTION:
+        raise RuntimeError(
+            "FATAL: SECRET_KEY environment variable is required in production. "
+            "Generate a secure key with: python -c 'import secrets; print(secrets.token_hex(32))'"
+        )
+    else:
+        # Predictable stable key for local development to keep sessions valid across restarts
+        SECRET_KEY = "dev-secret-key-netrascreen-local-change-in-production"
+        logger.warning("Using development fallback SECRET_KEY. Configure SECRET_KEY in production.")
+
 JWT_ALGORITHM = "HS256"
-JWT_EXPIRY_HOURS = 12
+JWT_EXPIRY_HOURS = int(os.getenv("JWT_EXPIRY_HOURS", "12"))
 
-# ── Image upload ─────────────────────────────────────────────────────────────
-UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", str(BASE_DIR / "uploads")))
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+# ── CORS Origins ────────────────────────────────────────────────────────────
+raw_cors = os.getenv("CORS_ORIGINS", "")
+if raw_cors.strip():
+    CORS_ORIGINS = [orig.strip() for orig in raw_cors.split(",") if orig.strip()]
+else:
+    CORS_ORIGINS = [
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+        "http://127.0.0.1:4173",
+        "http://localhost:4173",
+    ]
+
+# ── Competition / Demo Mutation Controls ────────────────────────────────────
+# In production, simulation mutations (e.g. generating 100 fake cases) are disabled by default
+# unless explicitly opted into via ALLOW_DEMO_MUTATIONS=true or COMPETITION_MODE=true.
+ALLOW_DEMO_MUTATIONS = os.getenv("ALLOW_DEMO_MUTATIONS", "").lower() in ("true", "1", "yes") or \
+                       os.getenv("COMPETITION_MODE", "").lower() in ("true", "1", "yes")
+
+# ── Network & Server ────────────────────────────────────────────────────────
+PORT = int(os.getenv("PORT", "5001"))
+HOST = os.getenv("HOST", "0.0.0.0")
+
+# ── Image upload & limits ────────────────────────────────────────────────────
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024   # 15 MB
 ALLOWED_MIME = {"image/jpeg", "image/png", "image/jpg"}
 MAX_IMAGE_PIXELS = 20_000_000
 QC_MAX_DIMENSION = 1024
 
-# ── Image quality thresholds (tune here) ────────────────────────────────────
+# ── Image quality thresholds ────────────────────────────────────────────────
 BLUR_THRESHOLD = 60.0          # variance of Laplacian; below = too blurry
 BRIGHTNESS_MIN = 40.0          # mean pixel intensity; below = too dark
 BRIGHTNESS_MAX = 220.0         # mean pixel intensity; above = over-exposed

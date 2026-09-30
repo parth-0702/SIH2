@@ -1,17 +1,18 @@
 """
-auth.py — JWT generation and verification helpers.
+auth.py — JWT authentication and role-based access control backed by MongoDB.
 """
 import jwt
 import datetime
 from functools import wraps
 from flask import request, jsonify, g
 from config import SECRET_KEY, JWT_ALGORITHM, JWT_EXPIRY_HOURS
-from db import db
+from db import get_db, doc_to_dict
 
 
 def make_token(user_id: int, role: str) -> str:
+    """Generate a signed JWT token containing user_id in 'sub' and role."""
     payload = {
-        "sub": str(user_id),   # PyJWT >=2.x requires sub to be a string
+        "sub": str(user_id),
         "role": role,
         "exp": datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=JWT_EXPIRY_HOURS),
     }
@@ -19,18 +20,20 @@ def make_token(user_id: int, role: str) -> str:
 
 
 def decode_token(token: str) -> dict:
+    """Decode and verify a signed JWT token using SECRET_KEY."""
     return jwt.decode(token, SECRET_KEY, algorithms=[JWT_ALGORITHM])
 
 
 def _get_token() -> str | None:
+    """Extract bearer token from Authorization header or cookie fallback."""
     auth = request.headers.get("Authorization", "")
     if auth.startswith("Bearer "):
-        return auth[7:]
-    # Also accept from cookie
+        return auth[7:].strip()
     return request.cookies.get("netra_token")
 
 
 def login_required(f):
+    """Ensure the incoming request has a valid JWT and load user from MongoDB."""
     @wraps(f)
     def decorated(*args, **kwargs):
         token = _get_token()
@@ -38,28 +41,35 @@ def login_required(f):
             return jsonify({"error": "Authentication required"}), 401
         try:
             payload = decode_token(token)
+            sub = payload.get("sub")
+            if sub is None:
+                return jsonify({"error": "Invalid token"}), 401
+            user_id = int(sub)
         except jwt.ExpiredSignatureError:
             return jsonify({"error": "Token expired"}), 401
         except (jwt.InvalidTokenError, ValueError, KeyError, TypeError):
             return jsonify({"error": "Invalid token"}), 401
-        # Load user from DB
-        with db() as conn:
-            user = conn.execute(
-                "SELECT id, name, username, role, place_name, latitude, longitude, city, region, specialty, contact_phone FROM users WHERE id = ?", (payload.get("sub"),)
-            ).fetchone()
+
+        db = get_db()
+        user = db.users.find_one(
+            {"id": user_id},
+            {"password": 0, "_id": 0}
+        )
         if not user:
             return jsonify({"error": "User not found"}), 401
-        g.user = dict(user)
+
+        g.user = doc_to_dict(user)
         return f(*args, **kwargs)
     return decorated
 
 
 def role_required(*roles):
+    """Enforce that the authenticated user possesses one of the allowed roles."""
     def decorator(f):
         @wraps(f)
         @login_required
         def decorated(*args, **kwargs):
-            if g.user["role"] not in roles:
+            if g.user.get("role") not in roles:
                 return jsonify({"error": "Forbidden"}), 403
             return f(*args, **kwargs)
         return decorated

@@ -1,5 +1,6 @@
 """
-image_qc.py — OpenCV-based image quality checks.
+image_qc.py — OpenCV-based image quality checks for Netra-Screen.
+Supports in-memory image bytes as well as filesystem paths.
 
 Three checks:
   1. Blur      — variance of Laplacian of the grayscale image
@@ -12,6 +13,7 @@ import math
 import cv2
 import numpy as np
 from pathlib import Path
+from typing import Union
 from config import (
     BLUR_THRESHOLD,
     BRIGHTNESS_MIN,
@@ -21,8 +23,11 @@ from config import (
 )
 
 
-def check_quality(image_path: str) -> dict:
+def check_quality(image_input: Union[bytes, str, Path]) -> dict:
     """
+    Evaluate image quality using configured heuristics.
+    Accepts raw image bytes or a file path string/Path.
+
     Returns:
         {
           "blur":       float,
@@ -32,20 +37,29 @@ def check_quality(image_path: str) -> dict:
           "message":    str,
         }
     """
-    img = cv2.imread(str(image_path))
+    if isinstance(image_input, bytes):
+        img_array = np.frombuffer(image_input, dtype=np.uint8)
+        img = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
+    else:
+        img = cv2.imread(str(image_input))
+
     if img is None:
         return {
             "blur": 0.0, "brightness": 0.0, "circle": 0.0,
-            "passed": False, "message": "Could not read image file.",
+            "passed": False, "message": "Could not read image data.",
         }
 
     height, width = img.shape[:2]
     if min(height, width) < 64:
-        return {"blur": 0.0, "brightness": 0.0, "circle": 0.0,
-                "passed": False, "message": "Image too small. Please retake with a retinal camera."}
+        return {
+            "blur": 0.0, "brightness": 0.0, "circle": 0.0,
+            "passed": False, "message": "Image too small. Please retake with a retinal camera."
+        }
+
     scale = min(1.0, QC_MAX_DIMENSION / max(height, width))
-    if scale < 1:
+    if scale < 1.0:
         img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     h, w = gray.shape
     image_area = float(h * w)
@@ -67,14 +81,13 @@ def check_quality(image_path: str) -> dict:
         minRadius=min_r, maxRadius=max_r,
     )
     if circles is not None:
-        # Largest detected circle
         c = sorted(circles[0], key=lambda x: x[2], reverse=True)[0]
         circle_area = math.pi * float(c[2]) ** 2
         circle_ratio = min(circle_area / image_area, 1.0)
     else:
         circle_ratio = 0.0
 
-    # Evaluate
+    # Evaluate issues against thresholds
     issues = []
     if blur_score < BLUR_THRESHOLD:
         issues.append(f"Image too blurry (focus score {blur_score:.1f}, need ≥{BLUR_THRESHOLD:.0f}). Please retake.")
@@ -86,7 +99,11 @@ def check_quality(image_path: str) -> dict:
         issues.append(f"No clear retinal field detected (circle coverage {circle_ratio:.0%}, need ≥{RETINA_CIRCLE_MIN_RATIO:.0%}). Ensure the camera is aligned.")
 
     passed = len(issues) == 0
-    message = "Please retake the photo. " + " ".join(issues) if issues else "Configured image heuristics passed; retinal identity and clinical gradeability are not verified."
+    message = (
+        "Please retake the photo. " + " ".join(issues)
+        if issues
+        else "Configured image heuristics passed; retinal identity and clinical gradeability are not verified."
+    )
 
     return {
         "blur": round(blur_score, 2),

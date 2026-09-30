@@ -47,18 +47,20 @@ export default function Login() {
 
         <form className="login-form" onSubmit={handleSubmit}>
           <label className="login-field" htmlFor="login-role"><span>Role</span><select id="login-role" aria-label="Role" value={role} onChange={e => setRole(e.target.value as Role)} disabled={busy}><option value="health_worker">Health worker</option><option value="doctor">Doctor</option></select></label>
-          <button
-            type="button"
-            className="button login-submit"
-            disabled={busy}
-            onClick={() => {
-              setUsername(demoCredentials[role].username);
-              setPassword(demoCredentials[role].password);
-              setError('');
-            }}
-          >
-            Autofill {role === 'health_worker' ? 'health worker' : 'doctor'} demo
-          </button>
+          {(import.meta.env.VITE_ENABLE_DEMO_AUTOFILL === 'true' || import.meta.env.VITE_COMPETITION_MODE === 'true' || import.meta.env.DEV) && (
+            <button
+              type="button"
+              className="button login-submit"
+              disabled={busy}
+              onClick={() => {
+                setUsername(demoCredentials[role].username);
+                setPassword(demoCredentials[role].password);
+                setError('');
+              }}
+            >
+              Autofill {role === 'health_worker' ? 'health worker' : 'doctor'} demo
+            </button>
+          )}
           <label className="login-field">
             <span>Username</span>
             <input

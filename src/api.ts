@@ -1,6 +1,7 @@
-/** api.ts — Typed fetch wrapper for the Netra-Screen backend. */
+/** api.ts — Typed fetch wrapper for the Netra-Screen backend with Vercel/Render compatibility. */
 
-const BASE = "/api";
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+export const BASE = API_BASE ? `${API_BASE}/api` : "/api";
 
 export type Role = "health_worker" | "doctor";
 
@@ -33,6 +34,8 @@ export interface Case {
   diabetes_duration?: number;
   image_path?: string;
   heatmap_path?: string;
+  image_file_id?: string;
+  heatmap_file_id?: string;
   qc_blur?: number;
   qc_brightness?: number;
   qc_circle?: number;
@@ -55,7 +58,7 @@ export interface Case {
 }
 
 export interface CaseEvent {
-  id: number;
+  id?: number;
   case_id: string;
   actor_id?: number;
   event_type: string;
@@ -75,32 +78,97 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const token = localStorage.getItem("netra_jwt");
   const headers: HeadersInit = { "Content-Type": "application/json", ...(init?.headers || {}) };
   if (token) (headers as Record<string, string>)["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(`${BASE}${path}`, { ...init, headers, signal: init?.signal ?? AbortSignal.timeout(30000) });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    const message = body.error || (res.status >= 500 ? "Backend service is unavailable. Please verify the server is running." : "Request failed");
-    throw new ApiError(res.status, message, body);
+  
+  // Set 35s timeout for Render cold-starts
+  const signal = init?.signal ?? AbortSignal.timeout(35000);
+  
+  try {
+    const res = await fetch(`${BASE}${path}`, { ...init, headers, signal });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      const message = body.error || (
+        res.status >= 500
+          ? "Backend service is unavailable. If the server is on Render free tier, it may be waking from sleep. Please retry in 30 seconds."
+          : "Request failed"
+      );
+      throw new ApiError(res.status, message, body);
+    }
+    return res.json();
+  } catch (err: unknown) {
+    if (err instanceof ApiError) throw err;
+    if (err instanceof DOMException && err.name === "TimeoutError") {
+      throw new ApiError(504, "Connection timed out. The backend server on Render may be waking up from cold sleep. Please retry.");
+    }
+    throw new ApiError(0, err instanceof Error ? err.message : "Network error. Please verify server connection.");
   }
-  return res.json();
 }
 
 async function reqForm<T>(path: string, form: FormData): Promise<T> {
   const token = localStorage.getItem("netra_jwt");
   const headers: HeadersInit = {};
   if (token) (headers as Record<string, string>)["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(`${BASE}${path}`, { method: "POST", body: form, headers });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    const message = body.error || (res.status >= 500 ? "Backend service is unavailable. Please verify the server is running." : "Request failed");
-    throw new ApiError(res.status, message, body);
+  
+  const signal = AbortSignal.timeout(45000); // Allow 45s for file uploads and processing
+  try {
+    const res = await fetch(`${BASE}${path}`, { method: "POST", body: form, headers, signal });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      const message = body.error || (
+        res.status >= 500
+          ? "Backend service is unavailable. Please verify the server is running."
+          : "Request failed"
+      );
+      throw new ApiError(res.status, message, body);
+    }
+    return res.json();
+  } catch (err: unknown) {
+    if (err instanceof ApiError) throw err;
+    if (err instanceof DOMException && err.name === "TimeoutError") {
+      throw new ApiError(504, "Submission timed out while awaiting AI analysis. Please retry.");
+    }
+    throw new ApiError(0, err instanceof Error ? err.message : "Network error during upload.");
   }
-  return res.json();
 }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: unknown) {
     super(message);
   }
+}
+
+/** Authenticated binary blob downloader with automatic Object URL cleanup. */
+export async function downloadAuthenticatedBlob(url: string, filename: string): Promise<void> {
+  const token = localStorage.getItem("netra_jwt");
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    throw new ApiError(res.status, `Failed to download file (HTTP ${res.status}).`);
+  }
+  const blob = await res.blob();
+  const blobUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+}
+
+/** Fetch an authenticated image as a Blob Object URL with Bearer token. */
+export async function fetchAuthenticatedImageBlob(url: string, signal?: AbortSignal): Promise<string> {
+  const token = localStorage.getItem("netra_jwt");
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(url, { headers, signal });
+  if (!res.ok) {
+    throw new ApiError(res.status, `Image could not be retrieved (HTTP ${res.status}).`);
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
 }
 
 export const api = {
@@ -121,6 +189,7 @@ export const api = {
     pdfUrl: (id: string) => `${BASE}/hw/cases/${id}/pdf`,
     imageUrl: (id: string, type: "photo" | "heatmap") =>
       `${BASE}/hw/cases/${id}/image?type=${type}`,
+    downloadPdf: (id: string) => downloadAuthenticatedBlob(`${BASE}/hw/cases/${id}/pdf`, `netra_report_${id.slice(0, 8)}.pdf`),
   },
 
   doc: {
@@ -138,6 +207,7 @@ export const api = {
     pdfUrl: (id: string) => `${BASE}/doc/cases/${id}/pdf`,
     imageUrl: (id: string, type: "photo" | "heatmap") =>
       `${BASE}/doc/cases/${id}/image?type=${type}`,
+    downloadPdf: (id: string) => downloadAuthenticatedBlob(`${BASE}/doc/cases/${id}/pdf`, `netra_report_${id.slice(0, 8)}.pdf`),
   },
 
   simulate: () => req<SimulationResult>("/simulate", { method: "POST" }),

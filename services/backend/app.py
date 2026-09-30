@@ -1,12 +1,8 @@
 """
 app.py — Netra-Screen backend (Flask).
-
-Run:
-    python app.py
-
-Serves on http://127.0.0.1:5001
-Proxied by Vite dev server at /api → http://127.0.0.1:5001
+Powered by MongoDB Atlas, GridFS image persistence, and Render-ready WSGI deployment.
 """
+import io
 import os
 import sys
 import uuid
@@ -14,34 +10,49 @@ import random
 import math
 import datetime
 import re
-from PIL import Image, UnidentifiedImageError
+import logging
 from pathlib import Path
+from PIL import Image, UnidentifiedImageError
 
 from flask import Flask, request, jsonify, send_file, g
 from flask_cors import CORS
 import bcrypt
 
-sys.path.insert(0, str(Path(__file__).parent))
+backend_dir = str(Path(__file__).resolve().parent)
+if sys.path[0] != backend_dir:
+    sys.path.insert(0, backend_dir)
+if "config" in sys.modules:
+    cfg_file = getattr(sys.modules["config"], "__file__", "")
+    if cfg_file and not cfg_file.startswith(backend_dir):
+        del sys.modules["config"]
 
 from config import (
-    UPLOAD_DIR, MAX_UPLOAD_BYTES, ALLOWED_MIME,
+    MAX_UPLOAD_BYTES, ALLOWED_MIME, MAX_IMAGE_PIXELS,
     URGENT_GRADE_THRESHOLD, URGENT_CONFIDENCE_THRESHOLD,
-    GRADE_LABELS, OVERFLOW_THRESHOLD, MAX_IMAGE_PIXELS
+    GRADE_LABELS, OVERFLOW_THRESHOLD, CORS_ORIGINS,
+    ALLOW_DEMO_MUTATIONS, PORT, HOST, IS_PRODUCTION
 )
-from db import init_db, db
+from db import init_db, get_db, ping_db, doc_to_dict
 from auth import make_token, login_required, role_required
-from routing import assign_doctor, haversine_km
+from routing import assign_doctor
 from image_qc import check_quality
 from model_service import predict as model_predict
 from pdf_report import build_pdf
-from seed import seed as run_seed
+from storage import save_image_to_gridfs, get_image_from_gridfs, delete_case_images
+
+logger = logging.getLogger("netrascreen.app")
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES + 1024 * 1024
-CORS(app, supports_credentials=True, origins=["http://127.0.0.1:5173", "http://localhost:5173"])
 
-PDF_DIR = UPLOAD_DIR / "pdfs"
-PDF_DIR.mkdir(parents=True, exist_ok=True)
+# Setup CORS with explicit origin whitelist
+CORS(
+    app,
+    origins=CORS_ORIGINS,
+    supports_credentials=True,
+    allow_headers=["Content-Type", "Authorization"],
+    methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+)
 
 
 @app.errorhandler(413)
@@ -49,31 +60,60 @@ def upload_too_large(error):
     return jsonify({"error": "Upload too large (photo limit 15 MB)"}), 413
 
 
+# ── Health & Liveness Endpoints ──────────────────────────────────────────────
+
+@app.route("/healthz", methods=["GET"])
+@app.route("/api/health", methods=["GET"])
+def healthz():
+    """Liveness probe: verifies the WSGI server is running and responding."""
+    return jsonify({
+        "status": "ok",
+        "service": "netrascreen-backend",
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    }), 200
+
+
+@app.route("/readyz", methods=["GET"])
+@app.route("/api/ready", methods=["GET"])
+def readyz():
+    """Readiness probe: verifies connection to MongoDB Atlas."""
+    if ping_db():
+        return jsonify({
+            "status": "ready",
+            "database": "connected",
+        }), 200
+    else:
+        return jsonify({
+            "status": "unavailable",
+            "database": "disconnected",
+            "message": "Database ping failed. Check MONGODB_URI and Atlas network access."
+        }), 503
+
+
 # ── Helpers ──────────────────────────────────────────────────────────────────
-
-def row_to_dict(row):
-    if row is None:
-        return None
-    return dict(row)
-
 
 def is_urgent(grade: int, confidence: float) -> bool:
     return grade >= URGENT_GRADE_THRESHOLD or confidence < URGENT_CONFIDENCE_THRESHOLD
 
 
-def log_event(conn, case_id: str, actor_id: int | None, event_type: str, detail: str = ""):
-    conn.execute(
-        "INSERT INTO case_events (case_id, actor_id, event_type, detail) VALUES (?,?,?,?)",
-        (case_id, actor_id, event_type, detail)
-    )
+def log_event(db, case_id: str, actor_id: int | None, event_type: str, detail: str = ""):
+    db.case_events.insert_one({
+        "case_id": case_id,
+        "actor_id": actor_id,
+        "event_type": event_type,
+        "detail": detail,
+        "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    })
 
 
-def enrich_case(conn, case: dict) -> dict:
-    """Attach doctor name and health worker name to a case dict."""
-    doc = conn.execute("SELECT name, place_name FROM users WHERE id=?",
-                       (case["assigned_doctor_id"],)).fetchone()
-    hw = conn.execute("SELECT name, place_name FROM users WHERE id=?",
-                      (case["health_worker_id"],)).fetchone()
+def enrich_case(db, case: dict) -> dict:
+    """Attach doctor name, doctor place, and health worker name to a case dict."""
+    assigned_doc_id = case.get("assigned_doctor_id")
+    hw_id = case.get("health_worker_id")
+
+    doc = db.users.find_one({"id": assigned_doc_id}, {"name": 1, "place_name": 1, "_id": 0}) if assigned_doc_id else None
+    hw = db.users.find_one({"id": hw_id}, {"name": 1, "place_name": 1, "_id": 0}) if hw_id else None
+
     case["doctor_name"] = doc["name"] if doc else "—"
     case["doctor_place"] = doc["place_name"] if doc else "—"
     case["health_worker_name"] = hw["name"] if hw else "—"
@@ -87,23 +127,27 @@ def login():
     data = request.get_json(silent=True) or {}
     if not isinstance(data, dict):
         return jsonify({"error": "JSON object required"}), 400
+
     username = str(data.get("username", "")).strip()
     password = str(data.get("password", ""))
     role = data.get("role")
+
     if role not in ("health_worker", "doctor"):
         return jsonify({"error": "Select health_worker or doctor role"}), 400
-    if len(password.encode()) > 72:
+    if len(password.encode("utf-8")) > 72:
         return jsonify({"error": "Invalid credentials"}), 401
     if not username or not password:
         return jsonify({"error": "Username and password required"}), 400
-    with db() as conn:
-        user = conn.execute(
-            "SELECT * FROM users WHERE username=?", (username,)
-        ).fetchone()
-    if not user or user["role"] != role:
+
+    db = get_db()
+    user = db.users.find_one({"username": username})
+    if not user or user.get("role") != role:
         return jsonify({"error": "Invalid credentials"}), 401
-    if not bcrypt.checkpw(password.encode(), user["password"].encode()):
+
+    stored_pw = user.get("password", "")
+    if not bcrypt.checkpw(password.encode("utf-8"), stored_pw.encode("utf-8")):
         return jsonify({"error": "Invalid credentials"}), 401
+
     token = make_token(user["id"], user["role"])
     resp = jsonify({
         "token": token,
@@ -112,9 +156,12 @@ def login():
         "id": user["id"],
     })
     resp.set_cookie(
-        "netra_token", token,
-        httponly=True, samesite="Lax",
-        max_age=43200  # 12 h
+        "netra_token",
+        token,
+        httponly=True,
+        samesite="Lax",
+        secure=IS_PRODUCTION,
+        max_age=43200,  # 12 h
     )
     return resp
 
@@ -137,30 +184,43 @@ def me():
 def doctor_profile():
     if request.method == "GET":
         return jsonify(g.user)
+
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "Profile must be a JSON object"}), 400
-    fields = {"name": 100, "place_name": 160, "city": 100,
-              "region": 100, "specialty": 120, "contact_phone": 30}
+
+    fields = {
+        "name": 100,
+        "place_name": 160,
+        "city": 100,
+        "region": 100,
+        "specialty": 120,
+        "contact_phone": 30,
+    }
     values = {}
     for field, limit in fields.items():
         value = data.get(field, "")
         if not isinstance(value, str) or len(value.strip()) > limit:
             return jsonify({"error": f"Invalid {field.replace('_', ' ')} (maximum {limit} characters)"}), 400
         values[field] = value.strip()
+
     if any(not values[field] for field in ("name", "place_name", "city", "region")):
         return jsonify({"error": "Name, hospital, city and state / region are required"}), 400
+
     if values["contact_phone"] and not re.fullmatch(r"\+?[0-9 ()-]{7,30}", values["contact_phone"]):
         return jsonify({"error": "Enter a valid contact phone number"}), 400
+
     for field, bound in (("latitude", 90), ("longitude", 180)):
         value = data.get(field)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not -bound <= value <= bound:
             return jsonify({"error": f"{field.capitalize()} must be a number between {-bound} and {bound}"}), 400
-        values[field] = value
-    with db() as conn:
-        conn.execute("""UPDATE users SET name=?, place_name=?, city=?, region=?, specialty=?,
-                     contact_phone=?, latitude=?, longitude=? WHERE id=? AND role='doctor'""",
-                     tuple(values[k] for k in (*fields, "latitude", "longitude")) + (g.user["id"],))
+        values[field] = float(value)
+
+    db = get_db()
+    db.users.update_one(
+        {"id": g.user["id"], "role": "doctor"},
+        {"$set": values},
+    )
     return jsonify({**g.user, **values})
 
 
@@ -169,46 +229,44 @@ def doctor_profile():
 @app.route("/api/hw/cases", methods=["GET"])
 @role_required("health_worker")
 def hw_cases():
-    with db() as conn:
-        rows = conn.execute(
-            """SELECT c.*, u.name as doctor_name, u.place_name as doctor_place,
-                      hw.name as health_worker_name
-               FROM cases c
-               JOIN users u ON u.id = c.assigned_doctor_id
-               JOIN users hw ON hw.id = c.health_worker_id
-               WHERE c.health_worker_id = ?
-               ORDER BY c.submitted_at DESC""",
-            (g.user["id"],)
-        ).fetchall()
-    return jsonify([dict(r) for r in rows])
+    db = get_db()
+    cursor = db.cases.find(
+        {"health_worker_id": g.user["id"]}
+    ).sort("submitted_at", -1)
+
+    result = []
+    for c in cursor:
+        cdict = doc_to_dict(c)
+        result.append(enrich_case(db, cdict))
+    return jsonify(result)
 
 
 @app.route("/api/hw/cases/<case_id>", methods=["GET"])
 @role_required("health_worker")
 def hw_case_detail(case_id):
-    with db() as conn:
-        case = conn.execute("SELECT * FROM cases WHERE id=?", (case_id,)).fetchone()
-        if not case or case["health_worker_id"] != g.user["id"]:
-            return jsonify({"error": "Not found"}), 404
-        case = enrich_case(conn, dict(case))
-    return jsonify(case)
+    db = get_db()
+    case = db.cases.find_one({"id": case_id})
+    if not case or case.get("health_worker_id") != g.user["id"]:
+        return jsonify({"error": "Not found"}), 404
+    cdict = doc_to_dict(case)
+    return jsonify(enrich_case(db, cdict))
 
 
 @app.route("/api/hw/submit", methods=["POST"])
 @role_required("health_worker")
 def hw_submit():
-    # Validate file
+    # 1. Validate file existence and client MIME
     if "photo" not in request.files:
         return jsonify({"error": "Eye photo required"}), 400
     photo = request.files["photo"]
     if photo.content_type not in ALLOWED_MIME:
         return jsonify({"error": "Only JPEG/PNG accepted"}), 415
-    photo.seek(0, 2)
-    size = photo.tell(); photo.seek(0)
-    if size > MAX_UPLOAD_BYTES:
+
+    photo_bytes = photo.read()
+    if len(photo_bytes) > MAX_UPLOAD_BYTES:
         return jsonify({"error": "File too large (max 15 MB)"}), 413
 
-    # Validate form fields
+    # 2. Validate form fields
     form = request.form
     patient_name = form.get("patient_name", "").strip()
     patient_mobile = form.get("patient_mobile", "").strip()
@@ -221,7 +279,6 @@ def hw_submit():
     if consent != "true":
         return jsonify({"error": "Patient consent is required"}), 400
 
-    # Validate mobile (10-digit Indian format)
     if not re.fullmatch(r"[0-9]{10}", patient_mobile):
         return jsonify({"error": "Mobile number must be 10 digits"}), 400
 
@@ -240,104 +297,174 @@ def hw_submit():
                 raise ValueError
         except ValueError:
             return jsonify({"error": "Diabetes duration must be between zero and patient age"}), 400
+
     if len(patient_name) > 120 or len(patient_place) > 200:
         return jsonify({"error": "Name or place is too long"}), 400
 
-    # Check actual image format and dimensions, not just the client MIME header.
+    # 3. Check actual image format and dimensions with PIL
     try:
-        with Image.open(photo.stream) as image:
-            if image.format not in ("JPEG", "PNG"):
+        with Image.open(io.BytesIO(photo_bytes)) as img:
+            if img.format not in ("JPEG", "PNG"):
                 raise ValueError("Only JPEG/PNG accepted")
-            if image.width * image.height > MAX_IMAGE_PIXELS:
+            if img.width * img.height > MAX_IMAGE_PIXELS:
                 raise ValueError("Image dimensions too large")
-            ext = "jpg" if image.format == "JPEG" else "png"
-            image.verify()
-        photo.seek(0)
+            ext = "jpg" if img.format == "JPEG" else "png"
+            img_format = img.format
+            img.verify()
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
         return jsonify({"error": "Invalid JPEG/PNG or excessive image dimensions. Please retake."}), 415
 
-    # Save photo
-    case_id = str(uuid.uuid4())
-    img_filename = f"{case_id}.{ext}"
-    img_path = UPLOAD_DIR / img_filename
-    photo.save(str(img_path))
-
-    # Image quality check
-    qc = check_quality(str(img_path))
+    # 4. Image quality check using in-memory bytes
+    qc = check_quality(photo_bytes)
     if not qc["passed"]:
-        img_path.unlink(missing_ok=True)
         return jsonify({"error": "image_quality", "message": qc["message"], "qc": qc}), 422
 
-    # AI prediction
-    pred = model_predict(str(img_path))
+    # 5. AI placeholder prediction & heatmap generation
+    pred = model_predict(photo_bytes)
     grade = pred["grade"]
     confidence = pred["confidence"]
-    heatmap_path = pred.get("heatmap_path", "")
+    heatmap_bytes = pred.get("heatmap_bytes", b"")
     urgent = is_urgent(grade, confidence)
 
-    # Get health worker location for routing
+    # 6. Assign nearest available doctor
     hw = g.user
     hw_lat = hw.get("latitude", 17.385)
     hw_lon = hw.get("longitude", 78.4867)
 
-    # Serialize routing and insertion so concurrent submissions see queue updates.
-    with db() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        try:
-            doctor_id, routing_note = assign_doctor(hw_lat, hw_lon, conn=conn)
-        except RuntimeError:
-            img_path.unlink(missing_ok=True)
-            Path(heatmap_path).unlink(missing_ok=True)
-            return jsonify({"error": "No doctors available. Contact the administrator."}), 503
-        conn.execute(
-            """INSERT INTO cases
-               (id, health_worker_id, assigned_doctor_id, routing_note,
-                patient_name, patient_mobile, patient_place, patient_age, diabetes_duration,
-                image_path, heatmap_path,
-                qc_blur, qc_brightness, qc_circle, qc_passed, qc_message,
-                ai_grade, ai_confidence, urgent, status)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (
-                case_id, hw["id"], doctor_id, routing_note,
-                patient_name, patient_mobile, patient_place, patient_age, diabetes_duration,
-                str(img_path), heatmap_path,
-                qc["blur"], qc["brightness"], qc["circle"], 1, qc["message"],
-                grade, confidence, 1 if urgent else 0, "Pending"
-            )
+    db = get_db()
+    try:
+        doctor_id, routing_note = assign_doctor(hw_lat, hw_lon, db=db)
+    except RuntimeError:
+        return jsonify({"error": "No doctors available. Contact the administrator."}), 503
+
+    # 7. Store images in GridFS and create Case document
+    case_id = str(uuid.uuid4())
+    photo_filename = f"{case_id}.{ext}"
+    photo_mime = "image/jpeg" if ext == "jpg" else "image/png"
+
+    try:
+        photo_file_id = save_image_to_gridfs(
+            db,
+            photo_bytes,
+            filename=photo_filename,
+            content_type=photo_mime,
+            metadata={"case_id": case_id, "type": "photo"},
         )
-        log_event(conn, case_id, hw["id"], "submitted", f"Grade {grade}, conf {confidence:.2f}")
-        conn.execute("UPDATE cases SET consent_at=datetime('now') WHERE id=?", (case_id,))
-        log_event(conn, case_id, hw["id"], "consent_recorded", "Health worker confirmed patient consent")
+        heatmap_file_id = save_image_to_gridfs(
+            db,
+            heatmap_bytes,
+            filename=f"hm_{case_id}.png",
+            content_type="image/png",
+            metadata={"case_id": case_id, "type": "heatmap"},
+        )
+    except Exception as e:
+        logger.error("Failed to store images in GridFS for case %s: %s", case_id, e)
+        delete_case_images(db, case_id)
+        return jsonify({"error": "Failed to store image durably. Please try again."}), 500
+
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    case_doc = {
+        "id": case_id,
+        "health_worker_id": hw["id"],
+        "assigned_doctor_id": doctor_id,
+        "routing_note": routing_note,
+        "patient_name": patient_name,
+        "patient_mobile": patient_mobile,
+        "patient_place": patient_place,
+        "patient_age": patient_age,
+        "diabetes_duration": diabetes_duration,
+        "image_file_id": photo_file_id,
+        "heatmap_file_id": heatmap_file_id,
+        "image_path": f"gridfs://{photo_file_id}",
+        "heatmap_path": f"gridfs://{heatmap_file_id}",
+        "qc_blur": qc["blur"],
+        "qc_brightness": qc["brightness"],
+        "qc_circle": qc["circle"],
+        "qc_passed": 1,
+        "qc_message": qc["message"],
+        "ai_grade": grade,
+        "ai_confidence": confidence,
+        "doctor_grade": None,
+        "doctor_note": "",
+        "referral_note": "",
+        "status": "Pending",
+        "urgent": 1 if urgent else 0,
+        "simulated": 0,
+        "consent_at": now_iso,
+        "submitted_at": now_iso,
+        "updated_at": now_iso,
+    }
+
+    try:
+        db.cases.insert_one(case_doc)
+        log_event(db, case_id, hw["id"], "submitted", f"Grade {grade}, conf {confidence:.2f}")
+        log_event(db, case_id, hw["id"], "consent_recorded", "Health worker confirmed patient consent")
         if urgent:
-            log_event(conn, case_id, None, "flagged_urgent", f"Grade={grade}, Conf={confidence:.2f}")
+            log_event(db, case_id, None, "flagged_urgent", f"Grade={grade}, Conf={confidence:.2f}")
+    except Exception as e:
+        logger.error("Failed to insert case document for case %s: %s", case_id, e)
+        delete_case_images(db, case_id)
+        return jsonify({"error": "Database error recording screening case."}), 500
 
-        # Fetch enriched case
-        case = conn.execute("SELECT * FROM cases WHERE id=?", (case_id,)).fetchone()
-        case = enrich_case(conn, dict(case))
+    case_dict = doc_to_dict(case_doc)
+    enriched = enrich_case(db, case_dict)
 
-    notification = f"Doctor notified in-app: the case is in {case['doctor_name']}'s queue ({case['doctor_place']}). No SMS, WhatsApp, or email was sent."
+    notification = (
+        f"Doctor notified in-app: the case is in {enriched['doctor_name']}'s queue "
+        f"({enriched['doctor_place']}). No SMS, WhatsApp, or email was sent."
+    )
     if urgent:
         notification = f"⚠ URGENT — {notification}"
 
-    case["notification"] = notification
-    case["grade_label"] = GRADE_LABELS.get(grade, "Unknown")
-    return jsonify(case), 201
+    enriched["notification"] = notification
+    enriched["grade_label"] = GRADE_LABELS.get(grade, "Unknown")
+    return jsonify(enriched), 201
+
+
+@app.route("/api/hw/cases/<case_id>/image", methods=["GET"])
+@role_required("health_worker")
+def hw_image(case_id):
+    db = get_db()
+    case = db.cases.find_one({"id": case_id})
+    if not case or case.get("health_worker_id") != g.user["id"]:
+        return jsonify({"error": "Not found"}), 404
+
+    img_type = request.args.get("type", "photo")
+    file_id = case.get("heatmap_file_id" if img_type == "heatmap" else "image_file_id")
+
+    res = get_image_from_gridfs(db, file_id=file_id, case_id=case_id, image_type=img_type)
+    if not res:
+        return jsonify({"error": "Image not found"}), 404
+
+    data_bytes, filename, content_type = res
+    return send_file(io.BytesIO(data_bytes), mimetype=content_type, download_name=filename)
 
 
 @app.route("/api/hw/cases/<case_id>/pdf", methods=["GET"])
 @role_required("health_worker")
 def hw_pdf(case_id):
-    with db() as conn:
-        case = conn.execute("SELECT * FROM cases WHERE id=?", (case_id,)).fetchone()
-        if not case or case["health_worker_id"] != g.user["id"]:
-            return jsonify({"error": "Not found"}), 404
-        case = enrich_case(conn, dict(case))
+    db = get_db()
+    case = db.cases.find_one({"id": case_id})
+    if not case or case.get("health_worker_id") != g.user["id"]:
+        return jsonify({"error": "Not found"}), 404
 
-    pdf_path = str(PDF_DIR / f"report_{case_id}.pdf")
-    build_pdf(case, pdf_path)
-    return send_file(pdf_path, as_attachment=True,
-                     download_name=f"netra_report_{case_id[:8]}.pdf",
-                     mimetype="application/pdf")
+    cdict = enrich_case(db, doc_to_dict(case))
+
+    # Fetch photo and heatmap bytes from GridFS for PDF embedding
+    photo_res = get_image_from_gridfs(db, file_id=cdict.get("image_file_id"), case_id=case_id, image_type="photo")
+    photo_bytes = photo_res[0] if photo_res else None
+
+    heatmap_res = get_image_from_gridfs(db, file_id=cdict.get("heatmap_file_id"), case_id=case_id, image_type="heatmap")
+    heatmap_bytes = heatmap_res[0] if heatmap_res else None
+
+    buffer = io.BytesIO()
+    build_pdf(cdict, buffer, photo_bytes=photo_bytes, heatmap_bytes=heatmap_bytes)
+    return send_file(
+        buffer,
+        as_attachment=True,
+        download_name=f"netra_report_{case_id[:8]}.pdf",
+        mimetype="application/pdf",
+    )
 
 
 # ── Doctor routes ─────────────────────────────────────────────────────────────
@@ -345,54 +472,55 @@ def hw_pdf(case_id):
 @app.route("/api/doc/cases", methods=["GET"])
 @role_required("doctor")
 def doc_cases():
-    with db() as conn:
-        rows = conn.execute(
-            """SELECT c.*, u.name as health_worker_name, u.place_name as health_worker_place
-               FROM cases c
-               JOIN users u ON u.id = c.health_worker_id
-               WHERE c.assigned_doctor_id = ?
-               ORDER BY c.urgent DESC, c.submitted_at ASC""",
-            (g.user["id"],)
-        ).fetchall()
-        pending_count = conn.execute(
-            "SELECT COUNT(*) FROM cases WHERE assigned_doctor_id=? AND status='Pending'",
-            (g.user["id"],)
-        ).fetchone()[0]
+    db = get_db()
+    doc_id = g.user["id"]
+    cursor = db.cases.find(
+        {"assigned_doctor_id": doc_id}
+    ).sort([("urgent", -1), ("submitted_at", 1)])
+
+    cases = []
+    for c in cursor:
+        cases.append(enrich_case(db, doc_to_dict(c)))
+
+    pending_count = db.cases.count_documents({
+        "assigned_doctor_id": doc_id,
+        "status": "Pending",
+    })
+
     return jsonify({
-        "cases": [dict(r) for r in rows],
-        "pending_count": pending_count
+        "cases": cases,
+        "pending_count": pending_count,
     })
 
 
 @app.route("/api/doc/cases/<case_id>", methods=["GET"])
 @role_required("doctor")
 def doc_case_detail(case_id):
-    with db() as conn:
-        case = conn.execute("SELECT * FROM cases WHERE id=?", (case_id,)).fetchone()
-        if not case or case["assigned_doctor_id"] != g.user["id"]:
-            return jsonify({"error": "Not found"}), 404
-        case = enrich_case(conn, dict(case))
-        events = conn.execute(
-            "SELECT * FROM case_events WHERE case_id=? ORDER BY created_at",
-            (case_id,)
-        ).fetchall()
-    case["events"] = [dict(e) for e in events]
-    case["grade_label"] = GRADE_LABELS.get(case.get("ai_grade"), "—")
-    case["doctor_grade_label"] = GRADE_LABELS.get(case.get("doctor_grade"), None)
-    return jsonify(case)
+    db = get_db()
+    case = db.cases.find_one({"id": case_id})
+    if not case or case.get("assigned_doctor_id") != g.user["id"]:
+        return jsonify({"error": "Not found"}), 404
+
+    cdict = enrich_case(db, doc_to_dict(case))
+    events_cursor = db.case_events.find({"case_id": case_id}).sort("created_at", 1)
+    cdict["events"] = [doc_to_dict(e) for e in events_cursor]
+    cdict["grade_label"] = GRADE_LABELS.get(cdict.get("ai_grade"), "—")
+    cdict["doctor_grade_label"] = GRADE_LABELS.get(cdict.get("doctor_grade"), None)
+    return jsonify(cdict)
 
 
 @app.route("/api/doc/cases/<case_id>/review", methods=["POST"])
 @role_required("doctor")
 def doc_review(case_id):
-    with db() as conn:
-        case = conn.execute("SELECT * FROM cases WHERE id=?", (case_id,)).fetchone()
-        if not case or case["assigned_doctor_id"] != g.user["id"]:
-            return jsonify({"error": "Not found"}), 404
+    db = get_db()
+    case = db.cases.find_one({"id": case_id})
+    if not case or case.get("assigned_doctor_id") != g.user["id"]:
+        return jsonify({"error": "Not found"}), 404
 
     data = request.get_json(silent=True) or {}
     if not isinstance(data, dict):
         return jsonify({"error": "JSON object required"}), 400
+
     action = data.get("action")   # "review" | "refer"
     doctor_grade = data.get("doctor_grade")
     doctor_note = str(data.get("doctor_note", "")).strip()
@@ -408,89 +536,105 @@ def doc_review(case_id):
         return jsonify({"error": "Referral note required"}), 400
 
     new_status = "Reviewed" if action == "review" else "Referred"
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
-    with db() as conn:
-        conn.execute(
-            """UPDATE cases
-               SET doctor_grade=?, doctor_note=?, referral_note=?, status=?,
-                   updated_at=datetime('now')
-               WHERE id=?""",
-            (doctor_grade, doctor_note, referral_note, new_status, case_id)
-        )
-        log_event(conn, case_id, g.user["id"], action,
-                  f"Status={new_status}, Grade={doctor_grade}, Note={doctor_note[:50]}")
-        case = conn.execute("SELECT * FROM cases WHERE id=?", (case_id,)).fetchone()
-        case = enrich_case(conn, dict(case))
+    db.cases.update_one(
+        {"id": case_id},
+        {"$set": {
+            "doctor_grade": doctor_grade,
+            "doctor_note": doctor_note,
+            "referral_note": referral_note,
+            "status": new_status,
+            "updated_at": now_iso,
+        }}
+    )
+    log_event(
+        db,
+        case_id,
+        g.user["id"],
+        action,
+        f"Status={new_status}, Grade={doctor_grade}, Note={doctor_note[:50]}",
+    )
 
-    return jsonify(case)
+    updated_case = db.cases.find_one({"id": case_id})
+    return jsonify(enrich_case(db, doc_to_dict(updated_case)))
 
 
 @app.route("/api/doc/cases/<case_id>/image", methods=["GET"])
 @role_required("doctor")
 def doc_image(case_id):
-    with db() as conn:
-        case = conn.execute("SELECT * FROM cases WHERE id=?", (case_id,)).fetchone()
-        if not case or case["assigned_doctor_id"] != g.user["id"]:
-            return jsonify({"error": "Not found"}), 404
+    db = get_db()
+    case = db.cases.find_one({"id": case_id})
+    if not case or case.get("assigned_doctor_id") != g.user["id"]:
+        return jsonify({"error": "Not found"}), 404
+
     img_type = request.args.get("type", "photo")
-    path = case["heatmap_path"] if img_type == "heatmap" else case["image_path"]
-    if not path or not Path(path).exists():
+    file_id = case.get("heatmap_file_id" if img_type == "heatmap" else "image_file_id")
+
+    res = get_image_from_gridfs(db, file_id=file_id, case_id=case_id, image_type=img_type)
+    if not res:
         return jsonify({"error": "Image not found"}), 404
-    return send_file(path)
+
+    data_bytes, filename, content_type = res
+    return send_file(io.BytesIO(data_bytes), mimetype=content_type, download_name=filename)
 
 
 @app.route("/api/doc/cases/<case_id>/pdf", methods=["GET"])
 @role_required("doctor")
 def doc_pdf(case_id):
-    with db() as conn:
-        case = conn.execute("SELECT * FROM cases WHERE id=?", (case_id,)).fetchone()
-        if not case or case["assigned_doctor_id"] != g.user["id"]:
-            return jsonify({"error": "Not found"}), 404
-        case = enrich_case(conn, dict(case))
+    db = get_db()
+    case = db.cases.find_one({"id": case_id})
+    if not case or case.get("assigned_doctor_id") != g.user["id"]:
+        return jsonify({"error": "Not found"}), 404
 
-    pdf_path = str(PDF_DIR / f"report_{case_id}.pdf")
-    build_pdf(case, pdf_path)
-    return send_file(pdf_path, as_attachment=True,
-                     download_name=f"netra_report_{case_id[:8]}.pdf",
-                     mimetype="application/pdf")
+    cdict = enrich_case(db, doc_to_dict(case))
 
+    # Fetch photo and heatmap bytes from GridFS
+    photo_res = get_image_from_gridfs(db, file_id=cdict.get("image_file_id"), case_id=case_id, image_type="photo")
+    photo_bytes = photo_res[0] if photo_res else None
 
-@app.route("/api/hw/cases/<case_id>/image", methods=["GET"])
-@role_required("health_worker")
-def hw_image(case_id):
-    with db() as conn:
-        case = conn.execute("SELECT * FROM cases WHERE id=?", (case_id,)).fetchone()
-        if not case or case["health_worker_id"] != g.user["id"]:
-            return jsonify({"error": "Not found"}), 404
-    img_type = request.args.get("type", "photo")
-    path = case["heatmap_path"] if img_type == "heatmap" else case["image_path"]
-    if not path or not Path(path).exists():
-        return jsonify({"error": "Image not found"}), 404
-    return send_file(path)
+    heatmap_res = get_image_from_gridfs(db, file_id=cdict.get("heatmap_file_id"), case_id=case_id, image_type="heatmap")
+    heatmap_bytes = heatmap_res[0] if heatmap_res else None
+
+    buffer = io.BytesIO()
+    build_pdf(cdict, buffer, photo_bytes=photo_bytes, heatmap_bytes=heatmap_bytes)
+    return send_file(
+        buffer,
+        as_attachment=True,
+        download_name=f"netra_report_{case_id[:8]}.pdf",
+        mimetype="application/pdf",
+    )
 
 
-# ── Simulation ────────────────────────────────────────────────────────────────
+# ── Simulation (Controlled Competition Mode) ──────────────────────────────────
 
 @app.route("/api/simulate", methods=["POST"])
 @role_required("health_worker")
 def simulate():
     """
     Generate 100 fake cases through the real routing logic.
-    Returns distribution across doctors.
+    Disabled in production unless ALLOW_DEMO_MUTATIONS or COMPETITION_MODE is true.
     """
-    # Telangana approximate bounding box
+    if not ALLOW_DEMO_MUTATIONS and IS_PRODUCTION:
+        return jsonify({
+            "error": "Simulation mutations are disabled in production by default. "
+                     "Configure ALLOW_DEMO_MUTATIONS=true to enable competition mode."
+        }), 403
+
+    db = get_db()
+    doctors = list(db.users.find({"role": "doctor"}, {"id": 1, "name": 1, "place_name": 1, "_id": 0}))
+    if not doctors:
+        return jsonify({"error": "No doctors available for simulation"}), 503
+
+    hw = g.user
     LAT_MIN, LAT_MAX = 15.8, 19.9
     LON_MIN, LON_MAX = 77.2, 81.3
-
-    with db() as conn:
-        doctors = conn.execute(
-            "SELECT id, name, place_name FROM users WHERE role='doctor'"
-        ).fetchall()
-        hw = g.user
 
     queue_counts = {str(doc["id"]): 0 for doc in doctors}
     overflow_count = 0
     results = []
+    cases_to_insert = []
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
     for i in range(100):
         lat = random.uniform(LAT_MIN, LAT_MAX)
@@ -500,26 +644,35 @@ def simulate():
         urgent = is_urgent(grade, confidence)
         case_id = str(uuid.uuid4())
 
-        with db() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                doctor_id, routing_note = assign_doctor(lat, lon, conn=conn, simulated_by=hw["id"])
-            except RuntimeError:
-                return jsonify({"error": "No doctors available for simulation"}), 503
-            doctor_name = next((d["name"] for d in doctors if d["id"] == doctor_id), "—")
-            conn.execute(
-                """INSERT INTO cases
-                   (id, health_worker_id, assigned_doctor_id, routing_note,
-                    patient_name, patient_mobile, patient_place, patient_age,
-                    image_path, qc_passed, ai_grade, ai_confidence, urgent, simulated, status)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (
-                    case_id, hw["id"], doctor_id, routing_note,
-                    f"Simulated Patient {i+1}", "0000000000",
-                    f"Sim Location ({lat:.2f},{lon:.2f})", random.randint(30, 75),
-                    "simulated", 0, grade, confidence, 1 if urgent else 0, 1, "Pending"
-                )
-            )
+        try:
+            doctor_id, routing_note = assign_doctor(lat, lon, db=db, simulated_by=hw["id"])
+        except RuntimeError:
+            return jsonify({"error": "No doctors available for simulation"}), 503
+
+        doctor_name = next((d["name"] for d in doctors if d["id"] == doctor_id), "—")
+        cases_to_insert.append({
+            "id": case_id,
+            "health_worker_id": hw["id"],
+            "assigned_doctor_id": doctor_id,
+            "routing_note": routing_note,
+            "patient_name": f"Simulated Patient {i + 1}",
+            "patient_mobile": "0000000000",
+            "patient_place": f"Sim Location ({lat:.2f},{lon:.2f})",
+            "patient_age": random.randint(30, 75),
+            "diabetes_duration": None,
+            "image_file_id": None,
+            "heatmap_file_id": None,
+            "image_path": "simulated",
+            "heatmap_path": "simulated",
+            "qc_passed": 0,
+            "ai_grade": grade,
+            "ai_confidence": confidence,
+            "urgent": 1 if urgent else 0,
+            "simulated": 1,
+            "status": "Pending",
+            "submitted_at": now_iso,
+            "updated_at": now_iso,
+        })
         queue_counts[str(doctor_id)] = queue_counts.get(str(doctor_id), 0) + 1
         if "full" in routing_note.lower() or "capacity" in routing_note.lower():
             overflow_count += 1
@@ -532,6 +685,9 @@ def simulate():
             "doctor_name": doctor_name,
             "routing_note": routing_note,
         })
+
+    if cases_to_insert:
+        db.cases.insert_many(cases_to_insert)
 
     distribution = [
         {
@@ -555,26 +711,51 @@ def simulate():
 @app.route("/api/simulate/clear", methods=["DELETE"])
 @role_required("health_worker")
 def simulate_clear():
-    with db() as conn:
-        conn.execute("DELETE FROM case_events WHERE case_id IN (SELECT id FROM cases WHERE simulated=1 AND health_worker_id=?)", (g.user["id"],))
-        conn.execute("DELETE FROM cases WHERE simulated=1 AND health_worker_id=?", (g.user["id"],))
+    if not ALLOW_DEMO_MUTATIONS and IS_PRODUCTION:
+        return jsonify({
+            "error": "Simulation mutations are disabled in production by default."
+        }), 403
+
+    db = get_db()
+    # Find all simulated cases for this health worker
+    sim_cases = list(db.cases.find(
+        {"simulated": 1, "health_worker_id": g.user["id"]},
+        {"id": 1}
+    ))
+    case_ids = [c["id"] for c in sim_cases]
+    if case_ids:
+        db.case_events.delete_many({"case_id": {"$in": case_ids}})
+        db.cases.delete_many({"id": {"$in": case_ids}})
+
     return jsonify({"ok": True, "message": "Your simulated cases cleared."})
 
 
-# ── Grade labels (public) ─────────────────────────────────────────────────────
+# ── Grade labels (public / authenticated) ─────────────────────────────────────
+
 @app.route("/api/grades", methods=["GET"])
 @role_required("health_worker", "doctor")
 def grade_labels():
     return jsonify(GRADE_LABELS)
 
 
-# ── Startup ───────────────────────────────────────────────────────────────────
+# ── Startup & WSGI ─────────────────────────────────────────────────────────────
+
+def init_app():
+    """Initialize database indexes on application startup."""
+    try:
+        init_db()
+        logger.info("Application startup and database index verification successful.")
+    except Exception as e:
+        logger.warning("Database not initialized on import: %s (will retry on readiness)", e)
+
+
+# Attempt initial index check upon WSGI import
+if os.getenv("MONGODB_URI"):
+    try:
+        init_app()
+    except Exception:
+        pass
+
 if __name__ == "__main__":
-    from seed import seed as run_seed
-    init_db()
-    # Seed only if no users exist
-    with db() as conn:
-        count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-    if count == 0:
-        run_seed()
-    app.run(host="127.0.0.1", port=int(os.getenv("PORT", "5001")), debug=False)
+    init_app()
+    app.run(host=HOST, port=PORT, debug=False)
