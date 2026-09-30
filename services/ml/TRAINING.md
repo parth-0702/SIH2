@@ -125,5 +125,54 @@ Persist the run directory before a cloud session ends. `classifier.pth` loads wi
 the existing `inference.build_classifier()`; set `MODEL_PATH` explicitly after
 reviewing validation and test results. This workflow does not activate it automatically.
 
+## Completed robust run (research evaluation)
+
+Run directory: `services/ml/runs/robust-20260930T111315-578c23cf`
+
+Copied best weights (epoch 18, not the last epoch): `services/ml/models/robust_efficientnet_b4_dr.pth`
+
+Deployed default remains `services/ml/models/balanced_efficientnet_b4_dr.pth` until you change `MODEL_PATH`.
+
+Architecture and preprocessing match inference: EfficientNet-B4, Dropout(0.4)+Linear(1792,5),
+380×380, ImageNet mean/std. ImageNet initialization, seed 42, batch 1, accumulate 16,
+warmup 2, patience 6, referable threshold 0.5 for trainer reports. Early stop at epoch 24;
+best checkpoint selected by validation macro F1 at epoch 18. SHA-256 of the copied file
+matches the run `classifier.pth` and `last.pth`'s `bestModel` field.
+
+Held-out test (701 images from the robust split; prototype/research metrics only):
+
+| Checkpoint | Acc | Macro F1 | QWK | G0 R | G1 R | G2 R | G3 R | G4 R | Ref sens@0.5 | Ref spec@0.5 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `balanced_efficientnet_b4_dr.pth` | 0.689 | 0.452 | 0.636 | 0.828 | 0.746 | 0.686 | 0.229 | 0.000 | 0.752 | 0.874 |
+| `robust_efficientnet_b4_dr.pth` | 0.846 | 0.684 | 0.911 | 0.983 | 0.597 | 0.843 | 0.486 | 0.481 | 0.945 | 0.937 |
+
+Referable rule for the table: `P(2)+P(3)+P(4) >= 0.5`. The API `referable` boolean remains
+argmax grade ≥ 2; `referableProbability` is the probability sum. Grade 1 recall is lower on
+the robust model than on the older checkpoint on this same test partition; grades 3 and 4
+improved but remain incomplete. Fair comparison JSON: `services/ml/models/checkpoint_comparison.json`
+(produced by `compare_checkpoints.py`). Patient-level independence cannot be verified for this dataset.
+Not clinically validated.
+
+Non-finite AMP gradients: the resumed run logged 6 skipped optimizer steps and completed.
+That is handled, not proof that AMP instability is gone.
+
+### Switching models without overwriting files
+
+Default in `config.py` is the deployed balanced checkpoint. To use the robust weights for a
+local ML service session only:
+
+```powershell
+$env:MODEL_PATH = "services/ml/models/robust_efficientnet_b4_dr.pth"
+services/ml/.venv/Scripts/python.exe services/ml/app.py
+```
+
+Or:
+
+```powershell
+$env:MODEL_PATH = "services/ml/models/balanced_efficientnet_b4_dr.pth"
+```
+
+Do not delete either file. Restart the service after changing `MODEL_PATH`.
+
 References: [torchvision B4](https://docs.pytorch.org/vision/main/models/generated/torchvision.models.efficientnet_b4.html),
 [PyTorch mixed precision and accumulation](https://docs.pytorch.org/docs/main/notes/amp_examples.html).
