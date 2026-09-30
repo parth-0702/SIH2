@@ -107,3 +107,9 @@ The archived demo UI, unauthenticated role switching, MATLAB downloads, historic
 performance statements, exploratory threshold tuning and duplicate demo reports were not
 integrated. No database migration or frontend dependency change was needed. See ../../AUDIT.md
 for the tests actually executed during this integration.
+
+## Improved portable classifier training
+
+Use [TRAINING.md](TRAINING.md) and [the GPU notebook](../../notebooks/dr_training.ipynb)
+for pretrained B4 training with validation-based stopping, leakage checks, resumable
+checkpoints, and fitting diagnostics. The original research trainer remains available.

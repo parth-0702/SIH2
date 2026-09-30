@@ -427,9 +427,14 @@ def validate(name, root=None):
         content_hash = sha256_file(path)
         if content_hash in content_splits:
             duplicate_content += 1
-            if content_splits[content_hash] != record['split']:
-                raise ValueError(f'Duplicate image content across splits: {path}')
-        content_splits[content_hash] = record['split']
+            previous = content_splits[content_hash]
+            if previous['split'] != record['split']:
+                # APTOS public test can reuse train bytes without grades. That is not
+                # labelled leakage. Fail only when both sides carry a DR grade.
+                if previous['labelled'] and 'grade' in record:
+                    raise ValueError(f'Duplicate labelled image content across splits: {path}')
+        else:
+            content_splits[content_hash] = {'split': record['split'], 'labelled': 'grade' in record}
         extensions.add(path.suffix.lower())
         for key in MASKS:
             if key not in record:
