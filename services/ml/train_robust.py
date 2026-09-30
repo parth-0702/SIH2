@@ -271,7 +271,13 @@ def fit(args, splits, info, dedupe):
             seen += len(y)
             if (step + 1) % args.accumulate == 0 or step + 1 == len(train_loader):
                 scaler.unscale_(optimizer)
-                nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=True)
+                # AMP can produce rare non-finite grads; skip the step instead of aborting the run.
+                grad_norm = nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=False)
+                if not torch.isfinite(grad_norm):
+                    print(f'WARNING: non-finite gradients at epoch {epoch+1} step {step+1}; skipping optimizer step', flush=True)
+                    optimizer.zero_grad(set_to_none=True)
+                    scaler.update()
+                    continue
                 scaler.step(optimizer)
                 scaler.update()
                 optimizer.zero_grad(set_to_none=True)
