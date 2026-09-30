@@ -3,6 +3,14 @@
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
 export const BASE = API_BASE ? `${API_BASE}/api` : "/api";
 
+// Render can spend close to a minute waking a free instance before the upload,
+// MongoDB routing and GridFS writes even begin. Keep this below Gunicorn's
+// 120-second request limit, but well above the previous premature 45 seconds.
+const configuredSubmissionTimeout = Number(import.meta.env.VITE_SUBMISSION_TIMEOUT_MS);
+const SUBMISSION_TIMEOUT_MS = Number.isFinite(configuredSubmissionTimeout) && configuredSubmissionTimeout >= 60_000
+  ? configuredSubmissionTimeout
+  : 110_000;
+
 export type Role = "health_worker" | "doctor";
 
 export interface User {
@@ -108,7 +116,7 @@ async function reqForm<T>(path: string, form: FormData): Promise<T> {
   const headers: HeadersInit = {};
   if (token) (headers as Record<string, string>)["Authorization"] = `Bearer ${token}`;
   
-  const signal = AbortSignal.timeout(45000); // Allow 45s for file uploads and processing
+  const signal = AbortSignal.timeout(SUBMISSION_TIMEOUT_MS);
   try {
     const res = await fetch(`${BASE}${path}`, { method: "POST", body: form, headers, signal });
     if (!res.ok) {
@@ -124,7 +132,10 @@ async function reqForm<T>(path: string, form: FormData): Promise<T> {
   } catch (err: unknown) {
     if (err instanceof ApiError) throw err;
     if (err instanceof DOMException && err.name === "TimeoutError") {
-      throw new ApiError(504, "Submission timed out while awaiting AI analysis. Please retry.");
+      throw new ApiError(
+        504,
+        "Submission is taking longer than expected and may still finish in the background. Check My Cases before retrying to avoid a duplicate."
+      );
     }
     throw new ApiError(0, err instanceof Error ? err.message : "Network error during upload.");
   }
