@@ -1,3 +1,5 @@
+import { LogoLoader } from './components/LogoLoader';
+import './logo-loader.css';
 import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom';
@@ -6,13 +8,18 @@ import App from './App';
 import Login from './pages/Login';
 import './styles.css';
 import './dash.css';
+import './clinical-workspace.css';
+import './workspace-polish.css';
+import './brand.css';
 
 const HealthWorker = lazy(() => import('./pages/HealthWorker'));
+const RetinaViewer = lazy(() => import('./pages/RetinaViewer'));
 const Doctor = lazy(() => import('./pages/Doctor'));
 
 function RequireRole({ role, children }: { role: string; children: React.ReactNode }) {
-  const { user, loading } = useAuth();
-  if (loading) return <div className="dash-spinner">Loading…</div>;
+  const { user, loading, error, retrySession } = useAuth();
+  if (loading) return <LogoLoader fullscreen label="Loading your workspace…" />;
+  if (error) return <div className="clinical-workspace session-error"><h1>Unable to load your workspace</h1><p role="alert">{error}</p><button className="button primary" onClick={retrySession}>Retry connection</button></div>;
   if (!user) return <Navigate to="/login" replace />;
   if (user.role !== role) return <Navigate to={user.role === 'health_worker' ? '/health-worker' : '/doctor'} replace />;
   return <>{children}</>;
@@ -25,7 +32,7 @@ const router = createBrowserRouter([
     path: '/health-worker',
     element: (
       <RequireRole role="health_worker">
-        <Suspense fallback={<div className="dash-spinner">Loading…</div>}>
+        <Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}>
           <HealthWorker />
         </Suspense>
       </RequireRole>
@@ -35,12 +42,14 @@ const router = createBrowserRouter([
     path: '/doctor',
     element: (
       <RequireRole role="doctor">
-        <Suspense fallback={<div className="dash-spinner">Loading…</div>}>
+        <Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}>
           <Doctor />
         </Suspense>
       </RequireRole>
     ),
   },
+  { path: '/doctor/profile', element: <RequireRole role="doctor"><Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}><Doctor /></Suspense></RequireRole> },
+  { path: '/doctor/cases/:caseId/retina', element: <RequireRole role="doctor"><Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}><RetinaViewer /></Suspense></RequireRole> },
   { path: '*', element: <Navigate to="/" replace /> },
 ]);
 

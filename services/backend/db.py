@@ -84,3 +84,7 @@ def init_db():
         columns = {r[1] for r in conn.execute("PRAGMA table_info(cases)")}
         if "consent_at" not in columns:
             conn.execute("ALTER TABLE cases ADD COLUMN consent_at TEXT")
+        user_columns = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+        for column in ("city", "region", "specialty", "contact_phone"):
+            if column not in user_columns:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")

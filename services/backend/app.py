@@ -132,6 +132,38 @@ def me():
     return jsonify(g.user)
 
 
+@app.route("/api/doc/profile", methods=["GET", "PUT"])
+@role_required("doctor")
+def doctor_profile():
+    if request.method == "GET":
+        return jsonify(g.user)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Profile must be a JSON object"}), 400
+    fields = {"name": 100, "place_name": 160, "city": 100,
+              "region": 100, "specialty": 120, "contact_phone": 30}
+    values = {}
+    for field, limit in fields.items():
+        value = data.get(field, "")
+        if not isinstance(value, str) or len(value.strip()) > limit:
+            return jsonify({"error": f"Invalid {field.replace('_', ' ')} (maximum {limit} characters)"}), 400
+        values[field] = value.strip()
+    if any(not values[field] for field in ("name", "place_name", "city", "region")):
+        return jsonify({"error": "Name, hospital, city and state / region are required"}), 400
+    if values["contact_phone"] and not re.fullmatch(r"\+?[0-9 ()-]{7,30}", values["contact_phone"]):
+        return jsonify({"error": "Enter a valid contact phone number"}), 400
+    for field, bound in (("latitude", 90), ("longitude", 180)):
+        value = data.get(field)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not -bound <= value <= bound:
+            return jsonify({"error": f"{field.capitalize()} must be a number between {-bound} and {bound}"}), 400
+        values[field] = value
+    with db() as conn:
+        conn.execute("""UPDATE users SET name=?, place_name=?, city=?, region=?, specialty=?,
+                     contact_phone=?, latitude=?, longitude=? WHERE id=? AND role='doctor'""",
+                     tuple(values[k] for k in (*fields, "latitude", "longitude")) + (g.user["id"],))
+    return jsonify({**g.user, **values})
+
+
 # ── Health Worker routes ──────────────────────────────────────────────────────
 
 @app.route("/api/hw/cases", methods=["GET"])

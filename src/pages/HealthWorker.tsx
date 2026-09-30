@@ -1,8 +1,11 @@
+import { LogoLoader } from '../components/LogoLoader';
+import { Brand } from '../components/Brand';
 import { useState, useEffect, useRef, type FormEvent, type ChangeEvent } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../auth-context';
 import { api, type Case, ApiError } from '../api';
-import { GRADE_LABELS, formatDate, statusBadge } from '../dash-utils';
+import ClinicalCaseQueue from '../components/ClinicalCaseQueue';
+import { WorkspaceIcon } from '../components/WorkspaceIcon';
 import SimulationPanel from '../components/SimulationPanel';
 import CaseResultCard from '../components/CaseResultCard';
 
@@ -13,6 +16,8 @@ export default function HealthWorker() {
   const [cases, setCases] = useState<Case[]>([]);
   const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [openingCase, setOpeningCase] = useState(false);
   const [selectedCase, setSelectedCase] = useState<Case | null>(null);
 
   // Form state
@@ -31,12 +36,16 @@ export default function HealthWorker() {
 
   const refresh = () => {
     api.hw.cases()
-      .then(data => { setCases(data); setLoadError(''); setSelectedCase(current => current ? data.find(c => c.id === current.id) ?? null : null); })
+      .then(data => { setHasLoaded(true); setCases(data); setLoadError(''); setSelectedCase(current => current ? data.find(c => c.id === current.id) ?? null : null); })
       .catch(err => setLoadError(err instanceof Error ? err.message : 'Could not load cases'))
       .finally(() => setLoading(false));
   };
 
   useEffect(() => { refresh(); const t = setInterval(refresh, 15000); return () => clearInterval(t); }, []);
+
+  useEffect(() => {
+    return () => { if (photoPreview) URL.revokeObjectURL(photoPreview); };
+  }, [photoPreview]);
 
   const handlePhotoChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -102,24 +111,22 @@ export default function HealthWorker() {
   };
 
   const openCase = async (id: string) => {
+    setOpeningCase(true);
     try {
       const c = await api.hw.caseDetail(id);
       setSelectedCase(c);
     } catch (err) { setLoadError(err instanceof Error ? err.message : 'Could not open case'); }
+    finally { setOpeningCase(false); }
   };
 
   const handleLogout = async () => { await logout(); navigate('/login'); };
 
   return (
-    <div className="dash-root">
+    <div className="dash-root clinical-workspace">
       {/* Sidebar */}
       <aside className="dash-sidebar">
         <Link to="/" className="brand dash-brand">
-          <svg viewBox="0 0 32 24" aria-hidden="true">
-            <path d="M2 12Q16-5 30 12Q16 29 2 12Z" />
-            <circle cx="16" cy="12" r="5" />
-          </svg>
-          NETRA<span>SCREEN</span>
+          <Brand />
         </Link>
         <div className="dash-user">
           <div className="dash-user-avatar">{user?.name[0]}</div>
@@ -129,14 +136,14 @@ export default function HealthWorker() {
           </div>
         </div>
         <nav className="dash-nav">
-          <button className={tab === 'cases' ? 'active' : ''} onClick={() => setTab('cases')}>
-            <span>📋</span> My Cases
+          <button aria-current={tab === 'cases' ? 'page' : undefined} className={tab === 'cases' ? 'active' : ''} onClick={() => setTab('cases')}>
+            <WorkspaceIcon name="cases" /> My Cases
           </button>
-          <button className={tab === 'new' ? 'active' : ''} onClick={() => { setTab('new'); setSubmitResult(null); }}>
-            <span>➕</span> New Screening
+          <button aria-current={tab === 'new' ? 'page' : undefined} className={tab === 'new' ? 'active' : ''} onClick={() => { setTab('new'); setSubmitResult(null); }}>
+            <WorkspaceIcon name="plus" /> New Screening
           </button>
-          <button className={tab === 'simulate' ? 'active' : ''} onClick={() => setTab('simulate')}>
-            <span>🔬</span> Routing Simulation
+          <button aria-current={tab === 'simulate' ? 'page' : undefined} className={tab === 'simulate' ? 'active' : ''} onClick={() => setTab('simulate')}>
+            <WorkspaceIcon name="routing" /> Routing Simulation
           </button>
         </nav>
         <div className="dash-sidebar-footer">
@@ -145,16 +152,17 @@ export default function HealthWorker() {
         </div>
       </aside>
 
+      {openingCase && <LogoLoader fullscreen label="Opening case details…" />}
       {/* Main content */}
       <main className="dash-main">
-        <p className="dash-alert" role="note">PLACEHOLDER MODEL: grades and confidence are dummy values. Heatmaps are illustrations, not disease evidence.</p>
+        <p className="dash-alert" role="note">Model service · Test outputs. Grades and confidence are synthetic; heatmaps are illustrations, not disease evidence.</p>
         {loadError && <p className="dash-error" role="alert">{loadError}</p>}
         {/* ── My Cases ── */}
         {tab === 'cases' && (
           <div className="dash-section">
             <div className="dash-section-header">
-              <h1>My Cases</h1>
-              <span className="dash-count">{cases.length} total</span>
+              <div><span className="queue-eyebrow">HEALTH WORKER WORKSPACE</span><h1>My cases</h1><p className="queue-subtitle">Every screening, referral and review in one place.</p></div>
+              <button className="button primary" onClick={() => setTab('new')}><WorkspaceIcon name="plus" /> New screening</button>
             </div>
 
             {submitResult && (
@@ -163,43 +171,7 @@ export default function HealthWorker() {
               </div>
             )}
 
-            {loading && <p className="dash-loading">Loading cases…</p>}
-            {!loading && cases.length === 0 && (
-              <div className="dash-empty">
-                <span>🏥</span>
-                <p>No cases yet. Submit your first screening.</p>
-                <button className="button primary" onClick={() => setTab('new')}>New Screening ↗</button>
-              </div>
-            )}
-
-            <div className="case-grid">
-              {cases.map(c => (
-                <button
-                  key={c.id}
-                  className={`case-card ${c.urgent ? 'case-card-urgent' : ''} ${c.simulated ? 'case-card-sim' : ''}`}
-                  onClick={() => openCase(c.id)}
-                >
-                  <div className="case-card-top">
-                    <span className="case-card-name">{c.patient_name}</span>
-                    {c.urgent ? <span className="badge badge-urgent">URGENT</span> : null}
-                    {c.simulated ? <span className="badge badge-sim">SIMULATED</span> : null}
-                  </div>
-                  <div className="case-card-meta">
-                    <span>{c.patient_place}</span>
-                    <span>{formatDate(c.submitted_at)}</span>
-                  </div>
-                  <div className="case-card-bottom">
-                    {c.ai_grade !== undefined && c.ai_grade !== null && (
-                      <span className={`grade-chip grade-${c.ai_grade}`}>
-                        Placeholder grade {c.ai_grade} — {GRADE_LABELS[c.ai_grade]}
-                      </span>
-                    )}
-                    {statusBadge(c.status)}
-                    <span className="case-card-doctor">→ {c.doctor_name}</span>
-                  </div>
-                </button>
-              ))}
-            </div>
+            <ClinicalCaseQueue error={!hasLoaded ? loadError : ''} onRetry={() => { setLoading(true); refresh(); }} cases={cases} loading={loading} onOpen={openCase} role="health_worker" />
           </div>
         )}
 
@@ -207,9 +179,11 @@ export default function HealthWorker() {
         {tab === 'new' && (
           <div className="dash-section">
             <div className="dash-section-header">
-              <h1>New Screening</h1>
+              <div><span className="queue-eyebrow">HEALTH WORKER WORKSPACE</span><h1>New screening</h1><p className="queue-subtitle">A few details. One image. A clear next step.</p></div><span className="queue-role-tag">Patient intake</span>
             </div>
             <form className="screening-form" onSubmit={handleSubmit}>
+              <section className="intake-panel" aria-labelledby="patient-details-title">
+              <div className="intake-heading"><span>01</span><div><h2 id="patient-details-title">Patient details</h2><p>Fields marked * are required.</p></div><WorkspaceIcon name="patient" /></div>
               <div className="form-grid-2">
                 <label className="dash-label">
                   Patient Name *
@@ -238,10 +212,14 @@ export default function HealthWorker() {
                 </label>
               </div>
 
+              </section>
               {/* Photo upload */}
-              <div className="upload-section">
+              <section className="upload-section intake-panel" aria-labelledby="retinal-image-title">
+                <div className="intake-heading"><span>02</span><div><h2 id="retinal-image-title">Retinal image</h2><p>Upload a clear image for quality checks.</p></div><WorkspaceIcon name="eye" /></div>
                 <label className="dash-label" style={{ marginBottom: '10px' }}>Eye Photo * (JPEG/PNG, max 15 MB)</label>
                 <div
+                  role="button" tabIndex={0} aria-label="Upload or replace retinal photo"
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}
                   className={`upload-drop ${qcState === 'fail' ? 'upload-drop-fail' : qcState === 'pass' ? 'upload-drop-pass' : ''}`}
                   onClick={() => fileRef.current?.click()}
                   onDragOver={e => e.preventDefault()}
@@ -251,9 +229,9 @@ export default function HealthWorker() {
                     <img src={photoPreview} alt="Preview" className="upload-preview" />
                   ) : (
                     <>
-                      <span className="upload-icon">👁</span>
-                      <p>Click or drag to upload retinal photo</p>
-                      <small>JPEG or PNG only</small>
+                      <span className="upload-icon"><WorkspaceIcon name="upload" /></span>
+                      <p>Drop your retinal image here</p>
+                      <small>or click to browse · JPEG / PNG · up to 15 MB</small>
                     </>
                   )}
                 </div>
@@ -267,8 +245,10 @@ export default function HealthWorker() {
                     {qcState === 'fail' && <><strong>⚠ Quality Issue:</strong> {qcMsg}</>}
                   </div>
                 )}
-              </div>
+                {photo && <p className="upload-filename">{photo.name} · Click the image to replace</p>}
+              </section>
 
+              <section className="intake-confirmation" aria-label="Consent and submission">
               {/* Consent */}
               <label className="consent-label">
                 <input type="checkbox" required checked={form.consent}
@@ -287,8 +267,9 @@ export default function HealthWorker() {
                   disabled={submitting || !form.consent}>
                   {submitting ? 'Submitting & analysing…' : 'Submit & Analyse ↗'}
                 </button>
-                <small className="dash-note">OpenCV checks run on submit, followed by placeholder model output.</small>
+                <small className="dash-note">Image-quality checks run on submit. Model results are currently synthetic test outputs.</small>
               </div>
+              </section>
             </form>
           </div>
         )}

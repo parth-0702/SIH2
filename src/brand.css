@@ -1,0 +1,21 @@
+.brand .netra-identity { display: inline-flex; align-items: center; gap: 10px; color: inherit; font-weight: inherit; }
+.netra-identity .netra-symbol { display: block; width: 42px; height: 42px; flex-shrink: 0; }
+.netra-identity .netra-wordmark { font-size: 23px; line-height: 1; font-weight: 650; letter-spacing: -1px; color: #e5f1f4; white-space: nowrap; }
+.netra-identity .netra-wordmark i { font-style: normal; font-weight: 400; color: #98bcb7; letter-spacing: -.8px; }
+.clinical-workspace .netra-identity .netra-wordmark, .light-login .netra-identity .netra-wordmark { color: #243f46; }
+.clinical-workspace .netra-identity .netra-wordmark i, .light-login .netra-identity .netra-wordmark i { color: #477970; }
+.clinical-workspace .dash-brand { padding-inline: 20px; }
+.clinical-workspace .dash-brand .netra-identity { gap: 7px; }
+.clinical-workspace .dash-brand .netra-symbol { width: 34px; height: 34px; }
+.clinical-workspace .dash-brand .netra-wordmark { font-size: 21px; }
+.light-login .login-brand .netra-symbol { width: 46px; height: 46px; }
+.light-login .login-brand .netra-wordmark { font-size: 27px; }
+@media (max-width: 760px) {
+  .app .liquid-navigation .netra-identity { gap: 7px; }
+  .app .liquid-navigation .netra-symbol { width: 32px; height: 32px; }
+  .app .liquid-navigation .netra-wordmark { font-size: 21px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  a.brand .netra-symbol { transition: transform 220ms ease; }
+  a.brand:hover .netra-symbol { transform: scale(1.05); }
+}

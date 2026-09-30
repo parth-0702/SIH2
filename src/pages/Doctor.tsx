@@ -1,25 +1,31 @@
+import { LogoLoader } from '../components/LogoLoader';
+import DoctorProfile from '../components/DoctorProfile';
+import { WorkspaceIcon } from '../components/WorkspaceIcon';
+import { Brand } from '../components/Brand';
 import { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth-context';
 import { api, type Case } from '../api';
 import ClinicalCaseQueue from '../components/ClinicalCaseQueue';
-import '../clinical-workspace.css';
 import CaseResultCard from '../components/CaseResultCard';
 import DoctorReviewPanel from '../components/DoctorReviewPanel';
 
 export default function Doctor() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const isProfile = useLocation().pathname === '/doctor/profile';
   const [cases, setCases] = useState<Case[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
   const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [openingCase, setOpeningCase] = useState(false);
   const [selectedCase, setSelectedCase] = useState<Case | null>(null);
   const [reviewMode, setReviewMode] = useState(false);
 
   const refresh = () => {
     api.doc.cases()
-      .then(data => { setCases(data.cases); setPendingCount(data.pending_count); setLoadError(''); })
+      .then(data => { setHasLoaded(true); setCases(data.cases); setPendingCount(data.pending_count); setLoadError(''); })
       .catch(err => setLoadError(err instanceof Error ? err.message : 'Could not load cases'))
       .finally(() => setLoading(false));
   };
@@ -27,11 +33,13 @@ export default function Doctor() {
   useEffect(() => { refresh(); const t = setInterval(refresh, 15000); return () => clearInterval(t); }, []);
 
   const openCase = async (id: string) => {
+    setOpeningCase(true);
     try {
       const c = await api.doc.caseDetail(id);
       setSelectedCase(c);
       setReviewMode(false);
     } catch (err) { setLoadError(err instanceof Error ? err.message : 'Could not open case'); }
+    finally { setOpeningCase(false); }
   };
 
   const handleReviewed = (updated: Case) => {
@@ -62,11 +70,7 @@ export default function Doctor() {
       {/* Sidebar */}
       <aside className="dash-sidebar">
         <Link to="/" className="brand dash-brand">
-          <svg viewBox="0 0 32 24" aria-hidden="true">
-            <path d="M2 12Q16-5 30 12Q16 29 2 12Z" />
-            <circle cx="16" cy="12" r="5" />
-          </svg>
-          NETRA<span>SCREEN</span>
+          <Brand />
         </Link>
         <div className="dash-user">
           <div className="dash-user-avatar">{user?.name.replace('Dr. ', '')[0]}</div>
@@ -75,8 +79,12 @@ export default function Doctor() {
             <small>{user?.place_name}</small>
           </div>
         </div>
+        <nav className="dash-nav" aria-label="Doctor navigation">
+          <NavLink to="/doctor" end><WorkspaceIcon name="cases" /> Case queue</NavLink>
+          <NavLink to="/doctor/profile"><WorkspaceIcon name="patient" /> My profile</NavLink>
+        </nav>
         <div className="dash-pending-count">
-          <span className="dash-pending-num">{pendingCount}</span>
+          <span className="dash-pending-num">{hasLoaded ? pendingCount : '—'}</span>
           <span>cases pending review</span>
         </div>
         <div className="dash-sidebar-footer">
@@ -85,22 +93,23 @@ export default function Doctor() {
         </div>
       </aside>
 
+      {openingCase && <LogoLoader fullscreen label="Opening case details…" />}
       {/* Main content */}
       <main className="dash-main">
-        <p className="dash-alert" role="note">Demonstration workspace · Grades and confidence are placeholder values. Heatmaps are illustrative, not disease evidence.</p>
+        <p className="dash-alert" role="note">Model service · Test outputs. Grades and confidence are synthetic; heatmaps are illustrations. Record clinical decisions through doctor review.</p>
         {loadError && <p className="dash-error" role="alert">{loadError}</p>}
-        <div className="dash-section">
+        {isProfile ? <DoctorProfile /> : <div className="dash-section">
           <div className="dash-section-header">
             <div><span className="queue-eyebrow">DOCTOR WORKSPACE</span><h1>Case Queue</h1><p className="queue-subtitle">A clear view of the patients who need your review.</p></div>
             <span className="queue-role-tag">Clinical review</span>
           </div>
 
-          <ClinicalCaseQueue cases={cases} loading={loading} onOpen={openCase} />
-        </div>
+          <ClinicalCaseQueue error={!hasLoaded ? loadError : ''} onRetry={() => { setLoading(true); refresh(); }} cases={cases} loading={loading} onOpen={openCase} />
+        </div>}
       </main>
 
       {/* Case detail / review modal */}
-      {selectedCase && !reviewMode && (
+      {!isProfile && selectedCase && !reviewMode && (
         <CaseResultCard
           c={selectedCase}
           role="doctor"
@@ -111,7 +120,7 @@ export default function Doctor() {
           onPdf={() => downloadPdf(selectedCase.id)}
         />
       )}
-      {selectedCase && reviewMode && (
+      {!isProfile && selectedCase && reviewMode && (
         <DoctorReviewPanel
           c={selectedCase}
           onClose={() => setReviewMode(false)}

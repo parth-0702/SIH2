@@ -1,17 +1,20 @@
 /** auth-context.tsx — React auth context: stores JWT + user in localStorage. */
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
 import type { User, Role } from './api';
-import { api } from './api';
+import { api, ApiError } from './api';
 
 interface AuthState {
   user: User | null;
   token: string | null;
   loading: boolean;
+  error: string;
 }
 
 interface AuthCtx extends AuthState {
   login: (username: string, password: string, role: Role) => Promise<Role>;
   logout: () => Promise<void>;
+  updateUser: (user: User) => void;
+  retrySession: () => void;
 }
 
 const Ctx = createContext<AuthCtx | null>(null);
@@ -21,34 +24,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     user: null,
     token: localStorage.getItem('netra_jwt'),
     loading: true,
+    error: '',
   });
 
-  useEffect(() => {
+  const retrySession = () => {
     const token = localStorage.getItem('netra_jwt');
     if (!token) { setState(s => ({ ...s, loading: false })); return; }
+    setState(s => ({ ...s, loading: true, error: '' }));
     api.me()
-      .then(user => setState({ user, token, loading: false }))
-      .catch(() => {
-        localStorage.removeItem('netra_jwt');
-        setState({ user: null, token: null, loading: false });
+      .then(user => setState({ user, token, loading: false, error: '' }))
+      .catch(err => {
+        if (err instanceof ApiError && err.status === 401) {
+          localStorage.removeItem('netra_jwt');
+          setState({ user: null, token: null, loading: false, error: '' });
+        } else {
+          setState(s => ({ ...s, loading: false, error: 'Could not connect to your account. Check the server connection and retry.' }));
+        }
       });
-  }, []);
+  };
+  useEffect(() => { retrySession(); }, []);
 
   const login = async (username: string, password: string, role: Role): Promise<Role> => {
     const res = await api.login(username, password, role);
     localStorage.setItem('netra_jwt', res.token);
     const user = await api.me();
-    setState({ user, token: res.token, loading: false });
+    setState({ user, token: res.token, loading: false, error: '' });
     return res.role;
   };
 
   const logout = async () => {
     await api.logout().catch(() => {});
     localStorage.removeItem('netra_jwt');
-    setState({ user: null, token: null, loading: false });
+    setState({ user: null, token: null, loading: false, error: '' });
   };
 
-  return <Ctx.Provider value={{ ...state, login, logout }}>{children}</Ctx.Provider>;
+  const updateUser = (user: User) => setState(current => ({ ...current, user }));
+  return <Ctx.Provider value={{ ...state, login, logout, updateUser, retrySession }}>{children}</Ctx.Provider>;
 }
 
 export function useAuth() {

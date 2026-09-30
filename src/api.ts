@@ -12,6 +12,10 @@ export interface User {
   place_name: string;
   latitude: number;
   longitude: number;
+  city: string;
+  region: string;
+  specialty: string;
+  contact_phone: string;
 }
 
 export interface Case {
@@ -71,7 +75,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const token = localStorage.getItem("netra_jwt");
   const headers: HeadersInit = { "Content-Type": "application/json", ...(init?.headers || {}) };
   if (token) (headers as Record<string, string>)["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(`${BASE}${path}`, { ...init, headers });
+  const res = await fetch(`${BASE}${path}`, { ...init, headers, signal: init?.signal ?? AbortSignal.timeout(30000) });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     const message = body.error || (res.status >= 500 ? "Backend service is unavailable. Please verify the server is running." : "Request failed");
@@ -120,6 +124,9 @@ export const api = {
   },
 
   doc: {
+    profile: () => req<User>("/doc/profile"),
+    saveProfile: (profile: Pick<User, 'name' | 'place_name' | 'city' | 'region' | 'specialty' | 'contact_phone' | 'latitude' | 'longitude'>) =>
+      req<User>("/doc/profile", { method: "PUT", body: JSON.stringify(profile) }),
     cases: () => req<{ cases: Case[]; pending_count: number }>("/doc/cases"),
     caseDetail: (id: string) => req<Case>(`/doc/cases/${id}`),
     review: (id: string, body: {

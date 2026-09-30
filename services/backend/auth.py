@@ -45,7 +45,7 @@ def login_required(f):
         # Load user from DB
         with db() as conn:
             user = conn.execute(
-                "SELECT id, name, username, role, place_name, latitude, longitude FROM users WHERE id = ?", (payload.get("sub"),)
+                "SELECT id, name, username, role, place_name, latitude, longitude, city, region, specialty, contact_phone FROM users WHERE id = ?", (payload.get("sub"),)
             ).fetchone()
         if not user:
             return jsonify({"error": "User not found"}), 401

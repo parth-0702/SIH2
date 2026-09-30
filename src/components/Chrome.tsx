@@ -1,10 +1,16 @@
-import { useEffect, useState } from 'react';
+import { Brand } from './Brand';
 
-export const chapters = ['The eye', 'How it works', 'Rural scale', 'Prototype status', 'About'];
+export const chapters = ['The eye', 'How it works', 'Doctor assignment', 'Workspace features', 'About'];
 export const ids = ['eye', 'screening', 'rural', 'simulation', 'future'];
 
 export function Navigation() {
-  return <header className="navigation"><span className="brand">NETRA<span>SCREEN</span></span><div className="nav-right"><a href="/login" className="nav-login-link">Login</a></div></header>;
+  return (
+    <header className="navigation liquid-navigation">
+      <div className="navigation-glass" aria-hidden="true"><span className="glass-current glass-current-one"/><span className="glass-current glass-current-two"/></div>
+      <a href="/" className="brand" aria-label="NetraScreen home"><Brand /></a>
+      <div className="nav-right"><a href="/login" className="nav-login-link">Login <span aria-hidden="true">↗</span></a></div>
+    </header>
+  );
 }
 
 export function ScrollProgress({ active }: { active: number }) {
@@ -47,29 +53,3 @@ export function FloatingAnnotation({
   );
 }
 
-export function Loader() {
-  const [step, setStep] = useState(0);
-
-  useEffect(() => {
-    const a = setTimeout(() => setStep(1), 450);
-    const b = setTimeout(() => setStep(2), 1000);
-    const c = setTimeout(() => setStep(3), 1450);
-    return () => {
-      clearTimeout(a);
-      clearTimeout(b);
-      clearTimeout(c);
-    };
-  }, []);
-
-  return (
-    <div className={`loader ${step === 3 ? 'loaded' : ''}`} aria-hidden={step === 3}>
-      <div className="loader-orbit">
-        <span />
-      </div>
-      <p role="status">
-        {['INITIALIZING RETINAL VISION…', 'LOADING VISUAL SYSTEM…', 'READY', 'READY'][step]}
-      </p>
-      <small>NETRA-SCREEN / PROTOTYPE</small>
-    </div>
-  );
-}

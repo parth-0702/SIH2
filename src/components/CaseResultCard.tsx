@@ -1,3 +1,5 @@
+import { LoadingImage } from './LoadingImage';
+import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import type { Case } from '../api';
 import { GRADE_LABELS, GRADE_COLORS, formatDate, statusBadge, urgencyBadge, confLabel } from '../dash-utils';
@@ -39,8 +41,9 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
         <div className="modal-body">
           <div className="modal-images">
             {c.simulated ? <p>SIMULATED routing case. No photo was acquired and no image quality checks were run.</p> : <>
-              <div className="modal-img-wrap"><img src={photoUrl} alt="Retinal photo" className="modal-img" /><p>Submitted photo</p></div>
-              {(role === 'health_worker' || showHeatmap) && <div className="modal-img-wrap"><img src={heatmapUrl} alt="Placeholder heatmap illustration" className="modal-img" /><p>Illustrative heatmap - not Grad-CAM or disease evidence</p></div>}
+              <div className="modal-img-wrap"><LoadingImage key={photoUrl} src={photoUrl} alt="Retinal photo" className="modal-img" /><p>Submitted photo</p></div>
+              {(role === 'health_worker' || showHeatmap) && <div className="modal-img-wrap"><LoadingImage key={heatmapUrl} src={heatmapUrl} alt="Placeholder heatmap illustration" className="modal-img" /><p>Illustrative heatmap - not Grad-CAM or disease evidence</p></div>}
+              {role === 'doctor' && <Link className="button primary" to={`/doctor/cases/${c.id}/retina`}>Open full-page retinal view ↗</Link>}
               {role === 'doctor' && <button className="button" onClick={() => setShowHeatmap(!showHeatmap)}>{showHeatmap ? 'Hide' : 'Show'} placeholder heatmap</button>}
             </>}
           </div>

@@ -8,6 +8,8 @@ __pycache__/
 *.pyc
 .venv/
 services/ml/models/
+services/backend/models/*
+!services/backend/models/README.md
 services/backend/netra.db*
 services/backend/uploads/
 tmp/

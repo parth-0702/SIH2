@@ -1,0 +1,155 @@
+/* Shared light surfaces for authentication and both clinical roles. */
+.clinical-workspace, .light-login {
+  --muted: #607582;
+  --ink: #243c48;
+  --accent: #26746f;
+  --line: #dce7e8;
+  color-scheme: light;
+  color: var(--ink);
+  background: #f4f8f8;
+}
+.workspace-icon { width: 20px; height: 20px; flex-shrink: 0; }
+.clinical-workspace .dash-main { background: radial-gradient(ellipse at 100% 0, #e7f2ef80, transparent 55%); }
+.clinical-workspace .dash-sidebar { background: #ffffff; }
+.clinical-workspace .dash-user-avatar { background: linear-gradient(140deg, #e3f1ed, #dcecee); border: 1px solid #d2e5e1; }
+.clinical-workspace .dash-nav { gap: 6px; padding: 0 16px; }
+.clinical-workspace .dash-nav button { min-height: 46px; border: 1px solid transparent; border-radius: 11px; color: #617b84; gap: 12px; font-size: 12px; }
+.clinical-workspace .dash-nav button:hover { background: #f1f7f5; color: #246f68; }
+.clinical-workspace .dash-nav button.active { background: #e9f3ef; border-color: #daebe5; color: #246f68; font-weight: 600; }
+.clinical-workspace .dash-alert { background: #edf3f4; border-color: #dce8e9; border-radius: 12px; font-size: 11px; }
+.clinical-workspace .dash-alert-success { background: #e9f5ef; color: #286c52; border-color: #cfe7da; }
+.clinical-workspace .dash-section-header h1 { color: #243c48; font-size: clamp(28px, 2.5vw, 36px); }
+.clinical-workspace .queue-metric { border-radius: 16px; background: linear-gradient(140deg, #fff, #fcfefe); box-shadow: 0 4px 16px #274f4603; }
+.clinical-workspace .queue-filters { border-radius: 16px; }
+.clinical-workspace .queue-metric strong { color: #2e615d; }
+.clinical-workspace .metric-2 strong { color: #975767; }
+.clinical-workspace .case-card { border-radius: 16px; box-shadow: 0 3px 16px #24423b04; }
+.clinical-workspace .case-card-name { font-size: 17px; }
+.clinical-workspace .queue-card-footer b { display: inline-block; transition: transform 180ms ease; }
+.clinical-workspace .case-card:hover .queue-card-footer b { transform: translate(2px, -2px); }
+.clinical-workspace .button { border-radius: 10px; gap: 12px; font-weight: 500; min-height: 44px; }
+.clinical-workspace .button.primary { background: #26746f; border-color: #26746f; box-shadow: 0 4px 10px #26746f15; }
+.clinical-workspace .button.primary:hover:not(:disabled) { background: #205e5b; border-color: #205e5b; box-shadow: 0 6px 16px #26746f24; }
+.clinical-workspace .button:disabled { opacity: 1; color: #708287; background: #e5eded; border-color: #dae5e5; cursor: not-allowed; box-shadow: none; }
+.clinical-workspace .screening-form { max-width: 1180px; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; align-items: stretch; }
+.clinical-workspace .intake-panel { min-width: 0; padding: 28px; background: #fff; border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 4px 24px #244e4204; }
+.clinical-workspace .intake-heading { display: flex; gap: 12px; align-items: center; margin-bottom: 28px; }
+.clinical-workspace .intake-heading > span { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; background: #edf5f1; color: #437d6f; border-radius: 10px; font-size: 11px; font-weight: 600; }
+.clinical-workspace .intake-heading > .workspace-icon { margin-left: auto; color: #88a59f; }
+.clinical-workspace .intake-heading h2 { font-size: 18px; line-height: 1.4; font-weight: 600; letter-spacing: -.4px; }
+.clinical-workspace .intake-heading p { font-size: 11px; margin-top: 4px; line-height: 1.6; color: #73868f; }
+.clinical-workspace .form-grid-2 { gap: 22px 18px; }
+.clinical-workspace .dash-label { font-size: 12px; line-height: 1.6; color: #49616f; gap: 8px; }
+.clinical-workspace .dash-label input, .clinical-workspace .dash-label select, .clinical-workspace .dash-label textarea { min-width: 0; width: 100%; min-height: 46px; background: #fbfdfd; border-color: #d5e1e2; border-radius: 9px; padding: 12px; }
+.clinical-workspace .dash-label input:hover, .clinical-workspace .queue-filters input:hover, .clinical-workspace .queue-filters select:hover { border-color: #9bbdb7; }
+.clinical-workspace .dash-label input:focus, .clinical-workspace .dash-label textarea:focus, .clinical-workspace .dash-label select:focus, .clinical-workspace .queue-filters input:focus, .clinical-workspace .queue-filters select:focus { outline: 2px solid #438f81; outline-offset: 2px; border-color: #438f81; background: #fff; box-shadow: 0 0 0 5px #438f810a; }
+.clinical-workspace .upload-section { gap: 12px; }
+.clinical-workspace .upload-section .intake-heading { margin-bottom: 12px; }
+.clinical-workspace .upload-drop { flex: 1; min-height: 245px; border: 1px dashed #a9c8c0; border-radius: 14px; background: linear-gradient(145deg, #f3faf6, #f6fafc); padding: 28px 18px; }
+.clinical-workspace .upload-drop:hover, .clinical-workspace .upload-drop:focus-visible { border-color: #438f81; background: #edf7f2; }
+.clinical-workspace .upload-icon { display: grid; place-items: center; height: 56px; width: 56px; border: 1px solid #dae9e2; background: #fff; color: #438979; border-radius: 17px; box-shadow: 0 5px 14px #3f79690a; margin-bottom: 8px; }
+.clinical-workspace .upload-icon .workspace-icon { width: 24px; height: 24px; }
+.clinical-workspace .upload-drop:hover .upload-icon { transform: translateY(-4px); }
+.clinical-workspace .upload-drop p { color: #395e56; font-size: 13px; font-weight: 500; }
+.clinical-workspace .upload-drop small { color: #627e77; line-height: 1.8; }
+.clinical-workspace .upload-preview { max-height: 250px; }
+.clinical-workspace .upload-filename { font-size: 11px; color: #56776b; overflow-wrap: anywhere; }
+.clinical-workspace .intake-confirmation { grid-column: 1 / -1; padding: 24px 28px; border: 1px solid var(--line); border-radius: 16px; background: #fff; display: grid; gap: 22px; }
+.clinical-workspace .consent-label { color: #586f79; font-size: 12px; line-height: 1.8; max-width: 850px; }
+.clinical-workspace .consent-label input { accent-color: #26746f; width: 18px; height: 18px; margin-top: 2px; }
+.clinical-workspace .form-actions { border-top: 1px solid #e8eeee; padding-top: 20px; }
+.clinical-workspace .dash-note { color: #6b818a; flex: 1; min-width: 180px; line-height: 1.8; }
+.clinical-workspace .qc-checking { color: #7a663c; background: #faf5e8; border-color: #e8ddc1; }
+.clinical-workspace .qc-pass { color: #38755c; background: #eaf5ef; border-color: #cce3d5; }
+.clinical-workspace .qc-fail { color: #985461; background: #fbf0f2; border-color: #ecd4da; }
+.clinical-workspace .modal-close, .clinical-workspace .modal-footer-disclaimer { color: #627782; }
+.clinical-workspace .sim-info { max-width: 900px; padding: 26px; background: #fff; border: 1px solid var(--line); border-radius: 16px; }
+.clinical-workspace .sim-stat { background: #fff; border-color: var(--line); border-radius: 14px; }
+.clinical-workspace .sim-stat strong, .clinical-workspace .sim-bar-num { color: #366f66; }
+.clinical-workspace .sim-section-title { color: #52746d; }
+.clinical-workspace .sim-bar-track { background: #e1ebe7; }
+.clinical-workspace .sim-bar-fill { background: #71a594; }
+.clinical-workspace .sim-grade-table th { background: #eaf2ef; color: #496f64; }
+.clinical-workspace .sim-grade-table td, .clinical-workspace .sim-grade-table th { border-color: #d8e6df; }
+.clinical-workspace .sim-note { color: #647e76; }
+
+/* Sign-in remains compact, with a soft decorative iris behind the card. */
+.light-login { position: relative; isolation: isolate; overflow: hidden; padding: 48px 24px; background: radial-gradient(ellipse at 15% 15%, #e2f1ea, transparent 55%), radial-gradient(ellipse at 95% 90%, #e3edf6, transparent 50%), #f6f9f8; }
+.light-login::before { content: ''; position: absolute; z-index: -1; width: min(75vw, 700px); aspect-ratio: 1; border: 1px solid #8eb8ae30; border-radius: 50%; box-shadow: 0 0 0 60px #90b9ae09, 0 0 0 120px #90b9ae06; left: -20%; top: 8%; }
+.light-login .login-card { max-width: 450px; background: #ffffffed; border: 1px solid #dde8e3; border-radius: 24px; padding: 40px; box-shadow: 0 24px 80px #31584c0c, 0 2px 6px #31584c04; }
+.light-login .login-brand { color: #293f4b; margin-bottom: 36px; gap: 5px; }
+.light-login .login-brand svg { stroke: #408b7c; }
+.light-login .login-brand span { color: #61817e; }
+.light-login .login-eyebrow { display: block; color: #408274; font-size: 9px; letter-spacing: .14em; font-weight: 600; margin-bottom: 12px; }
+.light-login .login-heading { font-size: 32px; letter-spacing: -1px; line-height: 1.25; font-weight: 600; color: #243c48; }
+.light-login .login-sub { color: #6b8189; font-size: 12px; margin: 12px 0 26px; }
+.light-login .login-field { color: #4c6470; font-size: 12px; }
+.light-login .login-field input, .light-login .login-field select { min-height: 46px; background: #f9fcfb; color: #2c4650; border: 1px solid #d4e2de; border-radius: 10px; font-size: 14px; }
+.light-login .login-field input::placeholder { color: #80948f; }
+.light-login .login-field input:focus, .light-login .login-field select:focus { outline: 2px solid #438f81; outline-offset: 2px; border-color: #438f81; }
+.light-login .button { background: #f0f6f3; border: 1px solid #dce8e2; color: #477566; border-radius: 10px; font-size: 12px; min-height: 44px; margin: 0; }
+.light-login .button.primary { background: #26746f; border-color: #26746f; color: #fff; }
+.light-login .button.primary:hover:not(:disabled) { background: #205e5b; }
+.light-login .login-footer { color: #718780; font-size: 11px; }
+.light-login .login-footer a { color: #347a6e; }
+.light-login .login-error { color: #a0495a; }
+.light-login :focus-visible { outline: 2px solid #438f81; outline-offset: 3px; }
+.dash-spinner { background: #f4f8f8; color: #4e756d; }
+.clinical-workspace .dash-nav a { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 11px 14px; border: 1px solid transparent; border-radius: 11px; color: #617b84; font-size: 12px; transition: background 180ms ease, color 180ms ease; }
+.clinical-workspace .dash-nav a:hover { background: #f1f7f5; color: #246f68; }
+.clinical-workspace .dash-nav a.active { background: #e9f3ef; border-color: #daebe5; color: #246f68; font-weight: 600; }
+.doctor-profile-form { max-width: 1000px; display: grid; gap: 24px; }
+.clinical-workspace .doctor-profile-form fieldset { margin: 0; min-width: 0; }
+.doctor-profile-form legend { padding: 0 8px; font-size: 16px; font-weight: 600; }
+.clinical-workspace .profile-explanation { font-size: 13px; margin-bottom: 24px; color: #607582; }
+.profile-location-action { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin-top: 22px; }
+.profile-location-action p { flex: 1; min-width: 200px; font-size: 12px; }
+.profile-saved { font-size: 13px; color: #286c52; }
+.retina-viewer { height: 100dvh; display: flex; flex-direction: column; background: #071116; color: #d9e9ec; }
+.retina-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; padding: 22px 32px; border-bottom: 1px solid #29404a; background: #10212a; }
+.retina-toolbar a { color: #9ac8be; font-size: 12px; }
+.retina-toolbar h1 { font-size: 22px; letter-spacing: -.5px; line-height: 1.4; margin-top: 9px; overflow-wrap: anywhere; }
+.retina-toolbar p { font-size: 11px; margin-top: 6px; color: #9eb3bc; }
+.retina-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.retina-controls button { min-height: 40px; min-width: 40px; padding: 8px 14px; border: 1px solid #46636b; background: #1b333d; border-radius: 8px; color: #dfedee; font-size: 13px; }
+.retina-controls button:hover:not(:disabled) { background: #2a4850; }
+.retina-controls output { min-width: 85px; font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
+.retina-stage { flex: 1; min-height: 0; overflow: auto; outline-offset: -3px; }
+.retina-image-space { display: grid; place-items: center; min-width: 100%; min-height: 100%; width: max-content; padding: 24px; }
+.retina-image-space img { display: block; max-width: none; object-fit: contain; }
+.retina-message { padding: 48px 24px; text-align: center; color: #b8d1d5; }
+.retina-viewer .retina-viewer-note { display: block; flex-shrink: 0; padding: 12px 24px; border-top: 1px solid #29404a; margin: 0; color: #a6bec5; font-size: 11px; line-height: 1.6; }
+@media (max-width: 600px) { .retina-toolbar { padding: 16px; gap: 14px; } .retina-toolbar h1 { font-size: 18px; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .clinical-workspace .dash-section, .light-login .login-card { animation: workspace-arrive 320ms ease-out both; }
+  .clinical-workspace .modal-card { animation: workspace-arrive 220ms ease-out both; }
+  .clinical-workspace .button, .clinical-workspace .upload-icon, .clinical-workspace .dash-nav button, .clinical-workspace .dash-label input, .light-login input { transition: background 180ms ease, border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease; }
+  .clinical-workspace .button:active:not(:disabled), .light-login .button:active:not(:disabled) { transform: translateY(1px); }
+  .clinical-workspace .dash-loading { animation: workspace-breathe 1.6s ease-in-out infinite alternate; }
+}
+@keyframes workspace-arrive { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes workspace-breathe { from { opacity: .55; } to { opacity: 1; } }
+@media (max-width: 1150px) {
+  .clinical-workspace .screening-form { grid-template-columns: 1fr; }
+  .clinical-workspace .upload-drop { min-height: 200px; }
+}
+@media (max-width: 900px) {
+  .clinical-workspace .dash-nav { flex-wrap: wrap; padding: 0; width: 100%; order: 3; }
+  .clinical-workspace .dash-sidebar { height: auto; min-height: 0; }
+  .clinical-workspace .form-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .clinical-workspace .intake-panel, .clinical-workspace .intake-confirmation { padding: 20px; }
+  .clinical-workspace .form-grid-2 { grid-template-columns: 1fr; }
+  .clinical-workspace .dash-nav button { font-size: 11px; padding: 8px; gap: 6px; }
+  .clinical-workspace .dash-user { flex: 1; }
+  .clinical-workspace .dash-brand { width: 100%; }
+  .clinical-workspace .form-actions .button { width: 100%; justify-content: center; }
+  .light-login { padding: 24px 16px; }
+  .light-login .login-card { padding: 30px 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .clinical-workspace *, .clinical-workspace *::before, .light-login *, .light-login *::before { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  .clinical-workspace .upload-drop:hover .upload-icon, .clinical-workspace .case-card:hover .queue-card-footer b, .light-login .button:hover { transform: none; }
+}

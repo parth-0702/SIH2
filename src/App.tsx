@@ -1,7 +1,10 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { LogoLoader } from './components/LogoLoader';
+import { Brand } from './components/Brand';
+import './landing-polish.css';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { Navigation, ScrollProgress, FloatingAnnotation, Loader, chapters } from './components/Chrome';
+import { Navigation, ScrollProgress, FloatingAnnotation, chapters } from './components/Chrome';
 import { SceneTransition } from './components/SceneTransition';
 import { ProcessExplainer } from './components/ProcessExplainer';
 import { RuralNetwork } from './components/RuralNetwork';
@@ -19,6 +22,8 @@ function Experience() {
   const [active, setActive] = useState(0);
   const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const paused = true;
+  const [visualReady, setVisualReady] = useState(false);
+  const onVisualReady = useCallback(() => setVisualReady(true), []);
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -38,7 +43,7 @@ function Experience() {
           onEnter: () => setActive(i),
           onEnterBack: () => setActive(i),
         });
-        if (!reduced && ['eye', 'future'].includes(scene.id)) {
+        if (!reduced && scene.id === 'eye') {
           gsap.fromTo(
             scene.querySelector('.scene-inner'),
             { opacity: 0.3, y: 65 },
@@ -67,8 +72,8 @@ function Experience() {
       ScrollTrigger.create({
         trigger: '#screening',
         start: 'top 90%',
-        endTrigger: '#future',
-        end: 'top 60%',
+        endTrigger: 'footer',
+        end: 'bottom bottom',
         onToggle: self => root.current?.classList.toggle('inside-retina', self.isActive),
       });
     }, root);
@@ -91,10 +96,10 @@ function Experience() {
 
   return (
     <div ref={root} className={`app ${paused || reduced ? 'motion-paused' : ''}`}>
-      <Loader />
+      {!visualReady && <LogoLoader fullscreen dark label="Preparing your visual experience…" />}
       <Navigation />
       <Suspense fallback={<div className="canvas-loading" />}>
-        <Hero3DEye paused={paused || reduced} />
+        <Hero3DEye onReady={onVisualReady} paused={paused || reduced} />
       </Suspense>
       <div className="atmosphere" aria-hidden="true" />
       <ScrollProgress active={active} />
@@ -103,13 +108,13 @@ function Experience() {
         {/* Hero Section */}
         <section className="hero" id="top">
           <div className="hero-topline">
-            <span>SCREENING WORKFLOW PROTOTYPE.</span>
-            <span>DEMONSTRATION ONLY</span>
+            <span>CONNECTED SCREENING & REVIEW</span>
+            <span>HEALTH WORKERS · DOCTORS</span>
           </div>
           <div className="hero-content">
             <div className="eyebrow">
               <span />
-              PLACEHOLDER MODEL
+              CLINICIAN-LED CARE
             </div>
             <h1>
               A case.<br />
@@ -117,12 +122,12 @@ function Experience() {
             </h1>
             <div className="hero-description">
               <h2>
-                A workflow prototype for<br />
+                A connected workflow for{' '}<br />
                 Diabetic Retinopathy Screening
               </h2>
               <p>
-                Submit an image, route a case, and record a doctor review.<br className="desktop-break" />
-                Model outputs are dummy values, not clinical predictions.
+                From retinal image to assigned doctor, review and report.<br className="desktop-break" />
+                Keep every step of the screening process in one workspace.
               </p>
             </div>
           </div>
@@ -134,7 +139,7 @@ function Experience() {
             />
             <FloatingAnnotation
               className="annotation-two"
-              title="PROTOTYPE"
+              title="ANATOMICAL ILLUSTRATION"
               text="Illustrations are not clinical evidence."
             />
             <div className="eye-spec">
@@ -165,7 +170,7 @@ function Experience() {
             </h2>
             <p>
               A retinal photo is the starting point.<br />
-              This prototype does not diagnose disease.
+              A clinician interprets the findings and records the decision.
             </p>
           </div>
           <div className="eye-scene-caption">
@@ -183,63 +188,71 @@ function Experience() {
         </SceneTransition>
 
         {/* Scene 03: The Rural Scale */}
-        <SceneTransition id="rural" number="03" label="THE RURAL SCALE">
+        <SceneTransition id="rural" number="03" label="DOCTOR ASSIGNMENT">
           <RuralNetwork />
         </SceneTransition>
 
         {/* Scene 04: System Capacity */}
-        <SceneTransition id="simulation" number="04" label="PROTOTYPE STATUS">
+        <SceneTransition id="simulation" number="04" label="WORKSPACE FEATURES">
           <CapacityExplainer />
         </SceneTransition>
 
         {/* Scene 05: About & Project Statement */}
         <SceneTransition id="future" number="05" label="ABOUT" className="future-scene">
           <div className="future-copy">
-            <span className="micro">DEMONSTRATION PROJECT</span>
+            <span className="micro">ONE CONNECTED WORKSPACE</span>
             <h2>
-              Submit.<br />
-              Review.<br />
-              <em>Record the decision.</em>
+              A clear path from<br />
+              screening to<br />
+              <em>doctor review.</em>
             </h2>
             <p>
-              Netra-Screen demonstrates a screening and referral workflow. No trained model,
-              clinical evaluation, or patient outcome evidence is supplied. Doctor review
-              decisions are stored separately from placeholder model outputs.
+              Bring patient details, retinal images, case assignment and doctor decisions together.
+              Health workers submit cases; assigned doctors review them and record the next step.
             </p>
+            <a href="/login" className="workspace-entry">Open your workspace <span aria-hidden="true">↗</span></a>
+          </div>
+          <aside className="workspace-summary" aria-label="Your screening workflow">
+            <span className="micro">FROM SUBMISSION TO REPORT</span>
+            <ol>
+              <li><span>01</span><div><strong>Capture & submit</strong><p>Record consent, patient details and a retinal image.</p></div></li>
+              <li><span>02</span><div><strong>Assign & review</strong><p>Route the case and record the assigned doctor’s assessment.</p></div></li>
+              <li><span>03</span><div><strong>Document the next step</strong><p>Save review or referral notes and download the case report.</p></div></li>
+            </ol>
+          </aside>
             <div className="about-details">
               <div className="about-item">
-                <small>PROJECT SCOPE</small>
+                <small>WORKFLOW</small>
                 <strong>Screening and referral workflow</strong>
               </div>
               <div className="about-item">
-                <small>TARGET POPULATION</small>
+                <small>DESIGNED FOR</small>
                 <strong>Village Health Centres & District Hospitals</strong>
               </div>
               <div className="about-item">
-                <small>DEVELOPMENT STAGE</small>
-                <strong>Prototype · Model not trained</strong>
+                <small>CLINICAL OVERSIGHT</small>
+                <strong>Doctor-reviewed decisions</strong>
               </div>
             </div>
-          </div>
-          <span className="future-stamp">NETRA-SCREEN · DEMONSTRATION PROTOTYPE</span>
+          <span className="future-stamp">NETRA-SCREEN · SCREENING & REVIEW</span>
         </SceneTransition>
       </main>
 
       <footer>
         <span className="brand">
-          NETRA<span>SCREEN</span>
+          <Brand />
         </span>
         <p>
-          Netra-Screen · Screening workflow prototype.<br />
+          Netra-Screen · Screening and referral management.<br />
           Designed to support clinical decisions, never to replace medical professionals.
         </p>
-        <span>DEMONSTRATION ONLY</span>
+        <span>HEALTH WORKERS · DOCTORS</span>
       </footer>
 
       <div className="bottom-status">
-        <span>NETRA-SCREEN <i>/</i> PROTOTYPE</span>
+        <span>NETRA-SCREEN <i>/</i> SCREENING & REVIEW</span>
         <span>{String(active + 1).padStart(2, '0')} — {chapters[active].toUpperCase()}</span>
-        <span>FOR DEMONSTRATION & RESEARCH</span>
+        <span>CLINICIAN REVIEW REQUIRED</span>
       </div>
     </div>
   );

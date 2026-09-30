@@ -1,5 +1,7 @@
 # Netra-Screen — Diabetic Retinopathy Screening & Referral System
-### Demonstration workflow with an explicitly placeholder model
+### Screening, case assignment and clinician review
+
+Model training is in progress. The connected inference service currently produces synthetic test outputs. See [Model integration](services/backend/models/README.md) for the model-file location and integration contract.
 
 ---
 
@@ -57,7 +59,7 @@ Frontend runs at **http://127.0.0.1:5173**
 ```
 SIH2/
 ├── src/                        # Frontend (React + TypeScript + Vite)
-│   ├── App.tsx                 # Landing page (info only, no CTAs)
+│   ├── App.tsx                 # Landing page and workspace entry
 │   ├── main.tsx                # Router + AuthProvider
 │   ├── api.ts                  # Typed fetch client for backend
 │   ├── auth-context.tsx        # JWT auth context

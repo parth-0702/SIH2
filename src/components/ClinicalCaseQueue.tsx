@@ -1,10 +1,11 @@
+import { LogoLoader } from './LogoLoader';
 import { useMemo, useState } from 'react';
 import type { Case } from '../api';
 import { DEFAULT_FILTERS, filterCases, type CaseFilters } from '../case-filters';
 import { formatDate, GRADE_LABELS, statusBadge } from '../dash-utils';
 
-export default function ClinicalCaseQueue({ cases, loading, onOpen }: {
-  cases: Case[]; loading: boolean; onOpen: (id: string) => void;
+export default function ClinicalCaseQueue({ cases, loading, onOpen, role = 'doctor', error = '', onRetry }: {
+  cases: Case[]; loading: boolean; onOpen: (id: string) => void; role?: 'doctor' | 'health_worker'; error?: string; onRetry?: () => void;
 }) {
   const [filters, setFilters] = useState<CaseFilters>({...DEFAULT_FILTERS});
   const visible = useMemo(() => filterCases(cases, filters), [cases, filters]);
@@ -13,11 +14,13 @@ export default function ClinicalCaseQueue({ cases, loading, onOpen }: {
   const invalidRange = Boolean(filters.from && filters.to && filters.from > filters.to);
   const filtered = filters.query !== '' || filters.priority !== 'all' || filters.status !== 'all' || filters.from !== '' || filters.to !== '';
   const counts = [
-    {label:'Assigned cases', value:cases.length, note:'Your current queue'},
-    {label:'Awaiting review', value:cases.filter(c=>c.status==='Pending').length, note:'Ready for your assessment'},
+    {label:role === 'doctor' ? 'Assigned cases' : 'Submitted cases', value:cases.length, note:'All your cases'},
+    {label:'Awaiting review', value:cases.filter(c=>c.status==='Pending').length, note:role === 'doctor' ? 'Ready for your assessment' : 'With the assigned doctor'},
     {label:'Urgent attention', value:cases.filter(c=>c.urgent && c.status==='Pending').length, note:'Urgent · pending review'},
     {label:'Review completed', value:cases.filter(c=>c.status!=='Pending').length, note:'Reviewed or referred'},
   ];
+  if (loading) return <LogoLoader label="Fetching your cases…" />;
+  if (error) return <div className="queue-empty"><h2>Cases could not be loaded</h2><p role="alert">{error}</p><button className="button" onClick={onRetry}>Retry</button></div>;
   return <>
     <div className="queue-metrics" aria-label="Queue overview">
       {counts.map((item,i)=><div className={`queue-metric metric-${i}`} key={item.label}>
@@ -52,7 +55,7 @@ export default function ClinicalCaseQueue({ cases, loading, onOpen }: {
     </div>
     {!loading && visible.length === 0 && <div className="queue-empty">
       <span aria-hidden="true">◎</span><h2>{cases.length ? 'No matching cases' : 'Your queue is clear'}</h2>
-      <p>{cases.length ? 'Try another date range, priority or search term.' : 'Assigned cases will appear here when they are ready for review.'}</p>
+      <p>{cases.length ? 'Try another date range, priority or search term.' : (role === 'doctor' ? 'Assigned cases will appear here when they are ready for review.' : 'Start a new screening to add your first case.')}</p>
       {filtered && <button type="button" className="button" onClick={()=>setFilters({...DEFAULT_FILTERS})}>Clear filters</button>}
     </div>}
     <div className="case-grid" aria-busy={loading}>
@@ -66,7 +69,7 @@ export default function ClinicalCaseQueue({ cases, loading, onOpen }: {
           {c.ai_grade != null ? <span className={`grade-chip grade-${c.ai_grade}`}>Grade {c.ai_grade} · {GRADE_LABELS[c.ai_grade] ?? 'Unavailable'}</span> : <span className="queue-confidence">No grade available</span>}
           {c.ai_confidence != null && <span className="queue-confidence">{(c.ai_confidence*100).toFixed(0)}% dummy confidence</span>}
         </div>
-        <span className="case-card-from">Submitted by {c.health_worker_name || 'Health worker'}</span>
+        <span className="case-card-from">{role === 'doctor' ? `Submitted by ${c.health_worker_name || 'Health worker'}` : `Assigned to ${c.doctor_name || 'Awaiting assignment'}`}</span>
         <div className="queue-card-footer">{statusBadge(c.status)}<span>View case <b aria-hidden="true">↗</b></span></div>
       </button>)}
     </div>

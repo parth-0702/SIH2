@@ -22,8 +22,8 @@ const {spawn}=require('node:child_process');
   try {
     await hw.goto(base);
     await hw.getByRole('link',{name:'Login',exact:true}).waitFor();
-    await hw.locator('.loader.loaded').waitFor({state:'attached'});
-    assert.equal(await hw.locator('a,button,input,select,textarea,[tabindex="0"]').count(),1,'Landing must only have Login');
+    await hw.locator('.logo-loader-fullscreen').waitFor({state:'hidden'});
+    assert.equal(await hw.getByRole('link',{name:'Open your workspace'}).count(),1,'Closing section opens the workspace');
     assert.doesNotMatch(await hw.locator('body').innerText(),/SIH|90%|85%|100%|latency|bandwidth|lossless|edge.first|clinical accountability/i);
     await hw.screenshot({path:path.join(out,'landing.png')});
     await hw.getByRole('link',{name:'Login',exact:true}).click();

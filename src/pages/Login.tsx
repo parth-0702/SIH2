@@ -1,3 +1,4 @@
+import { Brand } from '../components/Brand';
 import { useState, type FormEvent } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import type { Role } from '../api';
@@ -33,19 +34,16 @@ export default function Login() {
   };
 
   return (
-    <div className="login-page">
+    <div className="login-page light-login">
       <div className="login-card">
         {/* Brand */}
         <Link to="/" className="brand login-brand" aria-label="Back to home">
-          <svg viewBox="0 0 32 24" aria-hidden="true">
-            <path d="M2 12Q16-5 30 12Q16 29 2 12Z" />
-            <circle cx="16" cy="12" r="5" />
-          </svg>
-          NETRA<span>SCREEN</span>
+          <Brand />
         </Link>
 
-        <h1 className="login-heading">Sign in</h1>
-        <p className="login-sub">Village Health Centre · Screening Portal</p>
+        <span className="login-eyebrow">YOUR CARE WORKSPACE</span>
+        <h1 className="login-heading">Welcome back.</h1>
+        <p className="login-sub">Choose your role to continue to Netra-Screen.</p>
 
         <form className="login-form" onSubmit={handleSubmit}>
           <label className="login-field" htmlFor="login-role"><span>Role</span><select id="login-role" aria-label="Role" value={role} onChange={e => setRole(e.target.value as Role)} disabled={busy}><option value="health_worker">Health worker</option><option value="doctor">Doctor</option></select></label>
