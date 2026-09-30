@@ -113,3 +113,9 @@ for the tests actually executed during this integration.
 Use [TRAINING.md](TRAINING.md) and [the GPU notebook](../../notebooks/dr_training.ipynb)
 for pretrained B4 training with validation-based stopping, leakage checks, resumable
 checkpoints, and fitting diagnostics. The original research trainer remains available.
+
+A completed research checkpoint is available at
+`services/ml/models/robust_efficientnet_b4_dr.pth` (best epoch 18). The service default
+remains `balanced_efficientnet_b4_dr.pth`. Switch with the `MODEL_PATH` environment
+variable; see TRAINING.md for measured held-out comparison metrics and limitations.
+Fair comparison output: `services/ml/models/checkpoint_comparison.json`.
