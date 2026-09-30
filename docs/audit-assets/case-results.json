@@ -1,0 +1,830 @@
+{
+  "selection": "Five images per grade, sorted image IDs, from existing image-level holdout. Biased engineering sample, not benchmark performance.",
+  "modelVersion": "efficientnet-b4:f0b5e77c9de4a933",
+  "screened": 25,
+  "accepted": 25,
+  "rejected": [],
+  "sampleMetrics": {
+    "n": 25,
+    "accuracy": 0.56,
+    "confusionMatrix": [
+      [
+        4,
+        0,
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        4,
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        5,
+        0,
+        0
+      ],
+      [
+        0,
+        2,
+        2,
+        1,
+        0
+      ],
+      [
+        0,
+        1,
+        4,
+        0,
+        0
+      ]
+    ],
+    "referable": {
+      "sensitivity": 0.8,
+      "specificity": 0.8,
+      "precision": 0.8571428571428571,
+      "recall": 0.8,
+      "f1": 0.8275862068965517,
+      "rocAuc": 0.88,
+      "tp": 12,
+      "tn": 8,
+      "fp": 2,
+      "fn": 3,
+      "averagePrecision": 0.8789559952717846
+    },
+    "perClass": [
+      {
+        "grade": 0,
+        "support": 5,
+        "sensitivity": 0.8,
+        "specificity": 1.0,
+        "precision": 1.0,
+        "recall": 0.8,
+        "f1": 0.8888888888888888
+      },
+      {
+        "grade": 1,
+        "support": 5,
+        "sensitivity": 0.8,
+        "specificity": 0.85,
+        "precision": 0.5714285714285714,
+        "recall": 0.8,
+        "f1": 0.6666666666666666
+      },
+      {
+        "grade": 2,
+        "support": 5,
+        "sensitivity": 1.0,
+        "specificity": 0.6,
+        "precision": 0.38461538461538464,
+        "recall": 1.0,
+        "f1": 0.5555555555555556
+      },
+      {
+        "grade": 3,
+        "support": 5,
+        "sensitivity": 0.2,
+        "specificity": 1.0,
+        "precision": 1.0,
+        "recall": 0.2,
+        "f1": 0.3333333333333333
+      },
+      {
+        "grade": 4,
+        "support": 5,
+        "sensitivity": 0.0,
+        "specificity": 1.0,
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0
+      }
+    ],
+    "calibration": {
+      "n": 25,
+      "ece": 0.17577609300613403,
+      "bins": [
+        {
+          "count": 0,
+          "scoreSum": 0.0,
+          "correct": 0
+        },
+        {
+          "count": 0,
+          "scoreSum": 0.0,
+          "correct": 0
+        },
+        {
+          "count": 0,
+          "scoreSum": 0.0,
+          "correct": 0
+        },
+        {
+          "count": 1,
+          "scoreSum": 0.3207869529724121,
+          "correct": 1
+        },
+        {
+          "count": 7,
+          "scoreSum": 3.182623326778412,
+          "correct": 2
+        },
+        {
+          "count": 0,
+          "scoreSum": 0.0,
+          "correct": 0
+        },
+        {
+          "count": 6,
+          "scoreSum": 3.838683545589447,
+          "correct": 3
+        },
+        {
+          "count": 7,
+          "scoreSum": 5.36012601852417,
+          "correct": 4
+        },
+        {
+          "count": 2,
+          "scoreSum": 1.752599060535431,
+          "correct": 2
+        },
+        {
+          "count": 2,
+          "scoreSum": 1.913644552230835,
+          "correct": 2
+        }
+      ],
+      "calibrated": false
+    },
+    "errors": {
+      "falseNegatives": [
+        {
+          "image": "E:\\SIH26038\\SIH2\\data\\aptos2019-blindness-detection\\train_images\\03c85870824c.png",
+          "truth": 3,
+          "quality": {
+            "status": "GOOD",
+            "focus": 56,
+            "illumination": 69,
+            "field": 100,
+            "feedback": [],
+            "thresholdsValidated": false
+          },
+          "predicted": 1,
+          "confidence": 0.6870427131652832,
+          "referableProbability": 0.29138487204909325,
+          "probabilities": {
+            "0": 0.021572479978203773,
+            "1": 0.6870427131652832,
+            "2": 0.20074208080768585,
+            "3": 0.021795276552438736,
+            "4": 0.06884751468896866
+          }
+        },
+        {
+          "image": "E:\\SIH26038\\SIH2\\data\\aptos2019-blindness-detection\\train_images\\0c917c372572.png",
+          "truth": 3,
+          "quality": {
+            "status": "GOOD",
+            "focus": 70,
+            "illumination": 100,
+            "field": 100,
+            "feedback": [],
+            "thresholdsValidated": false
+          },
+          "predicted": 1,
+          "confidence": 0.4371742606163025,
+          "referableProbability": 0.4847229793667793,
+          "probabilities": {
+            "0": 0.07810283452272415,
+            "1": 0.4371742606163025,
+            "2": 0.24903923273086548,
+            "3": 0.11427289992570877,
+            "4": 0.12141084671020508
+          }
+        },
+        {
+          "image": "E:\\SIH26038\\SIH2\\data\\aptos2019-blindness-detection\\train_images\\0ceb222f6629.png",
+          "truth": 4,
+          "quality": {
+            "status": "GOOD",
+            "focus": 61,
+            "illumination": 76,
+            "field": 100,
+            "feedback": [],
+            "thresholdsValidated": false
+          },
+          "predicted": 1,
+          "confidence": 0.40866994857788086,
+          "referableProbability": 0.5645334124565125,
+          "probabilities": {
+            "0": 0.02679670788347721,
+            "1": 0.40866994857788086,
+            "2": 0.26570916175842285,
+            "3": 0.17046713829040527,
+            "4": 0.12835711240768433
+          }
+        }
+      ],
+      "falsePositives": [
+        {
+          "image": "E:\\SIH26038\\SIH2\\data\\aptos2019-blindness-detection\\train_images\\0231642cf1c2.png",
+          "truth": 0,
+          "quality": {
+            "status": "BORDERLINE",
+            "focus": 34,
+            "illumination": 51,
+            "field": 100,
+            "feedback": [
+              "Refocus the camera and keep the eye steady.",
+              "Adjust illumination and avoid glare."
+            ],
+            "thresholdsValidated": false
+          },
+          "predicted": 2,
+          "confidence": 0.6155906319618225,
+          "referableProbability": 0.9724774807691574,
+          "probabilities": {
+            "0": 0.008469381369650364,
+            "1": 0.019053101539611816,
+            "2": 0.6155906319618225,
+            "3": 0.1524442732334137,
+            "4": 0.2044425755739212
+          }
+        },
+        {
+          "image": "E:\\SIH26038\\SIH2\\data\\aptos2019-blindness-detection\\train_images\\09935d72892b.png",
+          "truth": 1,
+          "quality": {
+            "status": "BORDERLINE",
+            "focus": 38,
+            "illumination": 48,
+            "field": 100,
+            "feedback": [
+              "Refocus the camera and keep the eye steady.",
+              "Adjust illumination and avoid glare."
+            ],
+            "thresholdsValidated": false
+          },
+          "predicted": 2,
+          "confidence": 0.4383820593357086,
+          "referableProbability": 0.6715565547347069,
+          "probabilities": {
+            "0": 0.12215888500213623,
+            "1": 0.2062845528125763,
+            "2": 0.4383820593357086,
+            "3": 0.06374945491552353,
+            "4": 0.16942504048347473
+          }
+        }
+      ],
+      "severeUndergraded": [
+        {
+          "image": "E:\\SIH26038\\SIH2\\data\\aptos2019-blindness-detection\\train_images\\03c85870824c.png",
+          "truth": 3,
+          "quality": {
+            "status": "GOOD",
+            "focus": 56,
+            "illumination": 69,
+            "field": 100,
+            "feedback": [],
+            "thresholdsValidated": false
+          },
+          "predicted": 1,
+          "confidence": 0.6870427131652832,
+          "referableProbability": 0.29138487204909325,
+          "probabilities": {
+            "0": 0.021572479978203773,
+            "1": 0.6870427131652832,
+            "2": 0.20074208080768585,
+            "3": 0.021795276552438736,
+            "4": 0.06884751468896866
+          }
+        },
+        {
+          "image": "E:\\SIH26038\\SIH2\\data\\aptos2019-blindness-detection\\train_images\\07a0e34c8d20.png",
+          "truth": 3,
+          "quality": {
+            "status": "BORDERLINE",
+            "focus": 31,
+            "illumination": 67,
+            "field": 100,
+            "feedback": [
+              "Refocus the camera and keep the eye steady."
+            ],
+            "thresholdsValidated": false
+          },
+          "predicted": 2,
+          "confidence": 0.6653308272361755,
+          "referableProbability": 0.9635679721832275,
+          "probabilities": {
+            "0": 0.006996339187026024,
+            "1": 0.029435792937874794,
+            "2": 0.6653308272361755,
+            "3": 0.12073537707328796,
+            "4": 0.17750176787376404
+          }
+        },
+        {
+          "image": "E:\\SIH26038\\SIH2\\data\\aptos2019-blindness-detection\\train_images\\0c917c372572.png",
+          "truth": 3,
+          "quality": {
+            "status": "GOOD",
+            "focus": 70,
+            "illumination": 100,
+            "field": 100,
+            "feedback": [],
+            "thresholdsValidated": false
+          },
+          "predicted": 1,
+          "confidence": 0.4371742606163025,
+          "referableProbability": 0.4847229793667793,
+          "probabilities": {
+            "0": 0.07810283452272415,
+            "1": 0.4371742606163025,
+            "2": 0.24903923273086548,
+            "3": 0.11427289992570877,
+            "4": 0.12141084671020508
+          }
+        },
+        {
+          "image": "E:\\SIH26038\\SIH2\\data\\aptos2019-blindness-detection\\train_images\\0cb14014117d.png",
+          "truth": 3,
+          "quality": {
+            "status": "BORDERLINE",
+            "focus": 42,
+            "illumination": 69,
+            "field": 100,
+            "feedback": [
+              "Refocus the camera and keep the eye steady."
+            ],
+            "thresholdsValidated": false
+          },
+          "predicted": 2,
+          "confidence": 0.7724241614341736,
+          "referableProbability": 0.9379134569317102,
+          "probabilities": {
+            "0": 0.002228398807346821,
+            "1": 0.059858210384845734,
+            "2": 0.7724241614341736,
+            "3": 0.01652773655951023,
+            "4": 0.14896155893802643
+          }
+        },
+        {
+          "image": "E:\\SIH26038\\SIH2\\data\\aptos2019-blindness-detection\\train_images\\001639a390f0.png",
+          "truth": 4,
+          "quality": {
+            "status": "GOOD",
+            "focus": 54,
+            "illumination": 87,
+            "field": 100,
+            "feedback": [],
+            "thresholdsValidated": false
+          },
+          "predicted": 2,
+          "confidence": 0.7960166335105896,
+          "referableProbability": 0.9533549342304468,
+          "probabilities": {
+            "0": 0.001687127398326993,
+            "1": 0.04495791718363762,
+            "2": 0.7960166335105896,
+            "3": 0.015045979991555214,
+            "4": 0.142292320728302
+          }
+        },
+        {
+          "image": "E:\\SIH26038\\SIH2\\data\\aptos2019-blindness-detection\\train_images\\0083ee8054ee.png",
+          "truth": 4,
+          "quality": {
+            "status": "GOOD",
+            "focus": 58,
+            "illumination": 76,
+            "field": 100,
+            "feedback": [],
+            "thresholdsValidated": false
+          },
+          "predicted": 2,
+          "confidence": 0.4819178879261017,
+          "referableProbability": 0.815817654132843,
+          "probabilities": {
+            "0": 0.009954633191227913,
+            "1": 0.1742277294397354,
+            "2": 0.4819178879261017,
+            "3": 0.1390272080898285,
+            "4": 0.19487255811691284
+          }
+        },
+        {
+          "image": "E:\\SIH26038\\SIH2\\data\\aptos2019-blindness-detection\\train_images\\02685f13cefd.png",
+          "truth": 4,
+          "quality": {
+            "status": "GOOD",
+            "focus": 60,
+            "illumination": 76,
+            "field": 100,
+            "feedback": [],
+            "thresholdsValidated": false
+          },
+          "predicted": 2,
+          "confidence": 0.46914026141166687,
+          "referableProbability": 0.7899644821882248,
+          "probabilities": {
+            "0": 0.01043344009667635,
+            "1": 0.19960206747055054,
+            "2": 0.46914026141166687,
+            "3": 0.12211646139621735,
+            "4": 0.19870775938034058
+          }
+        },
+        {
+          "image": "E:\\SIH26038\\SIH2\\data\\aptos2019-blindness-detection\\train_images\\080ee76c958c.png",
+          "truth": 4,
+          "quality": {
+            "status": "GOOD",
+            "focus": 54,
+            "illumination": 70,
+            "field": 100,
+            "feedback": [],
+            "thresholdsValidated": false
+          },
+          "predicted": 2,
+          "confidence": 0.7870302796363831,
+          "referableProbability": 0.973712619394064,
+          "probabilities": {
+            "0": 0.0016101393848657608,
+            "1": 0.024677233770489693,
+            "2": 0.7870302796363831,
+            "3": 0.022109340876340866,
+            "4": 0.16457299888134003
+          }
+        },
+        {
+          "image": "E:\\SIH26038\\SIH2\\data\\aptos2019-blindness-detection\\train_images\\0ceb222f6629.png",
+          "truth": 4,
+          "quality": {
+            "status": "GOOD",
+            "focus": 61,
+            "illumination": 76,
+            "field": 100,
+            "feedback": [],
+            "thresholdsValidated": false
+          },
+          "predicted": 1,
+          "confidence": 0.40866994857788086,
+          "referableProbability": 0.5645334124565125,
+          "probabilities": {
+            "0": 0.02679670788347721,
+            "1": 0.40866994857788086,
+            "2": 0.26570916175842285,
+            "3": 0.17046713829040527,
+            "4": 0.12835711240768433
+          }
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "category": "non_referable",
+      "image": "022f820027b8.png",
+      "truth": 0,
+      "httpStatus": 200,
+      "seconds": 3.4673634999780916,
+      "result": {
+        "predictedClass": 0,
+        "predictedLabel": "No DR",
+        "classProbabilities": {
+          "0": 0.9785741567611694,
+          "1": 0.008997504599392414,
+          "2": 0.006999969482421875,
+          "3": 0.0008771078428253531,
+          "4": 0.004551133140921593
+        },
+        "confidence": 0.9785741567611694,
+        "referable": false,
+        "referableProbability": 0.01242821046616882,
+        "calibrated": false,
+        "modelVersion": "efficientnet-b4:f0b5e77c9de4a933",
+        "imageQuality": {
+          "status": "GOOD",
+          "focus": 92,
+          "illumination": 95,
+          "field": 74,
+          "feedback": [],
+          "thresholdsValidated": false
+        },
+        "processingStatus": "awaiting_review",
+        "vessels": {
+          "status": "available",
+          "modelVersion": "model.ts:1790527679630981300",
+          "threshold": 0.5,
+          "validated": false,
+          "positiveFractions": {
+            "vessels": 0.14107513427734375
+          }
+        },
+        "lesions": {
+          "status": "available",
+          "modelVersion": "idrid.ts:1790528156928075900",
+          "threshold": 0.5,
+          "validated": false,
+          "message": "No mask pixels exceeded 0.5. That is not a confirmed absence of lesions.",
+          "positiveFractions": {
+            "microaneurysms": 0.0,
+            "hemorrhages": 0.0,
+            "exudates": 0.0,
+            "softExudates": 0.0
+          }
+        },
+        "landmarks": {
+          "status": "available",
+          "validated": false,
+          "opticDiscModel": "model.ts",
+          "opticDisc": {
+            "x": 0.6374669075012207,
+            "y": 0.475847452878952
+          },
+          "fovea": {
+            "x": 0.3952135443687439,
+            "y": 0.5434107780456543
+          },
+          "landmarkModel": "model.ts",
+          "message": "Disc and fovea coordinates are model estimates from IDRiD localization training, not clinical measurements."
+        },
+        "explainability": {
+          "method": "Grad-CAM",
+          "targetClass": 0,
+          "score": 0.9785741567611694,
+          "layer": "features[-1]"
+        },
+        "disclaimer": "AI screening aid; requires clinician review. Confidence is the maximum class probability and has not been clinically calibrated.",
+        "flipDiagnostic": {
+          "predictedClass": 2,
+          "referableProbability": 0.7096815705299377
+        }
+      },
+      "failureCause": "Not established",
+      "humanReview": "Required; not performed in automated audit"
+    },
+    {
+      "category": "referable",
+      "image": "000c1434d8d7.png",
+      "truth": 2,
+      "httpStatus": 200,
+      "seconds": 3.538993499998469,
+      "result": {
+        "predictedClass": 2,
+        "predictedLabel": "Moderate NPDR",
+        "classProbabilities": {
+          "0": 0.0010830442188307643,
+          "1": 0.016956573352217674,
+          "2": 0.7870193719863892,
+          "3": 0.039195466786623,
+          "4": 0.15574556589126587
+        },
+        "confidence": 0.7870193719863892,
+        "referable": true,
+        "referableProbability": 0.981960404664278,
+        "calibrated": false,
+        "modelVersion": "efficientnet-b4:f0b5e77c9de4a933",
+        "imageQuality": {
+          "status": "GOOD",
+          "focus": 58,
+          "illumination": 60,
+          "field": 100,
+          "feedback": [],
+          "thresholdsValidated": false
+        },
+        "processingStatus": "awaiting_review",
+        "vessels": {
+          "status": "available",
+          "modelVersion": "model.ts:1790527679630981300",
+          "threshold": 0.5,
+          "validated": false,
+          "positiveFractions": {
+            "vessels": 0.7152559417332811
+          }
+        },
+        "lesions": {
+          "status": "available",
+          "modelVersion": "idrid.ts:1790528156928075900",
+          "threshold": 0.5,
+          "validated": false,
+          "message": "No mask pixels exceeded 0.5. That is not a confirmed absence of lesions.",
+          "positiveFractions": {
+            "microaneurysms": 0.0,
+            "hemorrhages": 0.0,
+            "exudates": 0.0,
+            "softExudates": 0.0
+          }
+        },
+        "landmarks": {
+          "status": "available",
+          "validated": false,
+          "opticDiscModel": "model.ts",
+          "opticDisc": {
+            "x": 0.18059925734996796,
+            "y": 0.4513072669506073
+          },
+          "fovea": {
+            "x": 0.5107147097587585,
+            "y": 0.5284045338630676
+          },
+          "landmarkModel": "model.ts",
+          "message": "Disc and fovea coordinates are model estimates from IDRiD localization training, not clinical measurements."
+        },
+        "explainability": {
+          "method": "Grad-CAM",
+          "targetClass": 2,
+          "score": 0.7870193719863892,
+          "layer": "features[-1]"
+        },
+        "disclaimer": "AI screening aid; requires clinician review. Confidence is the maximum class probability and has not been clinically calibrated.",
+        "flipDiagnostic": {
+          "predictedClass": 1,
+          "referableProbability": 0.35479599609971046
+        }
+      },
+      "failureCause": "Not established",
+      "humanReview": "Required; not performed in automated audit"
+    },
+    {
+      "category": "poor_quality",
+      "status": "NOT FOUND in bounded search"
+    },
+    {
+      "category": "uncertain",
+      "image": "0f882877bf13.png",
+      "truth": 3,
+      "httpStatus": 200,
+      "seconds": 2.6280446000164375,
+      "result": {
+        "predictedClass": 3,
+        "predictedLabel": "Severe NPDR",
+        "classProbabilities": {
+          "0": 0.03491407260298729,
+          "1": 0.21133962273597717,
+          "2": 0.2649793028831482,
+          "3": 0.3207869529724121,
+          "4": 0.1679801046848297
+        },
+        "confidence": 0.3207869529724121,
+        "referable": true,
+        "referableProbability": 0.75374636054039,
+        "calibrated": false,
+        "modelVersion": "efficientnet-b4:f0b5e77c9de4a933",
+        "imageQuality": {
+          "status": "BORDERLINE",
+          "focus": 40,
+          "illumination": 49,
+          "field": 100,
+          "feedback": [
+            "Refocus the camera and keep the eye steady.",
+            "Adjust illumination and avoid glare."
+          ],
+          "thresholdsValidated": false
+        },
+        "processingStatus": "awaiting_review",
+        "vessels": {
+          "status": "available",
+          "modelVersion": "model.ts:1790527679630981300",
+          "threshold": 0.5,
+          "validated": false,
+          "positiveFractions": {
+            "vessels": 0.7663769531095825
+          }
+        },
+        "lesions": {
+          "status": "available",
+          "modelVersion": "idrid.ts:1790528156928075900",
+          "threshold": 0.5,
+          "validated": false,
+          "message": "No mask pixels exceeded 0.5. That is not a confirmed absence of lesions.",
+          "positiveFractions": {
+            "microaneurysms": 0.0,
+            "hemorrhages": 0.0,
+            "exudates": 0.0,
+            "softExudates": 0.0
+          }
+        },
+        "landmarks": {
+          "status": "available",
+          "validated": false,
+          "opticDiscModel": "model.ts",
+          "opticDisc": {
+            "x": 0.5875729322433472,
+            "y": 0.5063822269439697
+          },
+          "fovea": {
+            "x": 0.4623764753341675,
+            "y": 0.5357192754745483
+          },
+          "landmarkModel": "model.ts",
+          "message": "Disc and fovea coordinates are model estimates from IDRiD localization training, not clinical measurements."
+        },
+        "explainability": {
+          "method": "Grad-CAM",
+          "targetClass": 3,
+          "score": 0.3207869529724121,
+          "layer": "features[-1]"
+        },
+        "disclaimer": "AI screening aid; requires clinician review. Confidence is the maximum class probability and has not been clinically calibrated.",
+        "flipDiagnostic": {
+          "predictedClass": 1,
+          "referableProbability": 0.5679853484034538
+        }
+      },
+      "failureCause": "Not established",
+      "humanReview": "Required; not performed in automated audit"
+    },
+    {
+      "category": "difficult",
+      "image": "001639a390f0.png",
+      "truth": 4,
+      "httpStatus": 200,
+      "seconds": 3.419432399998186,
+      "result": {
+        "predictedClass": 2,
+        "predictedLabel": "Moderate NPDR",
+        "classProbabilities": {
+          "0": 0.001687127398326993,
+          "1": 0.04495791718363762,
+          "2": 0.7960166335105896,
+          "3": 0.015045979991555214,
+          "4": 0.142292320728302
+        },
+        "confidence": 0.7960166335105896,
+        "referable": true,
+        "referableProbability": 0.9533549342304468,
+        "calibrated": false,
+        "modelVersion": "efficientnet-b4:f0b5e77c9de4a933",
+        "imageQuality": {
+          "status": "GOOD",
+          "focus": 54,
+          "illumination": 87,
+          "field": 100,
+          "feedback": [],
+          "thresholdsValidated": false
+        },
+        "processingStatus": "awaiting_review",
+        "vessels": {
+          "status": "available",
+          "modelVersion": "model.ts:1790527679630981300",
+          "threshold": 0.5,
+          "validated": false,
+          "positiveFractions": {
+            "vessels": 0.6998095605772635
+          }
+        },
+        "lesions": {
+          "status": "available",
+          "modelVersion": "idrid.ts:1790528156928075900",
+          "threshold": 0.5,
+          "validated": false,
+          "message": "No mask pixels exceeded 0.5. That is not a confirmed absence of lesions.",
+          "positiveFractions": {
+            "microaneurysms": 0.0,
+            "hemorrhages": 0.0,
+            "exudates": 0.0,
+            "softExudates": 0.0
+          }
+        },
+        "landmarks": {
+          "status": "available",
+          "validated": false,
+          "opticDiscModel": "model.ts",
+          "opticDisc": {
+            "x": 0.4231336712837219,
+            "y": 0.47047021985054016
+          },
+          "fovea": {
+            "x": 0.44100692868232727,
+            "y": 0.5349672436714172
+          },
+          "landmarkModel": "model.ts",
+          "message": "Disc and fovea coordinates are model estimates from IDRiD localization training, not clinical measurements."
+        },
+        "explainability": {
+          "method": "Grad-CAM",
+          "targetClass": 2,
+          "score": 0.7960166335105896,
+          "layer": "features[-1]"
+        },
+        "disclaimer": "AI screening aid; requires clinician review. Confidence is the maximum class probability and has not been clinically calibrated.",
+        "flipDiagnostic": {
+          "predictedClass": 1,
+          "referableProbability": 0.2543167993426323
+        }
+      },
+      "failureCause": "Not established",
+      "humanReview": "Required; not performed in automated audit"
+    }
+  ],
+  "patientLevelSeparation": false,
+  "clinicallyValidated": false
+}

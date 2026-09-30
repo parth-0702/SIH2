@@ -1,0 +1,67 @@
+{
+  "aptos2019": {
+    "records": 5590,
+    "splits": {
+      "train": 3662,
+      "test": 1928
+    },
+    "grades": {
+      "0": 1805,
+      "1": 370,
+      "2": 999,
+      "3": 193,
+      "4": 295
+    },
+    "missingImages": 0,
+    "info": {
+      "patientIdentifier": "Official APTOS 2019 files provide id_code only. That is an image id, not a patient id. Patient-level separation cannot be verified and is not claimed. Train and test are separated by image id when both CSVs exist. The public test.csv has no diagnosis labels.",
+      "testLabels": "unavailable",
+      "labelSource": "shared/dr-grades.json",
+      "searchedRoot": "data\\aptos2019-blindness-detection"
+    }
+  },
+  "idrid": {
+    "records": 516,
+    "splits": {
+      "train": 413,
+      "test": 103
+    },
+    "grades": {
+      "0": 168,
+      "1": 25,
+      "2": 168,
+      "3": 93,
+      "4": 62
+    },
+    "missingImages": 0,
+    "info": {
+      "patientIdentifier": "No patient id column in the IDRiD grading CSV. Image names are not patient ids.",
+      "exudateAnnotations": "Hard and soft exudate folders both exist. They are not merged into exudates_mask.",
+      "labelSource": "shared/dr-grades.json",
+      "searchedRoot": "data\\idrid",
+      "reusedImageNumbers": "Official IDRiD training and testing folders both number images from IDRiD_001. Those files are different. Colliding names are stored as split:name."
+    }
+  },
+  "drive": {
+    "records": 40,
+    "splits": {
+      "test": 20,
+      "training": 20
+    },
+    "grades": {
+      "0": 0,
+      "1": 0,
+      "2": 0,
+      "3": 0,
+      "4": 0
+    },
+    "missingImages": 0,
+    "info": {
+      "patientIdentifier": "DRIVE does not provide a patient id in this layout. Splits follow the official training and test folders.",
+      "labelSource": "vessel masks only; not DR grades",
+      "searchedRoot": "data\\drive",
+      "vesselManuals": 20,
+      "testManuals": "Official DRIVE test vessel manuals are absent in this copy."
+    }
+  }
+}
