@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../auth-context';
 import { api, type Case } from '../api';
-import { GRADE_LABELS, formatDate, statusBadge } from '../dash-utils';
+import ClinicalCaseQueue from '../components/ClinicalCaseQueue';
+import '../clinical-workspace.css';
 import CaseResultCard from '../components/CaseResultCard';
 import DoctorReviewPanel from '../components/DoctorReviewPanel';
 
@@ -57,7 +58,7 @@ export default function Doctor() {
   const handleLogout = async () => { await logout(); navigate('/login'); };
 
   return (
-    <div className="dash-root">
+    <div className="dash-root clinical-workspace">
       {/* Sidebar */}
       <aside className="dash-sidebar">
         <Link to="/" className="brand dash-brand">
@@ -86,57 +87,15 @@ export default function Doctor() {
 
       {/* Main content */}
       <main className="dash-main">
-        <p className="dash-alert" role="note">PLACEHOLDER MODEL: grades and confidence are dummy values. Heatmaps are illustrations, not disease evidence.</p>
+        <p className="dash-alert" role="note">Demonstration workspace · Grades and confidence are placeholder values. Heatmaps are illustrative, not disease evidence.</p>
         {loadError && <p className="dash-error" role="alert">{loadError}</p>}
         <div className="dash-section">
           <div className="dash-section-header">
-            <h1>Case Queue</h1>
-            <span className="dash-count">Urgent cases first · {cases.length} total</span>
+            <div><span className="queue-eyebrow">DOCTOR WORKSPACE</span><h1>Case Queue</h1><p className="queue-subtitle">A clear view of the patients who need your review.</p></div>
+            <span className="queue-role-tag">Clinical review</span>
           </div>
 
-          {loading && <p className="dash-loading">Loading queue…</p>}
-          {!loading && cases.length === 0 && (
-            <div className="dash-empty">
-              <span>✓</span>
-              <p>No cases assigned yet. Check back soon.</p>
-            </div>
-          )}
-
-          <div className="case-grid">
-            {cases.map(c => (
-              <button
-                key={c.id}
-                className={`case-card ${c.urgent ? 'case-card-urgent' : ''} ${c.simulated ? 'case-card-sim' : ''}`}
-                onClick={() => openCase(c.id)}
-              >
-                <div className="case-card-top">
-                  <span className="case-card-name">{c.patient_name}</span>
-                  {c.urgent ? <span className="badge badge-urgent">URGENT</span> : null}
-                  {c.simulated ? <span className="badge badge-sim">SIMULATED</span> : null}
-                </div>
-                <div className="case-card-meta">
-                  <span>{c.patient_place}</span>
-                  <span>{formatDate(c.submitted_at)}</span>
-                </div>
-                <div className="case-card-bottom">
-                  {c.ai_grade !== undefined && c.ai_grade !== null && (
-                    <span className={`grade-chip grade-${c.ai_grade}`}>
-                      Placeholder grade {c.ai_grade} — {GRADE_LABELS[c.ai_grade]}
-                    </span>
-                  )}
-                  {c.ai_confidence !== undefined && (
-                    <span className="conf-chip">
-                      {(c.ai_confidence * 100).toFixed(0)}% dummy confidence
-                    </span>
-                  )}
-                  {statusBadge(c.status)}
-                </div>
-                <div className="case-card-from">
-                  From: {c.health_worker_name}
-                </div>
-              </button>
-            ))}
-          </div>
+          <ClinicalCaseQueue cases={cases} loading={loading} onOpen={openCase} />
         </div>
       </main>
 

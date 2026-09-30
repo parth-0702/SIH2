@@ -5,7 +5,7 @@ export const GRADE_LABELS: Record<number, string> = {
   0: 'No DR', 1: 'Mild NPDR', 2: 'Moderate NPDR', 3: 'Severe NPDR', 4: 'Proliferative DR',
 };
 export const GRADE_COLORS: Record<number, string> = {
-  0: '#4ade80', 1: '#facc15', 2: '#fb923c', 3: '#f87171', 4: '#dc2626',
+  0: 'var(--clinical-grade-0, #4ade80)', 1: 'var(--clinical-grade-1, #facc15)', 2: 'var(--clinical-grade-2, #fb923c)', 3: 'var(--clinical-grade-3, #f87171)', 4: 'var(--clinical-grade-4, #dc2626)',
 };
 
 export function formatDate(iso: string): string {

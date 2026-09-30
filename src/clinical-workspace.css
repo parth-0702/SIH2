@@ -1,0 +1,139 @@
+/* Scoped to the signed-in doctor workspace; the landing page keeps its own theme. */
+.clinical-workspace {
+  --muted: #657789;
+  --line: #e0e7ed;
+  --ink: #24394a;
+  --accent: #347b80;
+  --clinical-grade-0: #427b6a;
+  --clinical-grade-1: #856d3e;
+  --clinical-grade-2: #946a3d;
+  --clinical-grade-3: #9b5964;
+  --clinical-grade-4: #914d5e;
+  color-scheme: light;
+  background: #f3f6f9;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.clinical-workspace .dash-sidebar { width: 248px; background: #fff; border-color: var(--line); padding-top: 34px; }
+.clinical-workspace .dash-brand { color: var(--ink); gap: 5px; font-size: 16px; }
+.clinical-workspace .dash-brand span { color: #6a8291; }
+.clinical-workspace .dash-brand svg { stroke: var(--accent); margin-right: 5px; }
+.clinical-workspace .dash-user { padding: 24px 22px; border-color: var(--line); }
+.clinical-workspace .dash-user > div:last-child { min-width: 0; overflow-wrap: anywhere; }
+.clinical-workspace .dash-user-avatar { background: #e6f0f1; color: var(--accent); width: 40px; height: 40px; }
+.clinical-workspace .dash-user strong { color: var(--ink); font-weight: 600; font-size: 14px; }
+.clinical-workspace .dash-user small { color: var(--muted); font-size: 11px; line-height: 1.6; margin-top: 4px; }
+.clinical-workspace .dash-pending-count { background: #edf5f4; border: 1px solid #dceae7; padding: 16px; gap: 14px; }
+.clinical-workspace .dash-pending-count span { color: #56766f; font-size: 12px; }
+.clinical-workspace .dash-pending-count .dash-pending-num { font-size: 30px; font-weight: 600; letter-spacing: -1px; color: #36766a; }
+.clinical-workspace .dash-disclaimer { color: var(--muted); font-size: 11px; line-height: 1.8; }
+.clinical-workspace .dash-logout { border-color: #d7e1e7; color: #536c7d; min-height: 42px; font-size: 13px; }
+.clinical-workspace .dash-logout:hover { background: #f1f5f7; }
+.clinical-workspace .dash-main { padding: 30px clamp(22px, 3.3vw, 64px) 64px; overflow: visible; }
+.clinical-workspace .dash-section { max-width: 1450px; margin: auto; }
+.clinical-workspace .dash-alert { max-width: 1450px; margin: 0 auto 30px; border: 1px solid #dde6ec; background: #eaf0f5; color: #596f80; font-size: 12px; padding: 13px 18px; line-height: 1.7; }
+.clinical-workspace .dash-section-header { border: 0; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 28px; padding: 0; }
+.clinical-workspace .queue-eyebrow { color: var(--accent); font-size: 10px; letter-spacing: .13em; font-weight: 600; display: block; margin-bottom: 8px; }
+.clinical-workspace .dash-section-header h1 { font-size: clamp(28px, 3vw, 36px); font-weight: 600; letter-spacing: -1.2px; line-height: 1.2; }
+.clinical-workspace .queue-subtitle { margin-top: 10px; font-size: 13px; color: var(--muted); }
+.clinical-workspace .queue-role-tag { color: #527e80; background: #e6f0f0; border-radius: 24px; padding: 8px 14px; font-size: 11px; }
+.clinical-workspace .queue-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px; margin-bottom: 28px; }
+.clinical-workspace .queue-metric { border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; background: #fff; }
+.clinical-workspace .queue-metric > span { color: #5f7383; font-size: 12px; }
+.clinical-workspace .queue-metric strong { display: block; font-size: 30px; font-weight: 600; letter-spacing: -1px; margin: 8px 0 5px; font-variant-numeric: tabular-nums; }
+.clinical-workspace .queue-metric small { color: var(--muted); font-size: 10px; }
+.clinical-workspace .metric-2 strong { color: #a26065; }
+.clinical-workspace .queue-filters { padding: 22px; border: 1px solid var(--line); background: #fff; border-radius: 14px; }
+.clinical-workspace .queue-filter-top { display: grid; grid-template-columns: minmax(0,1fr) 200px; gap: 18px; margin-bottom: 18px; }
+.clinical-workspace .queue-filter-row { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)) auto; gap: 14px; align-items: end; }
+.clinical-workspace .queue-filters label { display: flex; flex-direction: column; gap: 7px; color: #597080; font-size: 11px; font-weight: 500; min-width: 0; }
+.clinical-workspace .queue-filters input, .clinical-workspace .queue-filters select { width: 100%; min-width: 0; min-height: 42px; border: 1px solid #d6e0e7; border-radius: 7px; background: #f9fbfc; color: #344f61; padding: 10px 12px; font: inherit; font-size: 12px; }
+.clinical-workspace .queue-filters input::placeholder { color: #7c8c99; }
+.clinical-workspace .queue-filters input[aria-invalid=true] { border-color: #b76c75; }
+.clinical-workspace .queue-range-error { font-size: 12px; color: #995360; margin-top: 12px; }
+.clinical-workspace .queue-reset { min-height: 42px; padding: 10px; color: var(--accent); font-size: 12px; white-space: nowrap; border-radius: 7px; }
+.clinical-workspace .queue-reset:hover:not(:disabled) { background: #edf5f5; }
+.clinical-workspace .queue-reset:disabled { cursor: default; opacity: .45; }
+.clinical-workspace .queue-results-heading { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 26px 0 16px; align-items: center; }
+.clinical-workspace .queue-results-heading p { color: #4d6678; font-size: 12px; font-weight: 500; }
+.clinical-workspace .queue-results-heading > span { font-size: 10px; color: #738696; }
+.clinical-workspace .case-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,300px),1fr)); gap: 20px; }
+.clinical-workspace .case-card { display: flex; flex-direction: column; min-width: 0; padding: 22px; border-radius: 14px; border: 1px solid #dde6ec; background: #fff; box-shadow: 0 2px 4px #22394a03; transition: border-color 180ms, box-shadow 180ms, transform 180ms; }
+.clinical-workspace .case-card:hover { border-color: #a1bfc6; transform: translateY(-2px); box-shadow: 0 8px 24px #263b4e0a; }
+.clinical-workspace .case-card-top { flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 20px; }
+.clinical-workspace .queue-case-id { font-size: 10px; letter-spacing: .06em; color: #718696; }
+.clinical-workspace .queue-flags { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.clinical-workspace .case-card-name { flex: none; color: var(--ink); font-size: 18px; font-weight: 600; letter-spacing: -.35px; line-height: 1.45; white-space: normal; text-overflow: clip; overflow: visible; overflow-wrap: anywhere; }
+.clinical-workspace .case-card-meta { flex-direction: column; gap: 6px; color: #708595; font-size: 11px; margin: 10px 0 20px; overflow-wrap: anywhere; }
+.clinical-workspace .case-card-meta > span:first-child { color: #526b7c; font-size: 12px; }
+.clinical-workspace .queue-assessment { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-top: 1px solid #eaf0f3; padding: 16px 0; }
+.clinical-workspace .queue-label { flex-basis: 100%; font-size: 9px; color: #708391; text-transform: uppercase; letter-spacing: .065em; margin-bottom: 2px; }
+.clinical-workspace .badge, .clinical-workspace .grade-chip { display: inline-flex; align-items: center; gap: 6px; border: 0; padding: 5px 8px; border-radius: 6px; font-size: 10px; font-weight: 500; letter-spacing: 0; white-space: normal; line-height: 1.5; }
+.clinical-workspace .badge::before, .clinical-workspace .grade-chip::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: 0 0 5px; opacity: .8; }
+.clinical-workspace .badge-urgent, .clinical-workspace .grade-3, .clinical-workspace .grade-4 { background: #f6ecee; color: #9b5964; }
+.clinical-workspace .badge-sim { color: #6c7e8e; background: #eef3f6; }
+.clinical-workspace .badge-pending, .clinical-workspace .grade-1, .clinical-workspace .grade-2 { color: #856d3e; background: #f5f1e8; }
+.clinical-workspace .badge-reviewed, .clinical-workspace .grade-0 { color: #427b6a; background: #eaf4ef; }
+.clinical-workspace .badge-referred { color: #7c688f; background: #f0ecf5; }
+.clinical-workspace .queue-confidence { color: #718696; font-size: 10px; }
+.clinical-workspace .case-card-from { color: #697f8f; font-size: 11px; margin-bottom: 20px; overflow-wrap: anywhere; }
+.clinical-workspace .queue-card-footer { margin-top: auto; border-top: 1px solid #eaf0f3; padding-top: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+.clinical-workspace .queue-card-footer > span:last-child { color: var(--accent); font-size: 11px; font-weight: 600; }
+.clinical-workspace .queue-card-footer b { margin-left: 9px; font-weight: 400; }
+.clinical-workspace .queue-empty { padding: 56px 20px; text-align: center; border: 1px solid var(--line); background: #fff; border-radius: 14px; }
+.clinical-workspace .queue-empty > span { color: #8cadb2; font-size: 38px; }
+.clinical-workspace .queue-empty h2 { font-size: 23px; letter-spacing: -.5px; margin: 14px 0 10px; }
+.clinical-workspace .queue-empty p { font-size: 13px; }
+.clinical-workspace .queue-empty .button { margin-top: 20px; }
+/* Detail and review dialogs inherit the workspace palette. */
+.clinical-workspace .modal-overlay { background: #24394a66; backdrop-filter: blur(5px); }
+.clinical-workspace .modal-card { background: #fff; border-color: #d7e2e8; box-shadow: 0 24px 70px #24394a30; }
+.clinical-workspace .modal-title { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.clinical-workspace .modal-header, .clinical-workspace .modal-footer-disclaimer, .clinical-workspace .modal-dl > div { border-color: var(--line); }
+.clinical-workspace .modal-note, .clinical-workspace .result-grade-block { background: #f3f6f9; }
+.clinical-workspace .modal-note p, .clinical-workspace .modal-dl dd { color: #3d586b; }
+.clinical-workspace .modal-routing dd, .clinical-workspace .result-conf, .clinical-workspace .qc-details summary { color: #657e8e; }
+.clinical-workspace .modal-close { border-color: #d6e0e7; }
+.clinical-workspace .modal-close:hover { background: #edf3f5; color: #24394a; }
+.clinical-workspace .modal-img-footer { border-color: #d6e0e7; }
+.clinical-workspace .img-toggle { color: #567887; }
+.clinical-workspace .img-toggle.active { background: #e7f1f1; color: #36777b; }
+.clinical-workspace .dash-label { color: #526d7f; }
+.clinical-workspace .dash-label input, .clinical-workspace .dash-label select, .clinical-workspace .dash-label textarea { color: #24394a; background: #f9fbfc; border: 1px solid #cfdce5; border-radius: 7px; }
+.clinical-workspace .action-fieldset, .clinical-workspace .action-radio { border-color: #d6e0e7; color: #526d7f; }
+.clinical-workspace .action-radio-selected { background: #e9f2f1; color: #36776d; }
+.clinical-workspace .action-radio-refer.action-radio-selected { background: #f1edf5; color: #7c688f; }
+.clinical-workspace .button { min-height: 42px; padding: 11px 16px; border: 1px solid #cfdce5; border-radius: 7px; background: #fff; color: #39767c; font-size: 12px; }
+.clinical-workspace .button.primary { background: #347b80; border-color: #347b80; color: #fff; }
+.clinical-workspace .button:hover { transform: none; }
+.clinical-workspace .call-btn, .clinical-workspace .call-btn-large { color: #9b5964 !important; background: #f6ecee !important; border-color: #ebd8dc !important; }
+.clinical-workspace .dash-error { color: #a04f5f; }
+.clinical-workspace :focus-visible { outline: 3px solid #51929e; outline-offset: 3px; }
+@media (max-width: 1150px) {
+  .clinical-workspace .queue-filter-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .clinical-workspace .queue-reset { justify-self: start; }
+  .clinical-workspace .queue-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 900px) {
+  .clinical-workspace .dash-sidebar { width: 100%; padding: 20px; border-right: 0; border-bottom: 1px solid var(--line); gap: 16px; }
+  .clinical-workspace .dash-brand { padding: 0; }
+  .clinical-workspace .dash-user { padding: 0; margin: 0; border: 0; }
+  .clinical-workspace .dash-pending-count { display: none; }
+  .clinical-workspace .dash-sidebar-footer { margin-left: auto; }
+  .clinical-workspace .dash-main { padding: 24px 20px 40px; }
+}
+@media (max-width: 520px) {
+  .clinical-workspace .dash-main { padding: 20px 16px 40px; }
+  .clinical-workspace .queue-filter-top, .clinical-workspace .queue-filter-row { grid-template-columns: 1fr; }
+  .clinical-workspace .queue-metrics { gap: 10px; }
+  .clinical-workspace .queue-metric { padding: 16px; }
+  .clinical-workspace .queue-metric small { font-size: 9px; }
+  .clinical-workspace .queue-filters { padding: 18px; }
+  .clinical-workspace .queue-role-tag { display: none; }
+  .clinical-workspace .modal-header, .clinical-workspace .modal-body, .clinical-workspace .review-form { padding: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .clinical-workspace *, .clinical-workspace *::before { transition: none !important; }
+  .clinical-workspace .case-card:hover { transform: none; }
+}
