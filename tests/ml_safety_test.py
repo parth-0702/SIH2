@@ -93,6 +93,17 @@ class Safety(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch('anatomy.MODELS', Path(folder)):
             self.assertEqual(describe(Image.new('RGB', (32, 32)))['status'], 'not_installed')
 
+    def test_attention_overlay_marks_only_strong_regions(self):
+        from gradcam import render_attention_overlay
+        cam = np.zeros((8, 8), dtype=np.float32)
+        cam[2:5, 3:6] = np.array([[.6, .8, .6], [.8, 1, .8], [.6, .8, .6]])
+        overlay = np.asarray(render_attention_overlay(cam, (64, 64)))
+        self.assertEqual(overlay.shape, (64, 64, 4))
+        self.assertEqual(overlay.dtype, np.uint8)
+        self.assertEqual(int(overlay[0, 0, 3]), 0)
+        self.assertGreater(int(overlay[..., 3].max()), 200)
+        self.assertLess(np.count_nonzero(overlay[..., 3]), 64 * 64)
+
 
 @unittest.skipUnless(importlib.util.find_spec('torch'), 'optional torch is not installed')
 class TorchSafety(unittest.TestCase):

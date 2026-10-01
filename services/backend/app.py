@@ -373,8 +373,8 @@ def hw_submit():
             content_type="image/png",
             metadata={"case_id": case_id, "type": "heatmap"},
         )
-    except Exception as e:
-        logger.error("Failed to store images in GridFS for case %s: %s", case_id, e)
+    except Exception:
+        logger.exception("Failed to store images in GridFS for case %s", case_id)
         delete_case_images(db, case_id)
         return jsonify({"error": "Failed to store image durably. Please try again."}), 500
 

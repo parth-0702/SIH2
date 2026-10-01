@@ -4,12 +4,15 @@ Stores retinal photographs and generated heatmaps durably without relying on eph
 """
 import io
 import logging
+import time
 from typing import Optional, Tuple
 import gridfs
 from bson import ObjectId
 from pymongo.database import Database
+from pymongo.errors import AutoReconnect, ConnectionFailure, NetworkTimeout, ServerSelectionTimeoutError
 
 logger = logging.getLogger("netrascreen.storage")
+RETRIABLE_STORAGE_ERRORS = (AutoReconnect, ConnectionFailure, NetworkTimeout, ServerSelectionTimeoutError)
 
 
 def get_gridfs(db: Database) -> gridfs.GridFS:
@@ -28,15 +31,36 @@ def save_image_to_gridfs(
     Save image bytes to GridFS with associated metadata.
     Returns the string representation of the GridFS file ObjectId.
     """
-    fs = get_gridfs(db)
-    file_id = fs.put(
-        image_bytes,
-        filename=filename,
-        content_type=content_type,
-        metadata=metadata,
-    )
-    logger.info("Saved image to GridFS: file_id=%s, filename=%s, size=%d bytes", file_id, filename, len(image_bytes))
-    return str(file_id)
+    # Atlas can briefly change primaries or drop an idle connection. Retry only
+    # those transport-level failures. The metadata lookup makes the operation
+    # idempotent if MongoDB committed a write before the client lost its reply.
+    for attempt in range(1, 4):
+        fs = get_gridfs(db)
+        try:
+            case_id = metadata.get("case_id")
+            image_type = metadata.get("type")
+            if case_id and image_type:
+                existing = fs.find_one({"metadata.case_id": case_id, "metadata.type": image_type})
+                if existing is not None:
+                    try:
+                        logger.info("Reusing existing GridFS image: file_id=%s, case_id=%s, type=%s", existing._id, case_id, image_type)
+                        return str(existing._id)
+                    finally:
+                        existing.close()
+            file_id = fs.put(
+                image_bytes,
+                filename=filename,
+                content_type=content_type,
+                metadata=metadata,
+            )
+            logger.info("Saved image to GridFS: file_id=%s, filename=%s, size=%d bytes", file_id, filename, len(image_bytes))
+            return str(file_id)
+        except RETRIABLE_STORAGE_ERRORS as exc:
+            if attempt == 3:
+                raise
+            logger.warning("Temporary GridFS write failure (attempt %d/3): %s", attempt, exc)
+            time.sleep(.35 * attempt)
+    raise RuntimeError("GridFS write retry loop ended unexpectedly")
 
 
 def get_image_from_gridfs(

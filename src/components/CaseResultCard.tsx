@@ -1,6 +1,7 @@
-import { LoadingImage } from './LoadingImage';
+import { LoadingImage, type LoadingImageStatus } from './LoadingImage';
+import { LogoLoader } from './LogoLoader';
 import { Link } from 'react-router-dom';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { Case } from '../api';
 import { GRADE_LABELS, GRADE_COLORS, formatDate, statusBadge, urgencyBadge, confLabel } from '../dash-utils';
 
@@ -16,9 +17,20 @@ interface Props {
 
 export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heatmapUrl, onReview }: Props) {
   const [showHeatmap, setShowHeatmap] = useState(false);
+  const [gradcamBaseStatus, setGradcamBaseStatus] = useState<LoadingImageStatus>('loading');
+  const [gradcamOverlayStatus, setGradcamOverlayStatus] = useState<LoadingImageStatus>('loading');
   const grade = c.doctor_grade ?? c.ai_grade ?? 0;
   const gradeColor = GRADE_COLORS[grade] ?? '#888';
   const hasRealModelOutput = c.model_mode === 'trained' && c.explanation_type === 'gradcam';
+  const gradcamReady = gradcamBaseStatus === 'ready' && gradcamOverlayStatus === 'ready';
+  const gradcamLoading = gradcamBaseStatus === 'loading' || gradcamOverlayStatus === 'loading';
+  const updateGradcamBaseStatus = useCallback((status: LoadingImageStatus) => setGradcamBaseStatus(status), []);
+  const updateGradcamOverlayStatus = useCallback((status: LoadingImageStatus) => setGradcamOverlayStatus(status), []);
+
+  useEffect(() => {
+    setGradcamBaseStatus('loading');
+    setGradcamOverlayStatus('loading');
+  }, [c.id, photoUrl, heatmapUrl]);
 
   return (
     <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
@@ -46,11 +58,15 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
             {c.simulated ? <p>SIMULATED routing case. No photo was acquired and no image quality checks were run.</p> : <>
               <div className="modal-img-wrap"><LoadingImage key={photoUrl} src={photoUrl} alt="Retinal photo" className="modal-img" /><p>Submitted photo</p></div>
               {(role === 'health_worker' || showHeatmap) && <div className="modal-img-wrap">{hasRealModelOutput ? <>
-                <div className="gradcam-stack">
-                  <LoadingImage key={`${photoUrl}-overlay-base`} src={photoUrl} alt="Retinal photograph" className="modal-img gradcam-base" />
-                  <LoadingImage key={`${heatmapUrl}-overlay`} src={heatmapUrl} alt="Grad-CAM model attention overlay" className="modal-img gradcam-layer" />
+                <div className={`gradcam-stack${gradcamReady ? ' gradcam-ready' : ''}`} aria-busy={gradcamLoading}>
+                  <LoadingImage key={`${photoUrl}-overlay-base`} src={photoUrl} alt="Retinal photograph" className="modal-img gradcam-base" showLoader={false} onStatusChange={updateGradcamBaseStatus} />
+                  <div className={`gradcam-overlay-content${gradcamReady || gradcamOverlayStatus === 'error' ? ' visible' : ''}`}>
+                    <LoadingImage key={`${heatmapUrl}-overlay`} src={heatmapUrl} alt="Outlined regions of strongest Grad-CAM model influence" className="modal-img gradcam-layer" showLoader={false} onStatusChange={updateGradcamOverlayStatus} />
+                  </div>
+                  {gradcamLoading && <div className="gradcam-composite-loader"><LogoLoader label="Preparing AI attention view…" /></div>}
+                  {gradcamReady && <span className="gradcam-key"><i aria-hidden="true" /> Strongest AI influence</span>}
                 </div>
-                <p>Grad-CAM attention overlay · Shows model influence, not confirmed lesions</p>
+                <p>Outlined Grad-CAM attention regions · Model influence only, not lesion boundaries</p>
               </> : <><LoadingImage key={heatmapUrl} src={heatmapUrl} alt="Legacy placeholder heatmap illustration" className="modal-img" /><p>Legacy illustration · Not disease evidence</p></>}</div>}
               {role === 'doctor' && <Link className="button primary" to={`/doctor/cases/${c.id}/retina`}>Open full-page retinal view ↗</Link>}
               {role === 'doctor' && <button className="button" onClick={() => setShowHeatmap(!showHeatmap)}>{showHeatmap ? 'Hide' : 'Show'} {hasRealModelOutput ? 'Grad-CAM overlay' : 'legacy illustration'}</button>}

@@ -15,12 +15,11 @@ os.environ.setdefault("MALLOC_ARENA_MAX", "2")
 
 from threading import Lock
 from pathlib import Path
-import numpy as np
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from PIL import Image, UnidentifiedImageError
 from fastapi.responses import JSONResponse
 from safety import finite
-from gradcam import explain
+from gradcam import explain, render_attention_overlay
 from config import MODEL_PATH, REFERABLE_CLASSES, CLASS_LABELS
 
 app = FastAPI(title="RetinaAI optional model service")
@@ -61,11 +60,8 @@ def predict(file: UploadFile = File(...)):
         logits, grade, cam = explain(model, tensor)
         probabilities = torch.softmax(logits, dim=1)[0]
         finite(probabilities, 'probabilities', shape=(5,), probability=True, normalized=True)
-        heat = Image.fromarray(np.uint8(cam * 255)).resize((380, 380), Image.Resampling.BILINEAR)
-        values = np.asarray(heat, dtype=np.float32) / 255
-        rgba = np.zeros((380, 380, 4), dtype=np.uint8)
-        rgba[..., 0] = 255; rgba[..., 1] = np.uint8(values * 230); rgba[..., 3] = np.uint8(values * 210)
-        buffer = io.BytesIO(); Image.fromarray(rgba).save(buffer, format='PNG')
+        buffer = io.BytesIO()
+        render_attention_overlay(cam).save(buffer, format='PNG')
         values = probabilities.detach().cpu().tolist()
         # referable flag stays argmax grade>=2. Probability is P(2)+P(3)+P(4) for thresholded scoring.
         referable_probability = float(sum(values[index] for index in sorted(REFERABLE_CLASSES)))

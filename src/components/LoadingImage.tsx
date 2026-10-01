@@ -2,13 +2,21 @@ import { useState, useEffect } from 'react';
 import { LogoLoader } from './LogoLoader';
 import { fetchAuthenticatedImageBlob } from '../api';
 
+export type LoadingImageStatus = 'loading' | 'ready' | 'error';
+
 /**
  * Loads and displays an image securely using Bearer authorization.
  * Handles Render/Vercel cross-origin blob requests and cleans up Object URLs.
  */
-export function LoadingImage({ src, alt, className }: { src: string; alt: string; className?: string }) {
+export function LoadingImage({ src, alt, className, showLoader = true, onStatusChange }: {
+  src: string;
+  alt: string;
+  className?: string;
+  showLoader?: boolean;
+  onStatusChange?: (status: LoadingImageStatus) => void;
+}) {
   const [blobUrl, setBlobUrl] = useState<string>('');
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [status, setStatus] = useState<LoadingImageStatus>('loading');
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -20,7 +28,7 @@ export function LoadingImage({ src, alt, className }: { src: string; alt: string
     // Direct display for data URLs or already-created blob URLs
     if (src.startsWith('data:') || src.startsWith('blob:')) {
       setBlobUrl(src);
-      setStatus('ready');
+      setStatus('loading');
       return;
     }
 
@@ -37,7 +45,6 @@ export function LoadingImage({ src, alt, className }: { src: string; alt: string
           return;
         }
         setBlobUrl(currentObjectUrl);
-        setStatus('ready');
       } catch (err: unknown) {
         if (!controller.signal.aborted) {
           setStatus('error');
@@ -53,9 +60,13 @@ export function LoadingImage({ src, alt, className }: { src: string; alt: string
     };
   }, [src, attempt]);
 
+  useEffect(() => {
+    onStatusChange?.(status);
+  }, [status, onStatusChange]);
+
   return (
     <div className="loading-image" aria-busy={status === 'loading'}>
-      {status === 'loading' && <LogoLoader label="Loading image…" />}
+      {status === 'loading' && showLoader && <LogoLoader label="Loading image…" />}
       {status === 'error' ? (
         <div className="loading-image-error">
           <p role="alert">Image could not be loaded.</p>

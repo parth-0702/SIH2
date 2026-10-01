@@ -3,6 +3,35 @@ import numpy as np
 from safety import finite
 
 
+def render_attention_overlay(cam, size=(380, 380)):
+    """Render a transparent, outlined map of the strongest model influence.
+
+    The outline is an explanation aid, not a lesion segmentation. Keeping most
+    of the layer transparent lets clinicians inspect the source photograph.
+    """
+    from PIL import Image, ImageFilter
+
+    finite(cam, 'Grad-CAM', shape=(None, None), probability=True)
+    heat = Image.fromarray(np.uint8(np.asarray(cam) * 255)).resize(size, Image.Resampling.BILINEAR)
+    values = np.asarray(heat, dtype=np.float32) / 255
+    threshold = max(.55, float(np.quantile(values, .82)))
+    hotspot = np.uint8(values >= threshold) * 255
+    mask = Image.fromarray(hotspot, mode='L')
+    expanded = np.asarray(mask.filter(ImageFilter.MaxFilter(13))) > 0
+    contracted = np.asarray(mask.filter(ImageFilter.MinFilter(7))) > 0
+    boundary = expanded & ~contracted
+    inside = hotspot > 0
+
+    rgba = np.zeros((*values.shape, 4), dtype=np.uint8)
+    rgba[expanded] = (255, 205, 55, 34)
+    rgba[inside, 0] = 255
+    rgba[inside, 1] = 145
+    rgba[inside, 2] = 35
+    rgba[inside, 3] = np.uint8(42 + values[inside] * 58)
+    rgba[boundary] = (255, 232, 86, 245)
+    return Image.fromarray(rgba, mode='RGBA')
+
+
 def explain(model, tensor, target_layer=None):
     import torch
     finite(tensor, 'input', shape=(None, 3, None, None))
