@@ -286,7 +286,7 @@ export default function HealthWorker() {
                   disabled={submitting || !form.consent}>
                   {submitting ? 'Submitting & analysing…' : 'Submit & Analyse ↗'}
                 </button>
-                <small className="dash-note">Image-quality checks run on submit. Model results are currently synthetic test outputs.</small>
+                <small className="dash-note">Image-quality checks run on submit. AI results come from the configured trained-model service and require doctor review.</small>
               </div>
               </section>
             </form>

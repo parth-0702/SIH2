@@ -23,13 +23,20 @@ services/backend/.venv/Scripts/python -m pip install -r services/backend/require
 services/backend/.venv/Scripts/python services/backend/seed.py
 ```
 
-### 4. Start the backend (Terminal 1)
+### 4. Start the validated local ML service (Terminal 1)
+```powershell
+npm run ml
+```
+ML service runs at **http://127.0.0.1:5002**. The local `.env` must contain
+`ML_SERVICE_URL=http://127.0.0.1:5002` before the backend starts.
+
+### 5. Start the backend (Terminal 2)
 ```powershell
 services/backend/.venv/Scripts/python services/backend/app.py
 ```
 Backend runs at **http://127.0.0.1:5001**
 
-### 5. Start the frontend (Terminal 2)
+### 6. Start the frontend (Terminal 3)
 ```powershell
 npm run dev
 ```
@@ -126,7 +133,7 @@ predict(image_input) -> {"grade": int, "confidence": float, "heatmap_bytes": byt
 ```
 It calls the private `services/ml` API configured by `ML_SERVICE_URL`, validates the returned grade, confidence, checkpoint version and PNG Grad-CAM, and stores provenance with the case. Missing weights or an unavailable service returns HTTP 503; there is no synthetic fallback. Existing placeholder cases remain clearly labelled as legacy output.
 
-The repository supplies the EfficientNet-B4 loading and Grad-CAM code but no trained assets, clinical evaluation or calibrated thresholds. A compatible checkpoint and its validation evidence are required before activation. See [services/ml/README.md](services/ml/README.md).
+The repository includes the hash-verified EfficientNet-B4 research checkpoint, its provenance sidecar, and the Grad-CAM path. The recorded evaluation does not establish clinical validation, and the model reports `calibrated: false`; keep clinician review mandatory. See [services/ml/README.md](services/ml/README.md).
 
 ---
 
