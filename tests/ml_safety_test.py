@@ -112,6 +112,7 @@ class TorchSafety(unittest.TestCase):
         logits, grade, cam = explain(model, tensor)
         self.assertEqual(grade, 4); self.assertEqual(tuple(logits.shape), (1, 5))
         self.assertEqual(cam.shape, (8, 8)); self.assertAlmostEqual(float(cam.max()), 1)
+        self.assertTrue(all(parameter.requires_grad for parameter in model.parameters()))
         for bad in (torch.empty(0, 3, 8, 8), torch.full((1, 3, 8, 8), float('nan')), torch.ones(1, 3, 8, 8)):
             with self.assertRaises(ValueError): explain(model, bad)
             self.assertFalse(model.features[-1]._forward_hooks)

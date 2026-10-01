@@ -12,9 +12,25 @@ def explain(model, tensor, target_layer=None):
         raise ValueError('Grad-CAM requires gradients enabled')
     layer = target_layer if target_layer is not None else model.features[-1]
     activations = []
-    handle = layer.register_forward_hook(lambda _m, _i, output: activations.append(output))
+    parameters = list(model.parameters())
+    original_requires_grad = [parameter.requires_grad for parameter in parameters]
+
+    # Grad-CAM only needs d(class score)/d(final feature map). Freezing the
+    # parameters and detaching at the target layer prevents autograd from
+    # retaining the entire EfficientNet-B4 feature graph. This preserves the
+    # forward values and target-layer Grad-CAM while substantially reducing the
+    # peak RAM required by CPU inference on small service instances.
+    for parameter in parameters:
+        parameter.requires_grad_(False)
+
+    def capture_target(_module, _inputs, output):
+        activation = output.detach().requires_grad_(True)
+        activations.append(activation)
+        return activation
+
+    handle = layer.register_forward_hook(capture_target)
     try:
-        tensor = tensor.detach().requires_grad_(True)
+        tensor = tensor.detach()
         logits = model(tensor)
         finite(logits, 'logits', shape=(tensor.shape[0], 5))
         if len(activations) != 1:
@@ -32,3 +48,5 @@ def explain(model, tensor, target_layer=None):
         return logits.detach(), grade, (cam - cam.min()) / span
     finally:
         handle.remove()
+        for parameter, requires_grad in zip(parameters, original_requires_grad):
+            parameter.requires_grad_(requires_grad)
