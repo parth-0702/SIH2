@@ -105,21 +105,33 @@
 .profile-location-action { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin-top: 22px; }
 .profile-location-action p { flex: 1; min-width: 200px; font-size: 12px; }
 .profile-saved { font-size: 13px; color: #286c52; }
-.retina-viewer { height: 100dvh; display: flex; flex-direction: column; background: #071116; color: #d9e9ec; }
-.retina-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; padding: 22px 32px; border-bottom: 1px solid #29404a; background: #10212a; }
-.retina-toolbar a { color: #9ac8be; font-size: 12px; }
-.retina-toolbar h1 { font-size: 22px; letter-spacing: -.5px; line-height: 1.4; margin-top: 9px; overflow-wrap: anywhere; }
-.retina-toolbar p { font-size: 11px; margin-top: 6px; color: #9eb3bc; }
-.retina-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.retina-controls button { min-height: 40px; min-width: 40px; padding: 8px 14px; border: 1px solid #46636b; background: #1b333d; border-radius: 8px; color: #dfedee; font-size: 13px; }
-.retina-controls button:hover:not(:disabled) { background: #2a4850; }
-.retina-controls output { min-width: 85px; font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
-.retina-stage { flex: 1; min-height: 0; overflow: auto; outline-offset: -3px; }
-.retina-image-space { display: grid; place-items: center; min-width: 100%; min-height: 100%; width: max-content; padding: 24px; }
-.retina-image-space img { display: block; max-width: none; object-fit: contain; }
-.retina-message { padding: 48px 24px; text-align: center; color: #b8d1d5; }
-.retina-viewer .retina-viewer-note { display: block; flex-shrink: 0; padding: 12px 24px; border-top: 1px solid #29404a; margin: 0; color: #a6bec5; font-size: 11px; line-height: 1.6; }
-@media (max-width: 600px) { .retina-toolbar { padding: 16px; gap: 14px; } .retina-toolbar h1 { font-size: 18px; } }
+.retina-inspector { position: fixed; inset: 0; z-index: 100; height: 100dvh; width: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; background: #050b0f; color: #d9e9ec; }
+.retina-inspector .retina-toolbar { position: relative; z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 24px; padding: 18px clamp(20px, 3vw, 48px); border-bottom: 1px solid #29404a; background: #10212af2; box-shadow: 0 8px 30px #0005; backdrop-filter: blur(14px); }
+.retina-inspector .retina-toolbar a { display: inline-flex; color: #9ed5c9; font-size: 13px; }
+.retina-inspector .retina-toolbar a:hover { color: #d9fff6; }
+.retina-inspector .retina-toolbar h1 { max-width: 60vw; margin-top: 7px; overflow: hidden; color: #f2f8f9; font-size: clamp(20px, 2vw, 28px); font-weight: 600; letter-spacing: -.5px; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
+.retina-inspector .retina-toolbar p { margin-top: 5px; color: #9eb3bc; font-size: 12px; line-height: 1.5; }
+.retina-inspector .retina-controls { display: flex; align-items: center; justify-content: flex-end; gap: 9px; }
+.retina-inspector .retina-controls button { min-height: 42px; min-width: 42px; padding: 8px 15px; border: 1px solid #46636b; background: #1b333d; border-radius: 9px; color: #dfedee; font-size: 13px; transition: background .2s, border-color .2s, transform .2s; }
+.retina-inspector .retina-controls button:hover:not(:disabled) { border-color: #78a09f; background: #2a4850; transform: translateY(-1px); }
+.retina-inspector .retina-controls button:disabled { cursor: not-allowed; }
+.retina-inspector .retina-controls output { min-width: 92px; color: #d9e9ec; font-size: 12px; text-align: center; font-variant-numeric: tabular-nums; }
+.retina-inspector .retina-stage { position: relative; min-height: 0; overflow: auto; outline-offset: -3px; overscroll-behavior: contain; scrollbar-color: #49636b #091317; background: radial-gradient(circle at 50% 45%, #183039 0, #0a171c 38%, #050b0f 75%); }
+.retina-inspector .retina-image-space { display: grid; place-items: center; width: max-content; min-width: 100%; min-height: 100%; padding: 24px; }
+.retina-inspector .retina-image-space img { display: block; max-width: none; border: 1px solid #6d8a8f66; border-radius: 4px; object-fit: contain; box-shadow: 0 22px 70px #000b; transition: width .18s ease, height .18s ease, opacity .2s ease; user-select: none; }
+.retina-inspector .retina-message { display: grid; min-height: 100%; place-content: center; gap: 16px; padding: 48px 24px; text-align: center; color: #b8d1d5; }
+.retina-inspector .retina-message button { justify-self: center; padding: 10px 16px; border: 1px solid #46636b; border-radius: 8px; background: #1b333d; color: #dfedee; }
+.retina-inspector .retina-viewer-note { position: relative; z-index: 2; display: block; margin: 0; padding: 10px clamp(20px, 3vw, 48px); border-top: 1px solid #29404a; background: #0d1a20; color: #a6bec5; font-size: 11px; line-height: 1.5; text-align: center; }
+@media (max-width: 760px) {
+  .retina-inspector .retina-toolbar { grid-template-columns: 1fr; gap: 13px; padding: 14px 16px; }
+  .retina-inspector .retina-toolbar h1 { max-width: 100%; font-size: 19px; }
+  .retina-inspector .retina-toolbar p { font-size: 10px; }
+  .retina-inspector .retina-controls { justify-content: flex-start; }
+  .retina-inspector .retina-controls button { min-height: 38px; min-width: 38px; padding: 7px 11px; }
+  .retina-inspector .retina-controls output { min-width: 78px; }
+  .retina-inspector .retina-image-space { padding: 14px; }
+  .retina-inspector .retina-viewer-note { padding-block: 8px; font-size: 10px; }
+}
 
 @media (prefers-reduced-motion: no-preference) {
   .clinical-workspace .dash-section, .light-login .login-card { animation: workspace-arrive 320ms ease-out both; }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, type SimulationResult } from '../api';
 import { GRADE_LABELS } from '../dash-utils';
+import { LogoLoader } from './LogoLoader';
 
 export default function SimulationPanel({ onChange }: { onChange: () => void }) {
   const [result, setResult] = useState<SimulationResult | null>(null);
@@ -36,6 +37,8 @@ export default function SimulationPanel({ onChange }: { onChange: () => void }) 
 
   return (
     <div className="dash-section">
+      {running && <LogoLoader fullscreen label="Simulating patient routing…" />}
+      {clearing && <LogoLoader fullscreen label="Clearing simulated cases…" />}
       <div className="dash-section-header">
         <h1>SIMULATED routing cases</h1>
         <span className="dash-count">Real routing logic · 100 fake patients</span>

@@ -1,4 +1,5 @@
 import { Brand } from '../components/Brand';
+import { LogoLoader } from '../components/LogoLoader';
 import { useState, type FormEvent } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import type { Role } from '../api';
@@ -35,6 +36,7 @@ export default function Login() {
 
   return (
     <div className="login-page light-login">
+      {busy && <LogoLoader fullscreen label="Signing you in…" />}
       <div className="login-card">
         {/* Brand */}
         <Link to="/" className="brand login-brand" aria-label="Back to home">

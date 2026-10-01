@@ -20,6 +20,8 @@ export default function Doctor() {
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [openingCase, setOpeningCase] = useState(false);
+  const [downloadingReport, setDownloadingReport] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [selectedCase, setSelectedCase] = useState<Case | null>(null);
   const [reviewMode, setReviewMode] = useState(false);
 
@@ -49,14 +51,21 @@ export default function Doctor() {
   };
 
   const downloadPdf = async (caseId: string) => {
+    setDownloadingReport(true);
     try {
       await api.doc.downloadPdf(caseId);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'PDF download failed. Please retry.');
+    } finally {
+      setDownloadingReport(false);
     }
   };
 
-  const handleLogout = async () => { await logout(); navigate('/login'); };
+  const handleLogout = async () => {
+    setSigningOut(true);
+    await logout();
+    navigate('/login');
+  };
 
   return (
     <div className="dash-root clinical-workspace">
@@ -87,6 +96,8 @@ export default function Doctor() {
       </aside>
 
       {openingCase && <LogoLoader fullscreen label="Opening case details…" />}
+      {downloadingReport && <LogoLoader fullscreen label="Preparing your PDF report…" />}
+      {signingOut && <LogoLoader fullscreen label="Signing you out…" />}
       {/* Main content */}
       <main className="dash-main">
         <p className="dash-alert" role="note">AI screening support · Review model provenance and the original photograph. Record an independent clinical decision for every case.</p>

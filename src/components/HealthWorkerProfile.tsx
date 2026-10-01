@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth-context';
+import { LogoLoader } from './LogoLoader';
 
 export default function HealthWorkerProfile() {
   const { user, updateUser } = useAuth();
@@ -71,6 +72,8 @@ export default function HealthWorkerProfile() {
 
   return (
     <section className="dash-section">
+      {busy && <LogoLoader fullscreen label="Saving your profile…" />}
+      {locating && <LogoLoader fullscreen label="Finding your current location…" />}
       <div className="dash-section-header">
         <div>
           <span className="queue-eyebrow">HEALTH WORKER WORKSPACE</span>

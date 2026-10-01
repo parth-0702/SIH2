@@ -4,6 +4,15 @@ No placeholder predictions: missing weights return 503. Never exposed publicly b
 import base64
 import io
 import os
+
+# Conservative local defaults for predictable CPU inference. Explicit host
+# environment variables still take precedence in deployed environments.
+os.environ.setdefault("ML_DEVICE", "cpu")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MALLOC_ARENA_MAX", "2")
+
 from threading import Lock
 from pathlib import Path
 import numpy as np

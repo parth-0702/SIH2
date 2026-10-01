@@ -44,7 +44,7 @@ export default function RetinaViewer() {
   }, [caseId, attempt]);
   const scale = Math.min(Math.max(1, size.width - 48) / natural.width, Math.max(1, size.height - 48) / natural.height, 1);
   const fit = () => { setZoom(1); stage.current?.scrollTo({ top: 0, left: 0 }); };
-  return <main className="retina-viewer">
+  return <main className="retina-inspector">
     <header className="retina-toolbar">
       <div><Link to="/doctor">← Back to case queue</Link><h1>{record?.patient_name || 'Retinal image'}</h1><p>Submitted retinal photograph · Original image, no colour adjustments</p></div>
       <div className="retina-controls" aria-label="Image zoom controls">

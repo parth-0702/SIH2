@@ -20,6 +20,8 @@ export default function HealthWorker() {
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [openingCase, setOpeningCase] = useState(false);
+  const [downloadingReport, setDownloadingReport] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [selectedCase, setSelectedCase] = useState<Case | null>(null);
 
   // Form state
@@ -29,6 +31,7 @@ export default function HealthWorker() {
   });
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string>('');
+  const [photoDecoding, setPhotoDecoding] = useState(false);
   const [qcState, setQcState] = useState<'idle' | 'checking' | 'pass' | 'fail'>('idle');
   const [qcMsg, setQcMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -51,7 +54,7 @@ export default function HealthWorker() {
 
   const handlePhotoChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    setPhoto(null); setPhotoPreview('');
+    setPhoto(null); setPhotoPreview(''); setPhotoDecoding(false);
     if (!file) return;
     if (!['image/jpeg', 'image/png', 'image/jpg'].includes(file.type)) {
       setQcState('fail'); setQcMsg('Only JPEG/PNG files accepted.'); return;
@@ -60,6 +63,7 @@ export default function HealthWorker() {
       setQcState('fail'); setQcMsg('File too large (max 15 MB).'); return;
     }
     setPhoto(file);
+    setPhotoDecoding(true);
     setPhotoPreview(URL.createObjectURL(file));
     setQcState('idle'); setQcMsg('');
   };
@@ -99,10 +103,13 @@ export default function HealthWorker() {
   };
 
   const downloadPdf = async (caseId: string) => {
+    setDownloadingReport(true);
     try {
       await api.hw.downloadPdf(caseId);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'PDF download failed. Please retry.');
+    } finally {
+      setDownloadingReport(false);
     }
   };
 
@@ -115,7 +122,11 @@ export default function HealthWorker() {
     finally { setOpeningCase(false); }
   };
 
-  const handleLogout = async () => { await logout(); navigate('/login'); };
+  const handleLogout = async () => {
+    setSigningOut(true);
+    await logout();
+    navigate('/login');
+  };
 
   return (
     <div className="dash-root clinical-workspace">
@@ -168,6 +179,9 @@ export default function HealthWorker() {
       </aside>
 
       {openingCase && <LogoLoader fullscreen label="Opening case details…" />}
+      {submitting && <LogoLoader fullscreen label="Uploading retinal image and running AI analysis…" />}
+      {downloadingReport && <LogoLoader fullscreen label="Preparing your PDF report…" />}
+      {signingOut && <LogoLoader fullscreen label="Signing you out…" />}
       {/* Main content */}
       <main className="dash-main">
         <p className="dash-alert" role="note">AI screening support · Model provenance is shown per case. Outputs require doctor review and are not a diagnosis.</p>
@@ -237,6 +251,7 @@ export default function HealthWorker() {
                 <div className="intake-heading"><span>02</span><div><h2 id="retinal-image-title">Retinal image</h2><p>Upload a clear image for quality checks.</p></div><WorkspaceIcon name="eye" /></div>
                 <label className="dash-label" style={{ marginBottom: '10px' }}>Eye Photo * (JPEG/PNG, max 15 MB)</label>
                 <div
+                  aria-busy={photoDecoding}
                   role="button" tabIndex={0} aria-label="Upload or replace retinal photo"
                   onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}
                   className={`upload-drop ${qcState === 'fail' ? 'upload-drop-fail' : qcState === 'pass' ? 'upload-drop-pass' : ''}`}
@@ -245,7 +260,22 @@ export default function HealthWorker() {
                   onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) { const dt = new DataTransfer(); dt.items.add(f); if (fileRef.current) fileRef.current.files = dt.files; handlePhotoChange({ target: fileRef.current! } as ChangeEvent<HTMLInputElement>); } }}
                 >
                   {photoPreview ? (
-                    <img src={photoPreview} alt="Preview" className="upload-preview" />
+                    <>
+                      {photoDecoding && <LogoLoader label="Preparing image preview…" />}
+                      <img
+                        src={photoPreview}
+                        alt="Preview"
+                        className="upload-preview"
+                        hidden={photoDecoding}
+                        onLoad={() => setPhotoDecoding(false)}
+                        onError={() => {
+                          setPhotoDecoding(false);
+                          setPhoto(null);
+                          setQcState('fail');
+                          setQcMsg('This image could not be opened. Please choose another file.');
+                        }}
+                      />
+                    </>
                   ) : (
                     <>
                       <span className="upload-icon"><WorkspaceIcon name="upload" /></span>

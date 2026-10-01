@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { api, type Case } from '../api';
 import { GRADE_LABELS } from '../dash-utils';
+import { LogoLoader } from './LogoLoader';
 
 interface Props {
   c: Case;
@@ -41,6 +42,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone }: Props) {
 
   return (
     <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      {busy && <LogoLoader fullscreen label="Saving the clinical review…" />}
       <div className="modal-card review-modal" role="dialog" aria-modal="true">
         <div className="modal-header">
           <div>

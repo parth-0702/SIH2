@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth-context';
+import { LogoLoader } from './LogoLoader';
 
 export default function DoctorProfile() {
   const { user, updateUser } = useAuth();
@@ -30,6 +31,8 @@ export default function DoctorProfile() {
     finally { setBusy(false); }
   };
   return <section className="dash-section">
+    {busy && <LogoLoader fullscreen label="Saving your profile…" />}
+    {locating && <LogoLoader fullscreen label="Finding your current location…" />}
     <div className="dash-section-header"><div><span className="queue-eyebrow">DOCTOR WORKSPACE</span><h1>My profile</h1><p className="queue-subtitle">Your practice details help direct cases to the right place.</p></div><span className="queue-role-tag">Practice & location</span></div>
     <form className="doctor-profile-form" onSubmit={save}>
       <fieldset className="intake-panel" disabled={busy || locating}>
