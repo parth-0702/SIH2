@@ -13,8 +13,8 @@ export function CapacityExplainer() {
       </div>
     </div>
     <div className="model-availability" role="note">
-      <span className="model-status-label">MODEL STATUS · TEST OUTPUTS</span>
-      <p>The connected model service currently generates synthetic grades and confidence values for workflow testing. Heatmaps are illustrations. No trained diagnostic model or clinical validation is connected; these outputs must not be used for patient-care decisions. Doctor assessments are recorded separately.</p>
+      <span className="model-status-label">MODEL STATUS · TRAINED RESEARCH MODEL</span>
+      <p>The connected EfficientNet-B4 model produces checkpoint-derived screening grades and predicted-class Grad-CAM attention maps. It has research-dataset evaluation but no clinical validation. Every output requires doctor review and must not be treated as a diagnosis.</p>
     </div>
   </div>;
 }

@@ -96,7 +96,7 @@ function Experience() {
 
   return (
     <div ref={root} className={`app ${paused || reduced ? 'motion-paused' : ''}`}>
-      {!visualReady && <LogoLoader fullscreen dark label="Preparing your visual experience…" />}
+      {!visualReady && <LogoLoader fullscreen label="Preparing your visual experience…" />}
       <Navigation />
       <Suspense fallback={<div className="canvas-loading" />}>
         <Hero3DEye onReady={onVisualReady} paused={paused || reduced} />
@@ -133,20 +133,10 @@ function Experience() {
           </div>
           <div className="hero-annotations">
             <FloatingAnnotation
-              className="annotation-one"
-              title="RETINAL VISION"
-              text="A closer look changes everything."
-            />
-            <FloatingAnnotation
               className="annotation-two"
               title="ANATOMICAL ILLUSTRATION"
               text="Illustrations are not clinical evidence."
             />
-            <div className="eye-spec">
-              <span>FIG. 01 — THE HUMAN EYE</span>
-              <small>PROCEDURAL ANATOMICAL STUDY</small>
-              <div><i /> LIVE 3D RENDER</div>
-            </div>
           </div>
           <div className="hero-bottom">
             <span className="scroll-cue">
@@ -171,13 +161,6 @@ function Experience() {
             <p>
               A retinal photo is the starting point.<br />
               A clinician interprets the findings and records the decision.
-            </p>
-          </div>
-          <div className="eye-scene-caption">
-            <span>LOOK CLOSER</span>
-            <p>
-              A small field of view.<br />
-              A world of information.
             </p>
           </div>
         </SceneTransition>

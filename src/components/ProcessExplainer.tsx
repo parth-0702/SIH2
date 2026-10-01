@@ -2,7 +2,7 @@ export function ProcessExplainer() {
   const steps = [
     ['Patient intake', 'A health worker records patient details and consent, then uploads a JPEG or PNG retinal image.'],
     ['Image quality checks', 'The system checks image sharpness, brightness and field coverage. Failed checks request a retake; these checks do not establish diagnostic image quality.'],
-    ['Case preparation', 'The submitted image and patient details are stored together for review. The current model service provides clearly labelled synthetic test outputs.'],
+    ['Model screening', 'The trained research model assigns a screening grade and generates a Grad-CAM attention map. These outputs support—but never replace—the doctor’s review.'],
     ['Doctor assignment', 'The case is assigned using the centre’s location and doctor workloads. The assignment reason is saved with the case.'],
     ['Review and report', 'The assigned doctor records a grade and notes, marks the case Reviewed or Referred, and makes a case report available for download.'],
   ];
