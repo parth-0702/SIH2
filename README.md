@@ -1,7 +1,7 @@
 # Netra-Screen — Diabetic Retinopathy Screening & Referral System
 ### Screening, case assignment and clinician review
 
-The case workflow now accepts only checkpoint-derived predictions from the private ML service; it does not fabricate grades or heatmaps when that service is unavailable. No trained checkpoint is included. See [Model integration](services/backend/models/README.md) for activation requirements.
+The case workflow accepts only checkpoint-derived predictions from the private ML service; it does not fabricate grades or heatmaps when that service is unavailable. The verified robust EfficientNet-B4 checkpoint and provenance metadata are stored under `services/ml/models`. See [Model integration](services/backend/models/README.md) for activation requirements.
 
 ---
 
@@ -82,7 +82,7 @@ SIH2/
     ├── auth.py                 # JWT generation + decorators
     ├── routing.py              # Haversine doctor assignment
     ├── image_qc.py             # OpenCV quality checks
-    ├── model_service.py        # ← AI model interface (PLACEHOLDER)
+    ├── model_service.py        # Validated bridge to the private ML service
     ├── pdf_report.py           # ReportLab PDF generator
     ├── seed.py                 # Demo account seeder
     └── requirements.txt

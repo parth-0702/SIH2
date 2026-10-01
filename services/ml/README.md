@@ -1,9 +1,9 @@
 # Optional research tooling
 
-This directory is isolated from the Flask application. It does not activate a trained model,
-change upload acceptance, change urgency/referral rules, or write patient records. The
-application keeps its explicitly labelled placeholder. No compatible weights or datasets
-were supplied with the ZIP. Historical audit claims from the ZIP are not local evidence.
+This directory contains the private classifier service used by the Flask application. The
+verified robust EfficientNet-B4 checkpoint and its provenance metadata are stored under
+`models/`. It does not change upload acceptance, urgency/referral rules, or write patient
+records directly. The research dataset is not included.
 
 ## Setup and checks
 
@@ -55,7 +55,8 @@ Only trusted local checkpoints are accepted; classifier loading uses weights_onl
 
 ## Inference, evaluation and Grad-CAM
 
-Set MODEL_PATH to a compatible classifier checkpoint; ML_DEVICE=cpu forces CPU.
+The default `MODEL_PATH` is the bundled robust checkpoint. Set `MODEL_PATH` only to switch
+to another checkpoint and sidecar pair; `ML_DEVICE=cpu` forces CPU.
 The classifier contract is RGB, resize 380x380, ImageNet normalization, EfficientNet-B4
 with Dropout(0.4) and five outputs. No pretrained weights are fetched. Hashes identify file
 bytes, not training provenance or clinical validity. Raw checkpoint authors must separately
@@ -115,7 +116,7 @@ for pretrained B4 training with validation-based stopping, leakage checks, resum
 checkpoints, and fitting diagnostics. The original research trainer remains available.
 
 A completed research checkpoint is available at
-`services/ml/models/robust_efficientnet_b4_dr.pth` (best epoch 18). The service default
-remains `balanced_efficientnet_b4_dr.pth`. Switch with the `MODEL_PATH` environment
-variable; see TRAINING.md for measured held-out comparison metrics and limitations.
+`services/ml/models/robust_efficientnet_b4_dr.pth` (best epoch 18) and is the service
+default. Its sidecar is validated for hash, architecture, preprocessing, and class order
+before weights are loaded. See TRAINING.md for measured held-out metrics and limitations.
 Fair comparison output: `services/ml/models/checkpoint_comparison.json`.

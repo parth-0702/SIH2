@@ -72,7 +72,7 @@ def init_db(database: Optional[Database] = None):
     Idempotent and safe to run on startup.
     Does NOT automatically seed demo accounts in production.
     """
-    db = database or get_db()
+    db = database if database is not None else get_db()
     logger.info("Initializing MongoDB indexes on database: %s", db.name)
 
     # 1. Users collection indexes

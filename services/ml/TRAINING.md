@@ -131,7 +131,7 @@ Run directory: `services/ml/runs/robust-20260930T111315-578c23cf`
 
 Copied best weights (epoch 18, not the last epoch): `services/ml/models/robust_efficientnet_b4_dr.pth`
 
-Deployed default remains `services/ml/models/balanced_efficientnet_b4_dr.pth` until you change `MODEL_PATH`.
+Deployed default is now `services/ml/models/robust_efficientnet_b4_dr.pth`.
 
 Architecture and preprocessing match inference: EfficientNet-B4, Dropout(0.4)+Linear(1792,5),
 380×380, ImageNet mean/std. ImageNet initialization, seed 42, batch 1, accumulate 16,
@@ -158,21 +158,21 @@ That is handled, not proof that AMP instability is gone.
 
 ### Switching models without overwriting files
 
-Default in `config.py` is the deployed balanced checkpoint. To use the robust weights for a
-local ML service session only:
+Default in `config.py` is the deployed robust checkpoint, so no `MODEL_PATH` override is
+needed for normal operation:
 
 ```powershell
-$env:MODEL_PATH = "services/ml/models/robust_efficientnet_b4_dr.pth"
 services/ml/.venv/Scripts/python.exe services/ml/app.py
 ```
 
-Or:
+To test a different compatible checkpoint locally, point to its `.pth` file:
 
 ```powershell
-$env:MODEL_PATH = "services/ml/models/balanced_efficientnet_b4_dr.pth"
+$env:MODEL_PATH = "services/ml/models/another_compatible_model.pth"
 ```
 
-Do not delete either file. Restart the service after changing `MODEL_PATH`.
+Restart the service after changing `MODEL_PATH`. Every deployed checkpoint must have a
+matching `.meta.json` sidecar with its hash and inference contract.
 
 References: [torchvision B4](https://docs.pytorch.org/vision/main/models/generated/torchvision.models.efficientnet_b4.html),
 [PyTorch mixed precision and accumulation](https://docs.pytorch.org/docs/main/notes/amp_examples.html).

@@ -240,6 +240,67 @@ class TestMongoIntegration(unittest.TestCase):
         c2 = self.submit_case().json
         self.assertNotEqual(c2["assigned_doctor_id"], 4)
 
+    def test_06_health_worker_profile(self):
+        hw_headers = {"Authorization": f"Bearer {self.hw_token}"}
+        doc_headers = {"Authorization": f"Bearer {self.doc_token}"}
+
+        # 1. Unauthenticated rejected
+        self.assertEqual(self.client.get("/api/hw/profile").status_code, 401)
+        self.assertEqual(self.client.put("/api/hw/profile", json={}).status_code, 401)
+
+        # 2. Doctor forbidden from health worker profile
+        self.assertEqual(self.client.get("/api/hw/profile", headers=doc_headers).status_code, 403)
+        self.assertEqual(self.client.put("/api/hw/profile", headers=doc_headers, json={}).status_code, 403)
+
+        # 3. Health worker forbidden from doctor profile
+        self.assertEqual(self.client.get("/api/doc/profile", headers=hw_headers).status_code, 403)
+        self.assertEqual(self.client.put("/api/doc/profile", headers=hw_headers, json={}).status_code, 403)
+
+        # 4. Health worker can fetch profile
+        get_res = self.client.get("/api/hw/profile", headers=hw_headers)
+        self.assertEqual(get_res.status_code, 200)
+        self.assertEqual(get_res.json["role"], "health_worker")
+        self.assertNotIn("password", get_res.json)
+
+        # 5. Invalid updates rejected
+        invalid_res = self.client.put(
+            "/api/hw/profile",
+            headers=hw_headers,
+            json={
+                "name": "",
+                "place_name": "Centre",
+                "city": "Hyderabad",
+                "region": "Telangana",
+                "latitude": 17.0,
+                "longitude": 78.0,
+            },
+        )
+        self.assertEqual(invalid_res.status_code, 400)
+
+        # 6. Valid update saved
+        valid_profile = {
+            "name": "Priya Sharma Updated",
+            "place_name": "Anandpur Modern PHC",
+            "city": "Secunderabad",
+            "region": "Telangana",
+            "specialty": "Senior Primary Care",
+            "contact_phone": "+91 9876543299",
+            "latitude": 17.4399,
+            "longitude": 78.4983,
+        }
+        put_res = self.client.put("/api/hw/profile", headers=hw_headers, json=valid_profile)
+        self.assertEqual(put_res.status_code, 200)
+        self.assertEqual(put_res.json["name"], "Priya Sharma Updated")
+        self.assertEqual(put_res.json["place_name"], "Anandpur Modern PHC")
+        self.assertEqual(put_res.json["city"], "Secunderabad")
+        self.assertEqual(put_res.json["latitude"], 17.4399)
+
+        # 7. Verified persisted in MongoDB
+        db_user = self.test_db.users.find_one({"username": "priya.hw"})
+        self.assertEqual(db_user["name"], "Priya Sharma Updated")
+        self.assertEqual(db_user["place_name"], "Anandpur Modern PHC")
+        self.assertEqual(db_user["latitude"], 17.4399)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

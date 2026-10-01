@@ -198,6 +198,9 @@ export const api = {
   me: () => req<User>("/me"),
 
   hw: {
+    profile: () => req<User>("/hw/profile"),
+    saveProfile: (profile: Pick<User, 'name' | 'place_name' | 'city' | 'region' | 'specialty' | 'contact_phone' | 'latitude' | 'longitude'>) =>
+      req<User>("/hw/profile", { method: "PUT", body: JSON.stringify(profile) }),
     cases: () => req<Case[]>("/hw/cases"),
     caseDetail: (id: string) => req<Case>(`/hw/cases/${id}`),
     submit: (form: FormData) => reqForm<Case>("/hw/submit", form),

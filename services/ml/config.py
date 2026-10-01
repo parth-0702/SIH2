@@ -14,7 +14,7 @@ def project_path(value):
     path = Path(value).expanduser()
     return path if path.is_absolute() else PROJECT_DIR / path
 
-MODEL_PATH = str(project_path(os.getenv("MODEL_PATH", "services/ml/models/balanced_efficientnet_b4_dr.pth")))
+MODEL_PATH = str(project_path(os.getenv("MODEL_PATH", "services/ml/models/robust_efficientnet_b4_dr.pth")))
 DATA_ROOT = project_path(os.getenv("DATA_ROOT", "data"))
 # Optional trusted TorchScript segmentation models; contract in README.md.
 VESSEL_MODEL_PATH = project_path(os.getenv("VESSEL_MODEL_PATH", "services/ml/models/vessel_segmentation/model.ts"))

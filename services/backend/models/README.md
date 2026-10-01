@@ -2,9 +2,13 @@
 
 ## Where to put the file
 
-The private ML service currently expects this default path:
+The private ML service expects the verified model at this default path:
 
-`E:\PROJECTS\SIH2\services\ml\models\balanced_efficientnet_b4_dr.pth`
+`E:\PROJECTS\SIH2\services\ml\models\robust_efficientnet_b4_dr.pth`
+
+Keep its provenance sidecar next to it:
+
+`E:\PROJECTS\SIH2\services\ml\models\robust_efficientnet_b4_dr.meta.json`
 
 The checkpoint must match the EfficientNet-B4 architecture and preprocessing contract in `services/ml/inference.py`. For another compatible path, set `MODEL_PATH` in the terminal that starts the ML service:
 
@@ -13,7 +17,7 @@ $env:MODEL_PATH = 'E:\PROJECTS\SIH2\services\ml\models\your-trained-model.pth'
 python services/ml/app.py
 ```
 
-Model files are ignored by Git. Start `services/ml/app.py` with the compatible checkpoint, then set the web backend's `ML_SERVICE_URL` to that private service. The web backend validates the checkpoint version and Grad-CAM response and never substitutes placeholder output.
+The verified robust checkpoint and metadata are included by the repository ignore rules; other experimental model files remain ignored. Start `services/ml/app.py`, then set the web backend's `ML_SERVICE_URL` to that private service. The ML service verifies the checkpoint hash, architecture, preprocessing, and class order from the metadata. The web backend validates the checkpoint version and Grad-CAM response and never substitutes placeholder output.
 
 ## What the training team must provide
 

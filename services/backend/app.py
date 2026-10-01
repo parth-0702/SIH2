@@ -179,9 +179,7 @@ def me():
     return jsonify(g.user)
 
 
-@app.route("/api/doc/profile", methods=["GET", "PUT"])
-@role_required("doctor")
-def doctor_profile():
+def _handle_profile_request(role: str):
     if request.method == "GET":
         return jsonify(g.user)
 
@@ -205,7 +203,8 @@ def doctor_profile():
         values[field] = value.strip()
 
     if any(not values[field] for field in ("name", "place_name", "city", "region")):
-        return jsonify({"error": "Name, hospital, city and state / region are required"}), 400
+        place_word = "hospital" if role == "doctor" else "hospital / centre"
+        return jsonify({"error": f"Name, {place_word}, city and state / region are required"}), 400
 
     if values["contact_phone"] and not re.fullmatch(r"\+?[0-9 ()-]{7,30}", values["contact_phone"]):
         return jsonify({"error": "Enter a valid contact phone number"}), 400
@@ -218,10 +217,22 @@ def doctor_profile():
 
     db = get_db()
     db.users.update_one(
-        {"id": g.user["id"], "role": "doctor"},
+        {"id": g.user["id"], "role": role},
         {"$set": values},
     )
     return jsonify({**g.user, **values})
+
+
+@app.route("/api/doc/profile", methods=["GET", "PUT"])
+@role_required("doctor")
+def doctor_profile():
+    return _handle_profile_request("doctor")
+
+
+@app.route("/api/hw/profile", methods=["GET", "PUT"])
+@role_required("health_worker")
+def health_worker_profile():
+    return _handle_profile_request("health_worker")
 
 
 # ── Health Worker routes ──────────────────────────────────────────────────────

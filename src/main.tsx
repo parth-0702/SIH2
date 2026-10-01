@@ -48,6 +48,7 @@ const router = createBrowserRouter([
       </RequireRole>
     ),
   },
+  { path: '/health-worker/profile', element: <RequireRole role="health_worker"><Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}><HealthWorker /></Suspense></RequireRole> },
   { path: '/doctor/profile', element: <RequireRole role="doctor"><Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}><Doctor /></Suspense></RequireRole> },
   { path: '/doctor/cases/:caseId/retina', element: <RequireRole role="doctor"><Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}><RetinaViewer /></Suspense></RequireRole> },
   { path: '*', element: <Navigate to="/" replace /> },

@@ -1,17 +1,19 @@
 import { LogoLoader } from '../components/LogoLoader';
 import { Brand } from '../components/Brand';
 import { useState, useEffect, useRef, type FormEvent, type ChangeEvent } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth-context';
 import { api, type Case, ApiError } from '../api';
 import ClinicalCaseQueue from '../components/ClinicalCaseQueue';
 import { WorkspaceIcon } from '../components/WorkspaceIcon';
 import SimulationPanel from '../components/SimulationPanel';
 import CaseResultCard from '../components/CaseResultCard';
+import HealthWorkerProfile from '../components/HealthWorkerProfile';
 
 export default function HealthWorker() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const isProfile = useLocation().pathname === '/health-worker/profile';
   const [tab, setTab] = useState<'new' | 'cases' | 'simulate'>('cases');
   const [cases, setCases] = useState<Case[]>([]);
   const [loadError, setLoadError] = useState('');
@@ -129,15 +131,34 @@ export default function HealthWorker() {
             <small>{user?.place_name}</small>
           </div>
         </div>
-        <nav className="dash-nav">
-          <button aria-current={tab === 'cases' ? 'page' : undefined} className={tab === 'cases' ? 'active' : ''} onClick={() => setTab('cases')}>
+        <nav className="dash-nav" aria-label="Health worker navigation">
+          <button
+            aria-current={!isProfile && tab === 'cases' ? 'page' : undefined}
+            className={!isProfile && tab === 'cases' ? 'active' : ''}
+            onClick={() => { setTab('cases'); if (isProfile) navigate('/health-worker'); }}
+          >
             <WorkspaceIcon name="cases" /> My Cases
           </button>
-          <button aria-current={tab === 'new' ? 'page' : undefined} className={tab === 'new' ? 'active' : ''} onClick={() => { setTab('new'); setSubmitResult(null); }}>
+          <button
+            aria-current={!isProfile && tab === 'new' ? 'page' : undefined}
+            className={!isProfile && tab === 'new' ? 'active' : ''}
+            onClick={() => { setTab('new'); setSubmitResult(null); if (isProfile) navigate('/health-worker'); }}
+          >
             <WorkspaceIcon name="plus" /> New Screening
           </button>
-          <button aria-current={tab === 'simulate' ? 'page' : undefined} className={tab === 'simulate' ? 'active' : ''} onClick={() => setTab('simulate')}>
+          <button
+            aria-current={!isProfile && tab === 'simulate' ? 'page' : undefined}
+            className={!isProfile && tab === 'simulate' ? 'active' : ''}
+            onClick={() => { setTab('simulate'); if (isProfile) navigate('/health-worker'); }}
+          >
             <WorkspaceIcon name="routing" /> Routing Simulation
+          </button>
+          <button
+            aria-current={isProfile ? 'page' : undefined}
+            className={isProfile ? 'active' : ''}
+            onClick={() => navigate('/health-worker/profile')}
+          >
+            <WorkspaceIcon name="patient" /> My profile
           </button>
         </nav>
         <div className="dash-sidebar-footer">
@@ -151,8 +172,12 @@ export default function HealthWorker() {
       <main className="dash-main">
         <p className="dash-alert" role="note">AI screening support · Model provenance is shown per case. Outputs require doctor review and are not a diagnosis.</p>
         {loadError && <p className="dash-error" role="alert">{loadError}</p>}
-        {/* ── My Cases ── */}
-        {tab === 'cases' && (
+        {isProfile ? (
+          <HealthWorkerProfile />
+        ) : (
+          <>
+            {/* ── My Cases ── */}
+            {tab === 'cases' && (
           <div className="dash-section">
             <div className="dash-section-header">
               <div><span className="queue-eyebrow">HEALTH WORKER WORKSPACE</span><h1>My cases</h1><p className="queue-subtitle">Every screening, referral and review in one place.</p></div>
@@ -269,6 +294,8 @@ export default function HealthWorker() {
         )}
 
         {tab === 'simulate' && <SimulationPanel onChange={refresh} />}
+          </>
+        )}
       </main>
 
       {/* Case detail modal */}

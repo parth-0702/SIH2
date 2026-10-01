@@ -7,7 +7,12 @@ dist/
 __pycache__/
 *.pyc
 .venv/
-services/ml/models/
+# Keep the deployed DR classifier and its provenance metadata in the repository.
+# Other locally trained/experimental model artifacts remain private and ignored.
+services/ml/models/*
+!services/ml/models/robust_efficientnet_b4_dr.pth
+!services/ml/models/robust_efficientnet_b4_dr.meta.json
+/DR_Model_Sharing/
 services/backend/models/*
 !services/backend/models/README.md
 services/backend/netra.db*

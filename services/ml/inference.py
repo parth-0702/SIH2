@@ -14,6 +14,7 @@ Recreates the exact model architecture from the training notebook:
 
 import os
 import io
+import json
 import torch
 import torch.nn as nn
 from torchvision import transforms
@@ -55,6 +56,37 @@ from gradcam import explain
 from safety import finite, sha256_file
 
 
+def validate_model_metadata(model_path: str, checkpoint_hash: str) -> Dict[str, Any]:
+    """Verify the sidecar contract before accepting a deployed checkpoint."""
+    metadata_path = os.path.splitext(model_path)[0] + ".meta.json"
+    if not os.path.isfile(metadata_path):
+        raise FileNotFoundError(
+            f"Model metadata not found at: {metadata_path}. "
+            "Deploy the checkpoint together with its .meta.json provenance file."
+        )
+    with open(metadata_path, encoding="utf-8") as stream:
+        metadata = json.load(stream)
+
+    if metadata.get("checkpointSha256") != checkpoint_hash:
+        raise RuntimeError("Checkpoint SHA-256 does not match its metadata.")
+
+    contract = metadata.get("contract")
+    expected_preprocessing = {
+        "size": list(IMAGE_SIZE),
+        "mean": NORMALIZE_MEAN,
+        "std": NORMALIZE_STD,
+    }
+    if not isinstance(contract, dict):
+        raise RuntimeError("Model metadata is missing its inference contract.")
+    if contract.get("architecture") != "efficientnet_b4 Dropout(0.4)+Linear(1792, 5)":
+        raise RuntimeError("Model architecture does not match the inference service.")
+    if contract.get("preprocessing") != expected_preprocessing:
+        raise RuntimeError("Model preprocessing does not match the inference service.")
+    if metadata.get("grades") != [CLASS_LABELS[index] for index in range(5)]:
+        raise RuntimeError("Model class order does not match the application grade mapping.")
+    return metadata
+
+
 class DRInferenceEngine:
     """Singleton Inference Engine for Diabetic Retinopathy Classification."""
 
@@ -86,7 +118,7 @@ class DRInferenceEngine:
         if not os.path.exists(self.model_path):
             raise FileNotFoundError(
                 f"Model checkpoint not found at: {self.model_path}. "
-                f"Please ensure balanced_efficientnet_b4_dr.pth is in the models/ directory."
+                f"Please ensure robust_efficientnet_b4_dr.pth is in the models/ directory."
             )
 
         print(f"Loading EfficientNet-B4 architecture on {self.device}...")
@@ -95,6 +127,7 @@ class DRInferenceEngine:
         # Load weights
         print(f"Loading state_dict from: {self.model_path}...")
         checkpoint_hash = sha256_file(self.model_path)
+        self.model_metadata = validate_model_metadata(self.model_path, checkpoint_hash)
         state_dict = torch.load(self.model_path, map_location=self.device, weights_only=True)
         if sha256_file(self.model_path) != checkpoint_hash:
             raise RuntimeError('Checkpoint changed while loading; retry with an immutable artifact')
