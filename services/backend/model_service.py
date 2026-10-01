@@ -17,6 +17,13 @@ from urllib.request import Request, urlopen
 
 from PIL import Image, UnidentifiedImageError
 
+# Keep direct imports and alternate WSGI launch directories reliable. Production
+# host variables retain precedence; this only supplies ignored local values.
+try:
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
+except ImportError:
+    pass
 
 ML_SERVICE_URL = os.getenv("ML_SERVICE_URL", "").strip().rstrip("/")
 ML_SERVICE_TIMEOUT_SECONDS = float(os.getenv("ML_SERVICE_TIMEOUT_SECONDS", "90"))

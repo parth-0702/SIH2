@@ -7,14 +7,19 @@ import sys
 import logging
 from pathlib import Path
 
-# Load local .env if present
+# Resolve configuration relative to the repository, independent of the shell's
+# current directory (for example, gunicorn --chdir services/backend).
+BASE_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = BASE_DIR.parents[1]
+
+# Load local .env if present. Environment variables supplied by the host keep
+# precedence over values in the file.
 try:
     from dotenv import load_dotenv
-    load_dotenv()
+    load_dotenv(BASE_DIR / ".env", override=False)
+    load_dotenv(PROJECT_DIR / ".env", override=False)
 except ImportError:
     pass
-
-BASE_DIR = Path(__file__).resolve().parent
 
 # ── Environment & Logging ───────────────────────────────────────────────────
 ENVIRONMENT = os.getenv("ENVIRONMENT", "production" if os.getenv("RENDER") else "development").lower()
