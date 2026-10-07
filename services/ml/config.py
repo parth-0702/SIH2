@@ -20,9 +20,10 @@ DATA_ROOT = project_path(os.getenv("DATA_ROOT", "data"))
 VESSEL_MODEL_PATH = project_path(os.getenv("VESSEL_MODEL_PATH", "services/ml/models/vessel_segmentation/model.ts"))
 LESION_MODEL_PATH = project_path(os.getenv("LESION_MODEL_PATH", "services/ml/models/lesion_detection/idrid.ts"))
 
-# Service Config
-HOST = os.getenv("ML_HOST", "127.0.0.1")
-PORT = int(os.getenv("ML_PORT", "5002"))
+# Service Config. Render injects PORT and requires services to listen on
+# 0.0.0.0. Local development keeps the loopback-only default.
+HOST = os.getenv("ML_HOST", "0.0.0.0" if os.getenv("RENDER") else "127.0.0.1")
+PORT = int(os.getenv("PORT") or os.getenv("ML_PORT", "5002"))
 
 # Preprocessing Constants (matching training pipeline)
 IMAGE_SIZE = (380, 380)

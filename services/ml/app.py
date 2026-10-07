@@ -20,7 +20,7 @@ from PIL import Image, UnidentifiedImageError
 from fastapi.responses import JSONResponse
 from safety import finite
 from gradcam import explain, render_attention_overlay
-from config import MODEL_PATH, REFERABLE_CLASSES, CLASS_LABELS
+from config import MODEL_PATH, REFERABLE_CLASSES, CLASS_LABELS, HOST, PORT
 
 app = FastAPI(title="RetinaAI optional model service")
 inference_lock = Lock()
@@ -81,4 +81,4 @@ def predict(file: UploadFile = File(...)):
 
 if __name__ == '__main__':
     import uvicorn
-    uvicorn.run(app, host='127.0.0.1', port=5002)
+    uvicorn.run(app, host=HOST, port=PORT)
