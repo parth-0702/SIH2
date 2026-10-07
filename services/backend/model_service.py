@@ -78,14 +78,34 @@ def _validate_prediction(payload: object) -> dict:
     version = payload.get("modelVersion")
     if not isinstance(version, str) or not version.strip():
         raise ModelUnavailableError("Model service did not report its checkpoint version.")
+    probabilities = payload.get("classProbabilities")
+    if not isinstance(probabilities, dict) or set(probabilities) != {str(i) for i in range(5)}:
+        raise ModelUnavailableError("Model service did not return all five class probabilities.")
+    probability_values = {}
+    for key, value in probabilities.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= 1:
+            raise ModelUnavailableError("Model service returned invalid class probabilities.")
+        probability_values[key] = float(value)
+    if not math.isclose(sum(probability_values.values()), 1.0, rel_tol=1e-5, abs_tol=1e-5):
+        raise ModelUnavailableError("Model service returned unnormalised class probabilities.")
+    method = payload.get("attentionMethod")
+    if method not in ("gradcam", "retina_bounded_gradcam"):
+        raise ModelUnavailableError("Model service returned an unsupported explanation type.")
+    lesion_aware = payload.get("lesionAwareGrading") is True
+    lesion_version = payload.get("lesionModelVersion")
+    if lesion_aware and (not isinstance(lesion_version, str) or not lesion_version.strip()):
+        raise ModelUnavailableError("Lesion-aware grading requires a versioned lesion model.")
     return {
         "grade": grade,
         "confidence": confidence,
         "heatmap_bytes": _decode_gradcam(payload.get("attention")),
         "model_mode": "trained",
         "model_version": version.strip(),
-        "explanation_type": "gradcam",
+        "class_probabilities": probability_values,
+        "explanation_type": method,
         "model_calibrated": bool(payload.get("calibrated", False)),
+        "lesion_aware_grading": lesion_aware,
+        "lesion_model_version": lesion_version.strip() if isinstance(lesion_version, str) and lesion_version.strip() else None,
     }
 
 

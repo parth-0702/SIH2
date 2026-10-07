@@ -5,7 +5,7 @@ services:
     plan: free
     region: oregon
     buildCommand: pip install -r services/backend/requirements.txt
-    startCommand: gunicorn --chdir services/backend app:app --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 120
+    startCommand: gunicorn --chdir services/backend app:app --bind 0.0.0.0:$PORT --workers 1 --threads 8 --timeout 120
     healthCheckPath: /healthz
     envVars:
       - key: PYTHON_VERSION
@@ -28,3 +28,9 @@ services:
         value: "90"
       - key: JWT_EXPIRY_HOURS
         value: "12"
+      - key: GEOCODING_BASE_URL
+        value: https://nominatim.openstreetmap.org
+      - key: GEOCODING_USER_AGENT
+        value: NetraScreen-SIH2/1.0
+      - key: GEOCODING_COUNTRY_CODES
+        value: in

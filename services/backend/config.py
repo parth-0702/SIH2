@@ -99,6 +99,9 @@ URGENT_CONFIDENCE_THRESHOLD = 0.60 # confidence < this → urgent (even low grad
 
 # ── Routing ──────────────────────────────────────────────────────────────────
 OVERFLOW_THRESHOLD = 10  # max pending cases per doctor before skipping
+GEOCODING_BASE_URL = os.getenv("GEOCODING_BASE_URL", "https://nominatim.openstreetmap.org").strip().rstrip("/")
+GEOCODING_USER_AGENT = os.getenv("GEOCODING_USER_AGENT", "NetraScreen-SIH2/1.0").strip()
+GEOCODING_COUNTRY_CODES = os.getenv("GEOCODING_COUNTRY_CODES", "in").strip().lower()
 
 # ── DR grade labels ──────────────────────────────────────────────────────────
 GRADE_LABELS = {

@@ -9,7 +9,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "services" / "backend"))
 
-from image_qc import check_quality
+from image_qc import check_quality, enhance_dark_image, ENHANCEMENT_VERSION
 
 
 def encode(image: np.ndarray) -> bytes:
@@ -47,6 +47,19 @@ class ImageQualityTest(unittest.TestCase):
             image = np.full((512, 512, 3), intensity, dtype=np.uint8)
             result = check_quality(encode(image))
             self.assertFalse(result["passed"], result)
+
+    def test_enhancement_is_deterministic_and_preserves_geometry_and_source(self):
+        image = np.zeros((240, 320, 3), dtype=np.uint8)
+        cv2.circle(image, (160, 120), 105, (12, 24, 38), -1)
+        raw = encode(image)
+        first, metadata = enhance_dark_image(raw)
+        second, repeated = enhance_dark_image(raw)
+        self.assertEqual(first, second)
+        self.assertEqual(metadata, repeated)
+        self.assertEqual(metadata["version"], ENHANCEMENT_VERSION)
+        self.assertEqual((metadata["width"], metadata["height"]), (320, 240))
+        self.assertEqual(cv2.imdecode(np.frombuffer(first, np.uint8), cv2.IMREAD_COLOR).shape[:2], (240, 320))
+        self.assertEqual(raw, encode(image))
 
 
 if __name__ == "__main__":

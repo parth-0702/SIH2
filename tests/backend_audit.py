@@ -68,7 +68,9 @@ class BackendAudit(unittest.TestCase):
             conn.execute('DELETE FROM cases')
 
     def submit(self, client=None, photo=None, **changes):
-        data = dict(patient_name='Audit <patient>', patient_mobile='9876543210', patient_place='Test centre', patient_age='45', consent='true')
+        from geocoding import _signed_results
+        token = _signed_results([{'place_id':'test','display_name':'Test centre, India','latitude':17.385,'longitude':78.4867,'provider':'test'}], 'Test centre')[0]['token']
+        data = dict(patient_name='Audit <patient>', patient_mobile='9876543210', patient_place='Test centre', patient_age='45', place_token=token, consent='true')
         data.update(changes)
         data['photo'] = (io.BytesIO(self.photo if photo is None else photo), 'test.png', 'image/png')
         return (client or self.hw).post('/api/hw/submit', data=data)

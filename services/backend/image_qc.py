@@ -11,6 +11,7 @@ Three checks:
 All thresholds live in config.py.
 """
 import math
+import hashlib
 import cv2
 import numpy as np
 from pathlib import Path
@@ -22,6 +23,49 @@ from config import (
     RETINA_CIRCLE_MIN_RATIO,
     QC_MAX_DIMENSION,
 )
+
+ENHANCEMENT_VERSION = "fundus-clahe-v1"
+
+
+def enhance_dark_image(image_input: Union[bytes, str, Path]) -> tuple[bytes, dict]:
+    """Create a deterministic, geometry-preserving PNG derivative.
+
+    The source is never modified. CLAHE is applied only to luminance and is
+    blended conservatively; pixels in the black camera border remain black.
+    This is an operator aid, not proof that clinical findings are preserved.
+    """
+    raw = image_input if isinstance(image_input, bytes) else Path(image_input).read_bytes()
+    img = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValueError("Could not read image data")
+    height, width = img.shape[:2]
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
+    luminance, a, b = cv2.split(lab)
+    corrected = cv2.createCLAHE(clipLimit=1.6, tileGridSize=(8, 8)).apply(luminance)
+    blended = cv2.addWeighted(luminance, 0.35, corrected, 0.65, 0)
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    field = (gray > 6).astype(np.uint8) * 255
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    field = cv2.morphologyEx(field, cv2.MORPH_CLOSE, kernel)
+    contours, _ = cv2.findContours(field, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    mask = np.zeros_like(field)
+    if contours:
+        cv2.drawContours(mask, [max(contours, key=cv2.contourArea)], -1, 255, thickness=cv2.FILLED)
+    blended = np.where(mask > 0, blended, luminance).astype(np.uint8)
+    enhanced = cv2.cvtColor(cv2.merge((blended, a, b)), cv2.COLOR_LAB2BGR)
+    ok, encoded = cv2.imencode('.png', enhanced, [cv2.IMWRITE_PNG_COMPRESSION, 6])
+    if not ok:
+        raise ValueError("Could not encode enhanced image")
+    output = encoded.tobytes()
+    metadata = {
+        "version": ENHANCEMENT_VERSION,
+        "parameters": {"claheClipLimit": 1.6, "tileGridSize": [8, 8], "originalBlend": 0.35, "enhancedBlend": 0.65},
+        "width": width,
+        "height": height,
+        "originalSha256": hashlib.sha256(raw).hexdigest(),
+        "enhancedSha256": hashlib.sha256(output).hexdigest(),
+    }
+    return output, metadata
 
 
 def check_quality(image_input: Union[bytes, str, Path]) -> dict:
@@ -68,8 +112,11 @@ def check_quality(image_input: Union[bytes, str, Path]) -> dict:
     # 1. Blur — variance of Laplacian
     blur_score = float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
-    # 2. Brightness — mean intensity
-    brightness = float(gray.mean())
+    # 2. Brightness — measure visible image content, not the black camera
+    # border. Including the border falsely labels otherwise usable circular
+    # fundus captures as underexposed.
+    visible_pixels = gray[gray > 8]
+    brightness = float(visible_pixels.mean()) if visible_pixels.size else 0.0
 
     # 3. Retinal-field detection. Hough works well when the complete circular
     # boundary is visible, but returns nothing for common edge-cropped fundus
@@ -110,13 +157,18 @@ def check_quality(image_input: Union[bytes, str, Path]) -> dict:
 
     # Evaluate issues against thresholds
     issues = []
+    issue_codes = []
     if blur_score < BLUR_THRESHOLD:
+        issue_codes.append("blur")
         issues.append(f"Image too blurry (focus score {blur_score:.1f}, need ≥{BLUR_THRESHOLD:.0f}). Please retake.")
     if brightness < BRIGHTNESS_MIN:
+        issue_codes.append("dark")
         issues.append(f"Image too dark (brightness {brightness:.1f}, need ≥{BRIGHTNESS_MIN:.0f}). Use more light.")
     if brightness > BRIGHTNESS_MAX:
+        issue_codes.append("overexposed")
         issues.append(f"Image over-exposed (brightness {brightness:.1f}, need ≤{BRIGHTNESS_MAX:.0f}). Reduce light.")
     if circle_ratio < RETINA_CIRCLE_MIN_RATIO:
+        issue_codes.append("retinal_field")
         issues.append(f"No clear retinal field detected (field coverage {circle_ratio:.0%}, need ≥{RETINA_CIRCLE_MIN_RATIO:.0%}). Ensure the camera is aligned.")
 
     passed = len(issues) == 0
@@ -132,4 +184,5 @@ def check_quality(image_input: Union[bytes, str, Path]) -> dict:
         "circle": round(circle_ratio, 4),
         "passed": passed,
         "message": message,
+        "issue_codes": issue_codes,
     }

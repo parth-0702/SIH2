@@ -12,16 +12,17 @@ interface Props {
   onPdf?: () => void;
   photoUrl: string;
   heatmapUrl: string;
+  originalPhotoUrl?: string;
   onReview?: () => void;
 }
 
-export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heatmapUrl, onReview }: Props) {
+export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heatmapUrl, originalPhotoUrl, onReview }: Props) {
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [gradcamBaseStatus, setGradcamBaseStatus] = useState<LoadingImageStatus>('loading');
   const [gradcamOverlayStatus, setGradcamOverlayStatus] = useState<LoadingImageStatus>('loading');
   const grade = c.doctor_grade ?? c.ai_grade ?? 0;
   const gradeColor = GRADE_COLORS[grade] ?? '#888';
-  const hasRealModelOutput = c.model_mode === 'trained' && c.explanation_type === 'gradcam';
+  const hasRealModelOutput = c.model_mode === 'trained' && (c.explanation_type === 'gradcam' || c.explanation_type === 'retina_bounded_gradcam');
   const gradcamReady = gradcamBaseStatus === 'ready' && gradcamOverlayStatus === 'ready';
   const gradcamLoading = gradcamBaseStatus === 'loading' || gradcamOverlayStatus === 'loading';
   const updateGradcamBaseStatus = useCallback((status: LoadingImageStatus) => setGradcamBaseStatus(status), []);
@@ -56,7 +57,8 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
         <div className="modal-body">
           <div className="modal-images">
             {c.simulated ? <p>SIMULATED routing case. No photo was acquired and no image quality checks were run.</p> : <>
-              <div className="modal-img-wrap"><LoadingImage key={photoUrl} src={photoUrl} alt="Retinal photo" className="modal-img" /><p>Submitted photo</p></div>
+              <div className="modal-img-wrap"><LoadingImage key={photoUrl} src={photoUrl} alt="Retinal photo selected for model inference" className="modal-img" /><p>{c.image_enhanced ? `Enhanced image used for inference · ${c.enhancement_version ?? 'version unavailable'}` : 'Original image used for inference'}</p></div>
+              {c.image_enhanced && originalPhotoUrl && <div className="modal-img-wrap"><LoadingImage key={originalPhotoUrl} src={originalPhotoUrl} alt="Immutable original retinal photograph" className="modal-img" /><p>Immutable original · retained for audit</p></div>}
               {(role === 'health_worker' || showHeatmap) && <div className="modal-img-wrap">{hasRealModelOutput ? <>
                 <div className={`gradcam-stack${gradcamReady ? ' gradcam-ready' : ''}`} aria-busy={gradcamLoading}>
                   <LoadingImage key={`${photoUrl}-overlay-base`} src={photoUrl} alt="Retinal photograph" className="modal-img gradcam-base" showLoader={false} onStatusChange={updateGradcamBaseStatus} />
@@ -75,12 +77,14 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
 
           {/* AI Result */}
           <div className="modal-result">
-            <div className="result-grade-block" style={{ borderColor: gradeColor }}>
-              <span className="result-grade-num" style={{ color: gradeColor }}>{hasRealModelOutput ? 'AI grade' : 'Placeholder grade'} {c.ai_grade ?? '—'}</span>
+            <div className={`result-grade-block grade-result-${c.ai_grade ?? 'unknown'}`} style={{ borderColor: gradeColor }}>
+              <span className="grade-prediction-kicker">{hasRealModelOutput ? 'MODEL-PREDICTED SCREENING GRADE' : 'PLACEHOLDER GRADE'}</span>
+              <span className="result-grade-num" style={{ color: gradeColor }}>Grade {c.ai_grade ?? '—'}</span>
               <span className="result-grade-label">{GRADE_LABELS[c.ai_grade ?? 0] ?? '—'}</span>
               {c.ai_confidence !== undefined && (
                 <span className="result-conf">{hasRealModelOutput ? `Model confidence${c.model_calibrated ? '' : ' (uncalibrated)'}` : 'Dummy confidence'}: {confLabel(c.ai_confidence)}</span>
               )}
+              <span className="result-conf">Lesion-aware grading: {c.lesion_aware_grading ? `active (${c.lesion_model_version})` : 'not active; Grad-CAM does not calculate the grade'}</span>
             </div>
 
             {c.doctor_grade !== undefined && c.doctor_grade !== null && (
@@ -102,6 +106,7 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
               {c.diabetes_duration ? <div><dt>Diabetes Duration</dt><dd>{c.diabetes_duration} yrs</dd></div> : null}
               <div><dt>Assigned Doctor</dt><dd>{c.doctor_name} ({c.doctor_place})</dd></div>
               {c.routing_note && <div className="modal-routing"><dt>Routing</dt><dd>{c.routing_note}</dd></div>}
+              {c.routing_distance_km != null && <div><dt>Assignment distance</dt><dd>{c.routing_distance_km.toFixed(1)} km from patient coordinates</dd></div>}
             </dl>
 
             {/* QC Info */}

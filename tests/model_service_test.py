@@ -26,10 +26,14 @@ class ModelServiceTest(unittest.TestCase):
             "confidence": 0.73,
             "attention": attention_data_url(),
             "modelVersion": "efficientnet-b4:abc123",
+            "classProbabilities": {"0": 0.05, "1": 0.07, "2": 0.73, "3": 0.10, "4": 0.05},
+            "attentionMethod": "retina_bounded_gradcam",
+            "lesionAwareGrading": False,
             "calibrated": False,
         })
         self.assertEqual(result["grade"], 2)
-        self.assertEqual(result["explanation_type"], "gradcam")
+        self.assertEqual(result["explanation_type"], "retina_bounded_gradcam")
+        self.assertFalse(result["lesion_aware_grading"])
         self.assertTrue(result["heatmap_bytes"].startswith(b"\x89PNG"))
 
     def test_rejects_missing_model_provenance_or_fake_explanation(self):

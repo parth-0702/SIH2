@@ -1,10 +1,11 @@
 import { LogoLoader } from '../components/LogoLoader';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { api, type Case } from '../api';
 
 export default function RetinaViewer() {
   const { caseId } = useParams();
+  const navigate = useNavigate();
   const [record, setRecord] = useState<Case | null>(null);
   const [source, setSource] = useState('');
   const [decoded, setDecoded] = useState(false);
@@ -44,9 +45,13 @@ export default function RetinaViewer() {
   }, [caseId, attempt]);
   const scale = Math.min(Math.max(1, size.width - 48) / natural.width, Math.max(1, size.height - 48) / natural.height, 1);
   const fit = () => { setZoom(1); stage.current?.scrollTo({ top: 0, left: 0 }); };
+  const goBack = () => {
+    if (window.history.length > 1) navigate(-1);
+    else navigate(`/doctor?case=${caseId}`, { replace: true });
+  };
   return <main className="retina-inspector">
     <header className="retina-toolbar">
-      <div><Link to="/doctor">← Back to case queue</Link><h1>{record?.patient_name || 'Retinal image'}</h1><p>Submitted retinal photograph · Original image, no colour adjustments</p></div>
+      <div><button className="retina-back" type="button" onClick={goBack}>← Back to case details</button><h1>{record?.patient_name || 'Retinal image'}</h1><p>{record?.image_enhanced ? `Enhanced derivative used for inference · ${record.enhancement_version ?? 'version unavailable'} · original retained` : 'Original retinal photograph · no colour adjustments'}</p></div>
       <div className="retina-controls" aria-label="Image zoom controls">
         <button disabled={!source || zoom <= 1} onClick={() => setZoom(z => Math.max(1, z - .5))} aria-label="Zoom out">−</button>
         <output aria-live="polite">{Math.round(zoom * 100)}% of fit</output>

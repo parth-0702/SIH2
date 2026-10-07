@@ -28,7 +28,14 @@ inference_lock = Lock()
 @app.get('/health')
 def health():
     path = Path(MODEL_PATH)
-    return {'weightsPresent': path.is_file(), 'validated': False, 'calibrated': False}
+    return {
+        'weightsPresent': path.is_file(),
+        'validated': False,
+        'calibrated': False,
+        'attentionMethod': 'retina_bounded_gradcam',
+        'lesionAwareGrading': False,
+        'lesionAwareReason': 'No versioned fused lesion-grading checkpoint and held-out comparison are installed.',
+    }
 
 @app.post('/predict')
 def predict(file: UploadFile = File(...)):
@@ -56,16 +63,17 @@ def predict(file: UploadFile = File(...)):
     inference_lock.acquire()
     try:
         with Image.open(io.BytesIO(content)) as source:
-            tensor = engine.transform(source.convert('RGB')).unsqueeze(0).to(engine.device)
+            source_rgb = source.convert('RGB')
+            tensor = engine.transform(source_rgb).unsqueeze(0).to(engine.device)
         logits, grade, cam = explain(model, tensor)
         probabilities = torch.softmax(logits, dim=1)[0]
         finite(probabilities, 'probabilities', shape=(5,), probability=True, normalized=True)
         buffer = io.BytesIO()
-        render_attention_overlay(cam).save(buffer, format='PNG')
+        render_attention_overlay(cam, source_image=source_rgb).save(buffer, format='PNG')
         values = probabilities.detach().cpu().tolist()
         # referable flag stays argmax grade>=2. Probability is P(2)+P(3)+P(4) for thresholded scoring.
         referable_probability = float(sum(values[index] for index in sorted(REFERABLE_CLASSES)))
-        return {'predictedClass': grade, 'predictedLabel': CLASS_LABELS[grade], 'classProbabilities': {str(i): p for i, p in enumerate(values)}, 'confidence': max(values), 'referable': grade >= 2, 'referableProbability': referable_probability, 'attention': 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode(), 'attentionMethod': 'gradcam', 'modelVersion': engine.model_version, 'checkpointSha256': engine.checkpoint_hash, 'calibrated': False}
+        return {'predictedClass': grade, 'predictedLabel': CLASS_LABELS[grade], 'classProbabilities': {str(i): p for i, p in enumerate(values)}, 'confidence': max(values), 'referable': grade >= 2, 'referableProbability': referable_probability, 'attention': 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode(), 'attentionMethod': 'retina_bounded_gradcam', 'modelVersion': engine.model_version, 'checkpointSha256': engine.checkpoint_hash, 'calibrated': False, 'lesionAwareGrading': False, 'lesionModelVersion': None}
     except (ValueError, RuntimeError) as exc:
         return JSONResponse(status_code=503, content={"detail": "Model output unavailable", "reason": str(exc)})
     finally:

@@ -3,7 +3,67 @@ import numpy as np
 from safety import finite
 
 
-def render_attention_overlay(cam, size=(380, 380)):
+def _largest_component(mask):
+    """Return only the largest 8-connected component of a small boolean mask."""
+    mask = np.asarray(mask, dtype=bool)
+    height, width = mask.shape
+    seen = np.zeros_like(mask, dtype=bool)
+    largest = []
+    for start_y, start_x in zip(*np.nonzero(mask & ~seen)):
+        if seen[start_y, start_x]:
+            continue
+        stack = [(int(start_y), int(start_x))]
+        seen[start_y, start_x] = True
+        component = []
+        while stack:
+            y, x = stack.pop()
+            component.append((y, x))
+            for ny in range(max(0, y - 1), min(height, y + 2)):
+                for nx in range(max(0, x - 1), min(width, x + 2)):
+                    if mask[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        stack.append((ny, nx))
+        if len(component) > len(largest):
+            largest = component
+    result = np.zeros_like(mask, dtype=bool)
+    if largest:
+        ys, xs = zip(*largest)
+        result[np.asarray(ys), np.asarray(xs)] = True
+    return result
+
+
+def retinal_field_mask(source_image, size=(380, 380)):
+    """Detect the visible retinal field while excluding black camera borders.
+
+    This is a display-safety mask, not a clinical retinal segmentation.  It is
+    deliberately derived from the same RGB pixels and target geometry used by
+    the classifier so the attention overlay cannot drift relative to the image.
+    """
+    from PIL import Image, ImageFilter
+
+    source = source_image.convert('RGB').resize(size, Image.Resampling.BILINEAR)
+    rgb = np.asarray(source, dtype=np.uint8)
+    gray = np.asarray(source.convert('L'), dtype=np.uint8)
+    maximum = rgb.max(axis=2)
+    minimum = rgb.min(axis=2)
+
+    # Black borders have almost no intensity or colour.  The colour clause
+    # retains genuinely dark fundus fields without admitting isolated UI-like
+    # bright marks in the border; the largest-component step removes those.
+    candidate = (gray >= 12) | ((maximum >= 18) & ((maximum - minimum) >= 4))
+    working = Image.fromarray(np.uint8(candidate) * 255, mode='L')
+    kernel = max(3, (min(size) // 60) | 1)
+    working = working.filter(ImageFilter.MaxFilter(kernel)).filter(ImageFilter.MinFilter(kernel))
+    field = _largest_component(np.asarray(working) > 0)
+
+    # A full-frame acquisition is valid. An implausibly tiny component is not;
+    # fail closed so no attention is drawn in an uncertain field.
+    if field.mean() < .05:
+        return np.zeros((size[1], size[0]), dtype=bool)
+    return field
+
+
+def render_attention_overlay(cam, size=(380, 380), source_image=None):
     """Render a transparent, outlined map of the strongest model influence.
 
     The outline is an explanation aid, not a lesion segmentation. Keeping most
@@ -17,10 +77,12 @@ def render_attention_overlay(cam, size=(380, 380)):
     threshold = max(.55, float(np.quantile(values, .82)))
     hotspot = np.uint8(values >= threshold) * 255
     mask = Image.fromarray(hotspot, mode='L')
-    expanded = np.asarray(mask.filter(ImageFilter.MaxFilter(13))) > 0
-    contracted = np.asarray(mask.filter(ImageFilter.MinFilter(7))) > 0
+    field = np.ones(values.shape, dtype=bool) if source_image is None else retinal_field_mask(source_image, size)
+    inside = (hotspot > 0) & field
+    mask = Image.fromarray(np.uint8(inside) * 255, mode='L')
+    expanded = (np.asarray(mask.filter(ImageFilter.MaxFilter(13))) > 0) & field
+    contracted = (np.asarray(mask.filter(ImageFilter.MinFilter(7))) > 0) & field
     boundary = expanded & ~contracted
-    inside = hotspot > 0
 
     rgba = np.zeros((*values.shape, 4), dtype=np.uint8)
     rgba[expanded] = (255, 205, 55, 34)
@@ -29,6 +91,7 @@ def render_attention_overlay(cam, size=(380, 380)):
     rgba[inside, 2] = 35
     rgba[inside, 3] = np.uint8(42 + values[inside] * 58)
     rgba[boundary] = (255, 232, 86, 245)
+    rgba[~field] = 0
     return Image.fromarray(rgba, mode='RGBA')
 
 

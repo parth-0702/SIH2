@@ -8,6 +8,8 @@ import sys
 import uuid
 import random
 import math
+import base64
+import hashlib
 import datetime
 import re
 import logging
@@ -35,7 +37,8 @@ from config import (
 from db import init_db, get_db, ping_db, doc_to_dict
 from auth import make_token, login_required, role_required
 from routing import assign_doctor
-from image_qc import check_quality
+from image_qc import check_quality, enhance_dark_image, ENHANCEMENT_VERSION
+from geocoding import GeocodingError, resolve_place_token, search_place
 from model_service import ModelUnavailableError, predict as model_predict
 from pdf_report import build_pdf
 from storage import save_image_to_gridfs, get_image_from_gridfs, delete_case_images
@@ -94,6 +97,22 @@ def readyz():
 
 def is_urgent(grade: int, confidence: float) -> bool:
     return grade >= URGENT_GRADE_THRESHOLD or confidence < URGENT_CONFIDENCE_THRESHOLD
+
+
+def _verify_image_bytes(raw: bytes) -> tuple[str, str, tuple[int, int]]:
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            if image.format not in ("JPEG", "PNG"):
+                raise ValueError("Only JPEG/PNG accepted")
+            if image.width * image.height > MAX_IMAGE_PIXELS:
+                raise ValueError("Image dimensions too large")
+            image_format = image.format
+            size = image.size
+            image.verify()
+        extension = "jpg" if image_format == "JPEG" else "png"
+        return extension, image_format, size
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise ValueError("Invalid JPEG/PNG or excessive image dimensions") from exc
 
 
 def log_event(db, case_id: str, actor_id: int | None, event_type: str, detail: str = ""):
@@ -235,6 +254,62 @@ def health_worker_profile():
     return _handle_profile_request("health_worker")
 
 
+@app.route("/api/hw/geocode", methods=["GET"])
+@role_required("health_worker")
+def hw_geocode():
+    try:
+        results = search_place(request.args.get("q", ""))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except GeocodingError as exc:
+        return jsonify({"error": str(exc)}), 503
+    return jsonify({
+        "results": results,
+        "attribution": "Location data © OpenStreetMap contributors",
+        "usage": "Explicit searches only; results are cached and are not autocomplete.",
+    })
+
+
+@app.route("/api/hw/enhance", methods=["POST"])
+@role_required("health_worker")
+def hw_enhance():
+    """Return an optional, deterministic derivative without storing either image."""
+    photo = request.files.get("photo")
+    if photo is None or photo.content_type not in ALLOWED_MIME:
+        return jsonify({"error": "JPEG/PNG eye photo required"}), 415
+    raw = photo.read()
+    if not raw or len(raw) > MAX_UPLOAD_BYTES:
+        return jsonify({"error": "Invalid image size"}), 413
+    try:
+        _verify_image_bytes(raw)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 415
+    original_qc = check_quality(raw)
+    if "dark" not in original_qc.get("issue_codes", []):
+        return jsonify({"error": "Enhancement is available only for an underexposed image", "qc": original_qc}), 400
+    other_original_failures = [code for code in original_qc.get("issue_codes", []) if code != "dark"]
+    if other_original_failures:
+        return jsonify({
+            "error": "A blurry or otherwise ungradable image must be retaken; enhancement cannot recover missing retinal detail.",
+            "qc": original_qc,
+        }), 422
+    try:
+        enhanced, metadata = enhance_dark_image(raw)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 415
+    enhanced_qc = check_quality(enhanced)
+    eligible = enhanced_qc["passed"] and not other_original_failures
+    return jsonify({
+        "image": "data:image/png;base64," + base64.b64encode(enhanced).decode("ascii"),
+        "originalQc": original_qc,
+        "enhancedQc": enhanced_qc,
+        "eligibleForInference": eligible,
+        "blockingIssues": other_original_failures,
+        "metadata": metadata,
+        "warning": "Enhancement is an unvalidated viewing aid and does not prove that clinical features are preserved.",
+    })
+
+
 # ── Health Worker routes ──────────────────────────────────────────────────────
 
 @app.route("/api/hw/cases", methods=["GET"])
@@ -312,25 +387,59 @@ def hw_submit():
     if len(patient_name) > 120 or len(patient_place) > 200:
         return jsonify({"error": "Name or place is too long"}), 400
 
+    try:
+        resolved_place = resolve_place_token(form.get("place_token", ""), patient_place)
+    except (ValueError, KeyError, TypeError):
+        return jsonify({"error": "Select a verified match for the entered place / village before submitting."}), 400
+    patient_latitude = resolved_place["latitude"]
+    patient_longitude = resolved_place["longitude"]
+    coordinate_source = "geocoded"
+
     # 3. Check actual image format and dimensions with PIL
     try:
-        with Image.open(io.BytesIO(photo_bytes)) as img:
-            if img.format not in ("JPEG", "PNG"):
-                raise ValueError("Only JPEG/PNG accepted")
-            if img.width * img.height > MAX_IMAGE_PIXELS:
-                raise ValueError("Image dimensions too large")
-            ext = "jpg" if img.format == "JPEG" else "png"
-            img_format = img.format
-            img.verify()
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        ext, _img_format, _selected_size = _verify_image_bytes(photo_bytes)
+    except ValueError:
         return jsonify({"error": "Invalid JPEG/PNG or excessive image dimensions. Please retake."}), 415
 
-    # 4. Image quality check using in-memory bytes
+    # 4. Verify an enhanced derivative against the immutable original. A client
+    # cannot upload an arbitrary edited image and label it as our enhancement.
+    image_variant = form.get("image_variant", "original")
+    original_bytes = photo_bytes
+    original_qc = None
+    enhancement_meta = None
+    if image_variant == "enhanced":
+        original_upload = request.files.get("original_photo")
+        if original_upload is None or original_upload.content_type not in ALLOWED_MIME:
+            return jsonify({"error": "Original eye photo is required with an enhanced derivative"}), 400
+        original_bytes = original_upload.read()
+        if not original_bytes or len(original_bytes) > MAX_UPLOAD_BYTES:
+            return jsonify({"error": "Invalid original image size"}), 413
+        try:
+            _verify_image_bytes(original_bytes)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 415
+        original_qc = check_quality(original_bytes)
+        blocking = [code for code in original_qc.get("issue_codes", []) if code != "dark"]
+        if "dark" not in original_qc.get("issue_codes", []) or blocking:
+            return jsonify({"error": "Enhancement cannot bypass blur, exposure, or retinal-field failures", "qc": original_qc}), 422
+        try:
+            expected, enhancement_meta = enhance_dark_image(original_bytes)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 415
+        if not hashlib.sha256(expected).digest() == hashlib.sha256(photo_bytes).digest():
+            return jsonify({"error": "Enhanced image does not match the approved deterministic transformation"}), 400
+        with Image.open(io.BytesIO(original_bytes)) as original_image, Image.open(io.BytesIO(photo_bytes)) as enhanced_image:
+            if original_image.size != enhanced_image.size:
+                return jsonify({"error": "Enhanced image geometry must match the original"}), 400
+    elif image_variant != "original":
+        return jsonify({"error": "Image variant must be original or enhanced"}), 400
+
+    # 5. Image quality check using the explicitly selected image.
     qc = check_quality(photo_bytes)
     if not qc["passed"]:
         return jsonify({"error": "image_quality", "message": qc["message"], "qc": qc}), 422
 
-    # 5. Trained-model prediction and genuine Grad-CAM generation. Never fall
+    # 6. Trained-model prediction and genuine Grad-CAM generation. Never fall
     # back to a fabricated grade or explanation when the model is unavailable.
     try:
         pred = model_predict(photo_bytes)
@@ -342,18 +451,19 @@ def hw_submit():
     heatmap_bytes = pred.get("heatmap_bytes", b"")
     urgent = is_urgent(grade, confidence)
 
-    # 6. Assign nearest available doctor
+    # 7. Assign from the patient's validated case coordinates, not the health
+    # worker profile or the free-text village name.
     hw = g.user
-    hw_lat = hw.get("latitude", 17.385)
-    hw_lon = hw.get("longitude", 78.4867)
 
     db = get_db()
     try:
-        doctor_id, routing_note = assign_doctor(hw_lat, hw_lon, db=db)
+        doctor_id, routing_note, routing_details = assign_doctor(
+            patient_latitude, patient_longitude, db=db, return_details=True
+        )
     except RuntimeError:
         return jsonify({"error": "No doctors available. Contact the administrator."}), 503
 
-    # 7. Store images in GridFS and create Case document
+    # 8. Store images in GridFS and create Case document
     case_id = str(uuid.uuid4())
     photo_filename = f"{case_id}.{ext}"
     photo_mime = "image/jpeg" if ext == "jpg" else "image/png"
@@ -364,8 +474,14 @@ def hw_submit():
             photo_bytes,
             filename=photo_filename,
             content_type=photo_mime,
-            metadata={"case_id": case_id, "type": "photo"},
+            metadata={"case_id": case_id, "type": "photo", "variant": image_variant},
         )
+        original_photo_file_id = None
+        if image_variant == "enhanced":
+            original_photo_file_id = save_image_to_gridfs(
+                db, original_bytes, filename=f"original_{case_id}", content_type=original_upload.content_type,
+                metadata={"case_id": case_id, "type": "original_photo", "immutable": True},
+            )
         heatmap_file_id = save_image_to_gridfs(
             db,
             heatmap_bytes,
@@ -384,12 +500,27 @@ def hw_submit():
         "health_worker_id": hw["id"],
         "assigned_doctor_id": doctor_id,
         "routing_note": routing_note,
+        "routing_distance_km": routing_details["distance_km"],
+        "routing_details": routing_details,
         "patient_name": patient_name,
         "patient_mobile": patient_mobile,
         "patient_place": patient_place,
+        "patient_latitude": patient_latitude,
+        "patient_longitude": patient_longitude,
+        "coordinate_source": coordinate_source,
+        "geocoding_provider": resolved_place["provider"],
+        "geocoding_place_id": resolved_place["place_id"],
+        "geocoding_display_name": resolved_place["display_name"],
         "patient_age": patient_age,
         "diabetes_duration": diabetes_duration,
         "image_file_id": photo_file_id,
+        "original_image_file_id": original_photo_file_id,
+        "image_variant": image_variant,
+        "image_enhanced": image_variant == "enhanced",
+        "enhancement_version": enhancement_meta["version"] if enhancement_meta else None,
+        "enhancement_metadata": enhancement_meta,
+        "original_qc": original_qc,
+        "enhancement_selected_at": now_iso if image_variant == "enhanced" else None,
         "heatmap_file_id": heatmap_file_id,
         "image_path": f"gridfs://{photo_file_id}",
         "heatmap_path": f"gridfs://{heatmap_file_id}",
@@ -402,8 +533,11 @@ def hw_submit():
         "ai_confidence": confidence,
         "model_mode": pred["model_mode"],
         "model_version": pred["model_version"],
+        "class_probabilities": pred.get("class_probabilities"),
         "explanation_type": pred["explanation_type"],
         "model_calibrated": pred["model_calibrated"],
+        "lesion_aware_grading": pred.get("lesion_aware_grading", False),
+        "lesion_model_version": pred.get("lesion_model_version"),
         "doctor_grade": None,
         "doctor_note": "",
         "referral_note": "",
@@ -419,6 +553,9 @@ def hw_submit():
         db.cases.insert_one(case_doc)
         log_event(db, case_id, hw["id"], "submitted", f"Grade {grade}, conf {confidence:.2f}")
         log_event(db, case_id, hw["id"], "consent_recorded", "Health worker confirmed patient consent")
+        log_event(db, case_id, None, "doctor_assigned", routing_note)
+        if image_variant == "enhanced":
+            log_event(db, case_id, hw["id"], "image_enhanced", f"{ENHANCEMENT_VERSION}; original preserved; selected for inference")
         if urgent:
             log_event(db, case_id, None, "flagged_urgent", f"Grade={grade}, Conf={confidence:.2f}")
     except Exception as e:
@@ -450,7 +587,10 @@ def hw_image(case_id):
         return jsonify({"error": "Not found"}), 404
 
     img_type = request.args.get("type", "photo")
-    file_id = case.get("heatmap_file_id" if img_type == "heatmap" else "image_file_id")
+    file_fields = {"photo": "image_file_id", "heatmap": "heatmap_file_id", "original_photo": "original_image_file_id"}
+    if img_type not in file_fields:
+        return jsonify({"error": "Image type must be photo, original_photo, or heatmap"}), 400
+    file_id = case.get(file_fields[img_type])
 
     res = get_image_from_gridfs(db, file_id=file_id, case_id=case_id, image_type=img_type)
     if not res:
@@ -589,7 +729,10 @@ def doc_image(case_id):
         return jsonify({"error": "Not found"}), 404
 
     img_type = request.args.get("type", "photo")
-    file_id = case.get("heatmap_file_id" if img_type == "heatmap" else "image_file_id")
+    file_fields = {"photo": "image_file_id", "heatmap": "heatmap_file_id", "original_photo": "original_image_file_id"}
+    if img_type not in file_fields:
+        return jsonify({"error": "Image type must be photo, original_photo, or heatmap"}), 400
+    file_id = case.get(file_fields[img_type])
 
     res = get_image_from_gridfs(db, file_id=file_id, case_id=case_id, image_type=img_type)
     if not res:

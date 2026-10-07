@@ -99,12 +99,13 @@ SIH2/
 
 ## How Routing Works
 
-1. On submission, the health worker's stored latitude/longitude is used as the case origin.
-2. All doctors are sorted by **Haversine distance** (stdlib `math` only, no paid APIs).
-3. The nearest doctor is assigned **unless** their pending count ≥ `OVERFLOW_THRESHOLD` (default: 10).
-4. If the nearest is full, the system tries the next-nearest, and so on.
-5. If **all** doctors are over threshold, the one with the **smallest queue** is assigned.
-6. The routing decision is recorded in `cases.routing_note` and shown in the UI.
+1. The health worker enters a village/place, explicitly runs a lookup, and confirms one returned match. Latitude/longitude stay hidden from the form.
+2. The backend verifies a short-lived signed selection and uses its coordinates. A changed or ambiguous place must be searched and confirmed again.
+3. All doctors are sorted by **Haversine distance from the resolved patient place**.
+4. The nearest doctor is assigned **unless** their pending count ≥ `OVERFLOW_THRESHOLD` (default: 10).
+5. If the nearest is full, the system tries the next-nearest, and so on.
+6. If **all** doctors are over threshold, the one with the **smallest queue** is assigned.
+7. The resolved place, routing distance, queue decision and reason are recorded and shown in the UI.
 
 ---
 
@@ -129,9 +130,15 @@ All tunable values are in **`services/backend/config.py`**:
 `services/backend/model_service.py` exposes:
 ```python
 predict(image_input) -> {"grade": int, "confidence": float, "heatmap_bytes": bytes,
-                         "model_version": str, "explanation_type": "gradcam"}
+                         "class_probabilities": dict, "model_version": str,
+                         "explanation_type": "retina_bounded_gradcam",
+                         "lesion_aware_grading": false}
 ```
-It calls the private `services/ml` API configured by `ML_SERVICE_URL`, validates the returned grade, confidence, checkpoint version and PNG Grad-CAM, and stores provenance with the case. Missing weights or an unavailable service returns HTTP 503; there is no synthetic fallback. Existing placeholder cases remain clearly labelled as legacy output.
+It calls the private `services/ml` API configured by `ML_SERVICE_URL`, validates the returned grade, five class probabilities, confidence, checkpoint version and retina-bounded PNG Grad-CAM, and stores provenance with the case. The overlay is masked to the largest detected retinal field before morphology so pixels outside that field remain transparent. Grad-CAM is post-hoc predicted-grade influence; it is not lesion segmentation and is not fed back into grading. Missing weights or an unavailable service returns HTTP 503; there is no synthetic fallback. Existing placeholder cases remain clearly labelled as legacy output.
+
+When an upload is underexposed, the health-worker UI can request a deterministic conservative CLAHE derivative. The original is never overwritten. Original and derivative are shown together, the operator explicitly chooses the inference image, and an enhanced submission is accepted only when it exactly matches the server-generated transformation and the original has no non-darkness QC failure. Both images, hashes, parameters, QC values and the selection are retained for audit. Enhancement is not clinically validated and does not prove preservation of findings.
+
+Blur is never repaired or bypassed. If blur is present, the UI offers only retake/replace because enhancement cannot reconstruct retinal detail that was not captured.
 
 The repository includes the hash-verified EfficientNet-B4 research checkpoint, its provenance sidecar, and the Grad-CAM path. The recorded evaluation does not establish clinical validation, and the model reports `calibrated: false`; keep clinician review mandatory. See [services/ml/README.md](services/ml/README.md).
 
@@ -153,7 +160,8 @@ The repository includes the hash-verified EfficientNet-B4 research checkpoint, i
 - OpenCV runs on form submission. Blur, brightness, and circular-field checks are configurable heuristics. A textured circle can pass: this is not reliable retinal identity detection or a clinical gradeability assessment. QC resizes large images to `QC_MAX_DIMENSION` before scoring; no retinal test-set evaluation has been performed.
 - The file limit is 15 MB; decoded images are limited to `MAX_IMAGE_PIXELS`. JPEG/PNG content is verified rather than trusting MIME headers. These are validation limits, not performance measurements.
 - Health-worker lists poll the server every 15 seconds. Status updates appear on the next successful poll. Failed requests display errors.
-- Routing uses the submitting health worker centre's coordinates, not geocoding of the patient's typed village. The all-queues-full fallback chooses the smallest pending queue; the default threshold of 10 is not a hard cap.
+- Routing uses a user-confirmed geocoded village/place, not the health worker centre. The public Nominatim default is for moderate, explicitly triggered searches only: no autocomplete, a one-request-per-second limit, identifying User-Agent, local caching, visible OpenStreetMap attribution, and a configurable provider URL. Do not send patient names or confidential street addresses to the provider. Production-scale deployments should use a managed or self-hosted geocoder. The all-queues-full fallback chooses the smallest pending queue; the default threshold of 10 is not a hard cap.
+- Lesion-aware grading is not active. IDRiD lesion segmentation tooling is optional and no versioned fused grading checkpoint or held-out comparison is installed, so the application does not claim that highlighted lesions calculate the DR grade.
 - The 100-patient simulation uses the same routing function but counts only that worker's simulated queue. Simulated cases cannot fill ordinary-case queues. Clearing simulation removes only that worker's simulated cases and associated events. The button remains available after reload.
 - “Doctor notified in-app” means the case was placed in the assigned doctor's queue. There is no delivery receipt or external messaging service.
 - Consent confirmation and doctor review/referral actions are logged. Older cases without recorded consent show “Not recorded” in reports; no history is backfilled.

@@ -104,9 +104,45 @@ class Safety(unittest.TestCase):
         self.assertGreater(int(overlay[..., 3].max()), 200)
         self.assertLess(np.count_nonzero(overlay[..., 3]), 64 * 64)
 
+    def test_attention_never_marks_outside_retinal_field(self):
+        from gradcam import render_attention_overlay, retinal_field_mask
+        for name, source in (
+            ('bright-circle', self._fundus((96, 96), (48, 48), 42, 150)),
+            ('dark-circle', self._fundus((96, 96), (48, 48), 42, 24)),
+            ('edge-cropped', self._fundus((120, 80), (105, 40), 65, 110)),
+        ):
+            with self.subTest(name=name):
+                cam = np.ones((12, 12), dtype=np.float32)
+                overlay = np.asarray(render_attention_overlay(cam, source.size, source))
+                field = retinal_field_mask(source, source.size)
+                self.assertEqual(np.count_nonzero(overlay[..., 3][~field]), 0)
+                self.assertGreater(np.count_nonzero(overlay[..., 3][field]), 0)
+
+    @staticmethod
+    def _fundus(size, center, radius, intensity):
+        yy, xx = np.ogrid[:size[1], :size[0]]
+        field = (xx - center[0]) ** 2 + (yy - center[1]) ** 2 <= radius ** 2
+        pixels = np.zeros((size[1], size[0], 3), dtype=np.uint8)
+        pixels[field] = (intensity, max(8, intensity // 2), max(5, intensity // 3))
+        return Image.fromarray(pixels)
+
 
 @unittest.skipUnless(importlib.util.find_spec('torch'), 'optional torch is not installed')
 class TorchSafety(unittest.TestCase):
+    def test_lesion_fusion_uses_raw_and_four_lesion_channels(self):
+        import torch
+        from train_lesion_fusion import fusion_head
+        head = fusion_head().eval()
+        raw = torch.tensor([[1., 2., 3., 4., 5.]])
+        lesions = torch.zeros(1, 4, 8, 8)
+        baseline = head(raw, lesions)
+        self.assertTrue(torch.allclose(baseline, raw))
+        with torch.no_grad():
+            head.linear.weight[0, 5] = 2
+        lesions[:, 0] = 1
+        self.assertGreater(float(head(raw, lesions)[0, 0].detach()), float(baseline[0, 0].detach()))
+        with self.assertRaises(ValueError): head(raw, torch.zeros(1, 3, 8, 8))
+
     def test_gradcam_signal_validation_and_hook_cleanup(self):
         import torch
         from gradcam import explain
@@ -120,9 +156,13 @@ class TorchSafety(unittest.TestCase):
                 return score * torch.arange(1, 6)
         model = Model().eval()
         tensor = torch.arange(3 * 8 * 8, dtype=torch.float32).reshape(1, 3, 8, 8)
-        logits, grade, cam = explain(model, tensor)
+        with patch.object(torch.autograd, 'grad', wraps=torch.autograd.grad) as gradient_call:
+            logits, grade, cam = explain(model, tensor)
         self.assertEqual(grade, 4); self.assertEqual(tuple(logits.shape), (1, 5))
         self.assertEqual(cam.shape, (8, 8)); self.assertAlmostEqual(float(cam.max()), 1)
+        targeted_score = gradient_call.call_args.args[0]
+        self.assertAlmostEqual(float(targeted_score.detach()), float(logits[0, grade]))
+        self.assertAlmostEqual(float(targeted_score.detach()), float(logits[0].max()))
         self.assertTrue(all(parameter.requires_grad for parameter in model.parameters()))
         for bad in (torch.empty(0, 3, 8, 8), torch.full((1, 3, 8, 8), float('nan')), torch.ones(1, 3, 8, 8)):
             with self.assertRaises(ValueError): explain(model, bad)

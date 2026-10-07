@@ -23,7 +23,8 @@ def assign_doctor(
     case_lon: float,
     db=None,
     simulated_by: Optional[int] = None,
-) -> Tuple[int, str]:
+    return_details: bool = False,
+) -> Tuple[int, str] | Tuple[int, str, dict]:
     """
     Find the nearest available doctor.
     Skip doctors whose pending case count >= OVERFLOW_THRESHOLD.
@@ -73,7 +74,15 @@ def assign_doctor(
             note = f"Assigned to {doc['name']} ({doc['place_name']}, {dist_km:.0f} km away)."
             if skipped_notes:
                 note += " Skipped: " + "; ".join(skipped_notes) + "."
-            return doc["id"], note
+            details = {
+                "distance_km": round(dist_km, 3),
+                "pending_count": pending[doc["id"]],
+                "overflow_threshold": OVERFLOW_THRESHOLD,
+                "queue_counts": {str(key): value for key, value in pending.items()},
+                "skipped": list(skipped_notes),
+                "fallback": False,
+            }
+            return (doc["id"], note, details) if return_details else (doc["id"], note)
         else:
             skipped_notes.append(
                 f"{doc['name']}'s queue full ({pending[doc['id']]} pending)"
@@ -88,4 +97,12 @@ def assign_doctor(
         f"{pending[fallback['id']]} pending). "
         "Skipped: " + "; ".join(skipped_notes) + "."
     )
-    return fallback["id"], note
+    details = {
+        "distance_km": round(dist_km, 3),
+        "pending_count": pending[fallback["id"]],
+        "overflow_threshold": OVERFLOW_THRESHOLD,
+        "queue_counts": {str(key): value for key, value in pending.items()},
+        "skipped": list(skipped_notes),
+        "fallback": True,
+    }
+    return (fallback["id"], note, details) if return_details else (fallback["id"], note)

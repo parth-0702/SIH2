@@ -13,7 +13,8 @@ import DoctorReviewPanel from '../components/DoctorReviewPanel';
 export default function Doctor() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const isProfile = useLocation().pathname === '/doctor/profile';
+  const location = useLocation();
+  const isProfile = location.pathname === '/doctor/profile';
   const [cases, setCases] = useState<Case[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
   const [loadError, setLoadError] = useState('');
@@ -34,7 +35,7 @@ export default function Doctor() {
 
   useEffect(() => { refresh(); const t = setInterval(refresh, 15000); return () => clearInterval(t); }, []);
 
-  const openCase = async (id: string) => {
+  const loadCase = async (id: string) => {
     setOpeningCase(true);
     try {
       const c = await api.doc.caseDetail(id);
@@ -43,6 +44,19 @@ export default function Doctor() {
     } catch (err) { setLoadError(err instanceof Error ? err.message : 'Could not open case'); }
     finally { setOpeningCase(false); }
   };
+
+  const openCase = (id: string) => navigate(`/doctor?case=${encodeURIComponent(id)}`);
+
+  useEffect(() => {
+    if (isProfile) return;
+    const caseId = new URLSearchParams(location.search).get('case');
+    if (!caseId) {
+      setSelectedCase(null);
+      setReviewMode(false);
+      return;
+    }
+    if (selectedCase?.id !== caseId) loadCase(caseId);
+  }, [isProfile, location.search]);
 
   const handleReviewed = (updated: Case) => {
     setSelectedCase(updated);
@@ -117,9 +131,10 @@ export default function Doctor() {
         <CaseResultCard
           c={selectedCase}
           role="doctor"
-          onClose={() => setSelectedCase(null)}
+          onClose={() => navigate('/doctor', { replace: true })}
           photoUrl={api.doc.imageUrl(selectedCase.id, 'photo')}
           heatmapUrl={api.doc.imageUrl(selectedCase.id, 'heatmap')}
+          originalPhotoUrl={selectedCase.image_enhanced ? api.doc.imageUrl(selectedCase.id, 'original_photo') : undefined}
           onReview={() => setReviewMode(true)}
           onPdf={() => downloadPdf(selectedCase.id)}
         />

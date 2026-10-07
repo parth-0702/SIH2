@@ -119,12 +119,14 @@ class TestMongoIntegration(unittest.TestCase):
             fs.delete(f._id)
 
     def submit_case(self, token=None, photo_bytes=None, **kwargs):
+        from geocoding import _signed_results
         headers = {"Authorization": f"Bearer {token or self.hw_token}"}
         data = {
             "patient_name": "Integration Patient",
             "patient_mobile": "9876543210",
             "patient_place": "Hyderabad Rural",
             "patient_age": "50",
+            "place_token": _signed_results([{"place_id": "test", "display_name": "Hyderabad Rural, India", "latitude": 17.385, "longitude": 78.4867, "provider": "test"}], "Hyderabad Rural")[0]["token"],
             "consent": "true",
         }
         data.update(kwargs)

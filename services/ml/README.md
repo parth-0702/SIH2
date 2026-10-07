@@ -75,7 +75,10 @@ out-of-range probabilities and invalid normalization. No application threshold i
 `gradcam.explain(model, tensor, target_layer=None)` requires eval mode and gradients,
 validates tensors, removes hooks even on failure and rejects maps without spatial signal.
 The default target is features[-1]; another layer can be supplied. Attention is not a lesion
-mask or validated explanation. `quality.assess` and `quality.enhance` are optional heuristics;
+mask or validated explanation. The served overlay is clipped to the largest detected retinal
+field before hotspot morphology; pixels outside that display-safety mask remain transparent.
+This does not turn Grad-CAM into lesion segmentation or make it an input to the grade.
+`quality.assess` and `quality.enhance` are optional heuristics;
 they never replace services/backend/image_qc.py or alter original uploaded files.
 
 The pre-existing local FastAPI bridge remains loopback-only when launched with app.py.
@@ -92,6 +95,25 @@ LESION_MODEL_PATH. Missing modules return not_installed; incompatible modules re
 Anatomy expects models/optic_disc/model.ts with [1,1,512,512] probabilities and
 models/localization/model.ts with [1,4] normalized coordinates from 128-square inputs.
 No artifacts are fabricated and no model is installed automatically.
+
+Lesion-aware grading is deliberately reported as inactive. The optional IDRiD lesion model
+is a segmentation research path only; this checkout has no versioned fused classifier,
+preprocessing/provenance contract, or held-out comparison proving that lesion channels should
+participate in the production grade. Production responses therefore set
+`lesionAwareGrading: false` and do not imply otherwise.
+
+`train_lesion_fusion.py` provides the disabled research path. It retains the raw classifier
+logits and adds mean/peak values from the four verified lesion channels to a trainable fusion
+head. It refuses an unverified lesion checkpoint, validates the complete IDRiD dataset before
+training, evaluates only the official test split, and writes confusion matrix, per-grade
+sensitivity/specificity/F1, macro-F1, quadratic weighted kappa, referable-DR and calibration
+results to a new immutable run. Its output is never installed automatically:
+
+```powershell
+python services/ml/train_lesion_fusion.py --root <idrid-folder> `
+  --lesion-model <structure-run/lesion_detection/idrid.ts> `
+  --lesion-report <structure-run/structures_eval.json> --confirm
+```
 
 `python services/ml/train_structures.py --confirm --data-root <folder>` writes unique
 research runs. It expects official DRIVE training/images and training/1st_manual plus

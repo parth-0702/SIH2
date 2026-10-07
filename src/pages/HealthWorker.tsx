@@ -27,10 +27,18 @@ export default function HealthWorker() {
   // Form state
   const [form, setForm] = useState({
     patient_name: '', patient_mobile: '', patient_place: '',
-    patient_age: '', diabetes_duration: '', consent: false,
+    patient_age: '', diabetes_duration: '', place_token: '', consent: false,
   });
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string>('');
+  const [enhancedPhoto, setEnhancedPhoto] = useState<File | null>(null);
+  const [enhancedPreview, setEnhancedPreview] = useState<string>('');
+  const [imageVariant, setImageVariant] = useState<'original' | 'enhanced'>('original');
+  const [enhancing, setEnhancing] = useState(false);
+  const [enhancementEligible, setEnhancementEligible] = useState(false);
+  const [qcIssues, setQcIssues] = useState<string[]>([]);
+  const [geocoding, setGeocoding] = useState(false);
+  const [locationMatches, setLocationMatches] = useState<{ display_name: string; token: string }[]>([]);
   const [photoDecoding, setPhotoDecoding] = useState(false);
   const [qcState, setQcState] = useState<'idle' | 'checking' | 'pass' | 'fail'>('idle');
   const [qcMsg, setQcMsg] = useState('');
@@ -54,7 +62,7 @@ export default function HealthWorker() {
 
   const handlePhotoChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    setPhoto(null); setPhotoPreview(''); setPhotoDecoding(false);
+    setPhoto(null); setPhotoPreview(''); setEnhancedPhoto(null); setEnhancedPreview(''); setImageVariant('original'); setEnhancementEligible(false); setQcIssues([]); setPhotoDecoding(false);
     if (!file) return;
     if (!['image/jpeg', 'image/png', 'image/jpg'].includes(file.type)) {
       setQcState('fail'); setQcMsg('Only JPEG/PNG files accepted.'); return;
@@ -68,29 +76,66 @@ export default function HealthWorker() {
     setQcState('idle'); setQcMsg('');
   };
 
+  const findPatientPlace = async () => {
+    if (form.patient_place.trim().length < 3) { setSubmitError('Enter a complete place or village name first.'); return; }
+    setGeocoding(true); setSubmitError(''); setLocationMatches([]);
+    try {
+      const result = await api.hw.geocode(form.patient_place);
+      setLocationMatches(result.results);
+      if (!result.results.length) setSubmitError('No matching place was found. Add district/state details and search again.');
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Place lookup failed.');
+    } finally { setGeocoding(false); }
+  };
+
+  const enhancePhoto = async () => {
+    if (!photo) return;
+    setEnhancing(true); setSubmitError('');
+    try {
+      const data = new FormData(); data.append('photo', photo);
+      const result = await api.hw.enhance(data);
+      const response = await fetch(result.image); const blob = await response.blob();
+      const derivative = new File([blob], `enhanced-${photo.name.replace(/\.[^.]+$/, '')}.png`, { type: 'image/png' });
+      setEnhancedPhoto(derivative); setEnhancedPreview(result.image); setImageVariant(result.eligibleForInference ? 'enhanced' : 'original');
+      setEnhancementEligible(result.eligibleForInference);
+      setQcIssues(result.enhancedQc.issue_codes);
+      setQcState(result.eligibleForInference ? 'pass' : 'fail');
+      setQcMsg(result.eligibleForInference ? `${result.enhancedQc.message} ${result.warning}` : `${result.enhancedQc.message} Retake required because enhancement cannot bypass: ${result.blockingIssues.join(', ') || 'quality failure'}.`);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Image enhancement failed.');
+    } finally { setEnhancing(false); }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!form.consent) { setSubmitError('Patient consent is required.'); return; }
+    if (!form.place_token) { setSubmitError('Find and select the patient village before submitting.'); return; }
     if (!photo) { setSubmitError('Please upload an eye photo.'); return; }
     if (qcState === 'fail') { setSubmitError('Please upload a better quality photo first.'); return; }
     setQcState('checking'); setSubmitting(true); setSubmitError(''); setSubmitResult(null);
     try {
       const fd = new FormData();
       Object.entries(form).forEach(([k, v]) => fd.append(k, String(v)));
-      fd.append('photo', photo);
+      const selectedPhoto = imageVariant === 'enhanced' ? enhancedPhoto : photo;
+      if (!selectedPhoto) throw new Error('Selected image is unavailable.');
+      fd.append('photo', selectedPhoto);
+      fd.append('image_variant', imageVariant);
+      if (imageVariant === 'enhanced') fd.append('original_photo', photo);
       const result = await api.hw.submit(fd);
       setSubmitResult(result);
       setSelectedCase(result);
       setTab('cases');
       refresh();
       // Reset form
-      setForm({ patient_name: '', patient_mobile: '', patient_place: '', patient_age: '', diabetes_duration: '', consent: false });
-      setPhoto(null); setPhotoPreview(''); setQcState('idle'); setQcMsg('');
+      setForm({ patient_name: '', patient_mobile: '', patient_place: '', patient_age: '', diabetes_duration: '', place_token: '', consent: false });
+      setLocationMatches([]);
+      setPhoto(null); setPhotoPreview(''); setEnhancedPhoto(null); setEnhancedPreview(''); setImageVariant('original'); setEnhancementEligible(false); setQcIssues([]); setQcState('idle'); setQcMsg('');
       if (fileRef.current) fileRef.current.value = '';
     } catch (err) {
       if (err instanceof ApiError && err.status === 422) {
-        const body = err.body as { message?: string } | undefined;
+        const body = err.body as { message?: string; qc?: { issue_codes?: string[] } } | undefined;
         setQcState('fail');
+        setQcIssues(body?.qc?.issue_codes || []);
         setQcMsg(body?.message || 'Image quality check failed.');
         setSubmitError('Image quality check failed. Please upload a better photo.');
       } else {
@@ -231,7 +276,7 @@ export default function HealthWorker() {
                 <label className="dash-label">
                   Place / Village *
                   <input type="text" required value={form.patient_place}
-                    onChange={e => setForm(f => ({ ...f, patient_place: e.target.value }))} />
+                    onChange={e => { setForm(f => ({ ...f, patient_place: e.target.value, place_token: '' })); setLocationMatches([]); }} />
                 </label>
                 <label className="dash-label">
                   Age *
@@ -244,6 +289,16 @@ export default function HealthWorker() {
                     onChange={e => setForm(f => ({ ...f, diabetes_duration: e.target.value }))} />
                 </label>
               </div>
+              <div className="profile-location-action">
+                <button type="button" className="button" onClick={findPatientPlace} disabled={geocoding}>{geocoding ? 'Finding village…' : 'Find village location'}</button>
+                <p>Enter village, district and state when possible, then confirm the correct match. Coordinates are fetched automatically and are not shown.</p>
+              </div>
+              {locationMatches.length > 0 && <div className="place-matches" role="group" aria-label="Matching patient locations">
+                <strong>Select the correct location</strong>
+                {locationMatches.map(match => <button type="button" key={match.token} className={`place-match${form.place_token === match.token ? ' selected' : ''}`} onClick={() => setForm(f => ({ ...f, place_token: match.token }))}>{match.display_name}</button>)}
+                <small>Location data © OpenStreetMap contributors</small>
+              </div>}
+              {form.place_token && <p className="profile-saved" role="status">✓ Patient location confirmed for nearest-doctor assignment.</p>}
 
               </section>
               {/* Photo upload */}
@@ -262,19 +317,22 @@ export default function HealthWorker() {
                   {photoPreview ? (
                     <>
                       {photoDecoding && <LogoLoader label="Preparing image preview…" />}
-                      <img
-                        src={photoPreview}
-                        alt="Preview"
-                        className="upload-preview"
-                        hidden={photoDecoding}
-                        onLoad={() => setPhotoDecoding(false)}
-                        onError={() => {
-                          setPhotoDecoding(false);
-                          setPhoto(null);
-                          setQcState('fail');
-                          setQcMsg('This image could not be opened. Please choose another file.');
-                        }}
-                      />
+                      {enhancedPreview ? <div className="enhancement-compare">
+                        <figure><img src={photoPreview} alt="Immutable original retinal photograph" className={`upload-preview${imageVariant === 'original' ? ' selected' : ''}`} /><figcaption>Original · preserved</figcaption></figure>
+                        <figure><img src={enhancedPreview} alt="Enhanced retinal photograph preview" className={`upload-preview${imageVariant === 'enhanced' ? ' selected' : ''}`} /><figcaption>Enhanced derivative · {imageVariant === 'enhanced' ? 'selected' : 'not selected'}</figcaption></figure>
+                      </div> : <img
+                          src={photoPreview}
+                          alt="Preview"
+                          className="upload-preview"
+                          hidden={photoDecoding}
+                          onLoad={() => setPhotoDecoding(false)}
+                          onError={() => {
+                            setPhotoDecoding(false);
+                            setPhoto(null);
+                            setQcState('fail');
+                            setQcMsg('This image could not be opened. Please choose another file.');
+                          }}
+                        />}
                     </>
                   ) : (
                     <>
@@ -294,6 +352,19 @@ export default function HealthWorker() {
                     {qcState === 'fail' && <><strong>⚠ Quality Issue:</strong> {qcMsg}</>}
                   </div>
                 )}
+                {photo && qcIssues.length === 1 && qcIssues.includes('dark') && !enhancedPreview && <div className="image-choice-actions">
+                  <button type="button" className="button" onClick={enhancePhoto} disabled={enhancing}>{enhancing ? 'Enhancing…' : 'Enhance image'}</button>
+                  <button type="button" className="button" onClick={() => fileRef.current?.click()}>Retake / replace image</button>
+                </div>}
+                {photo && qcState === 'fail' && !(qcIssues.length === 1 && qcIssues.includes('dark')) && <div className="image-choice-actions">
+                  <button type="button" className="button primary" onClick={() => fileRef.current?.click()}>Retake / replace blurry image</button>
+                  <small className="dash-note">Blurry images are not enhanced because missing retinal detail cannot be reconstructed reliably.</small>
+                </div>}
+                {enhancedPreview && <div className="image-choice-actions" aria-label="Choose image used for analysis">
+                  <button type="button" className={`button${imageVariant === 'enhanced' ? ' primary' : ''}`} disabled={!enhancementEligible} onClick={() => { setImageVariant('enhanced'); setQcState(enhancementEligible ? 'pass' : 'fail'); }}>Use enhanced image</button>
+                  <button type="button" className={`button${imageVariant === 'original' ? ' primary' : ''}`} onClick={() => { setImageVariant('original'); setQcState('fail'); setQcMsg('The original image remains underexposed. Enhance it or replace it before submission.'); }}>Use original image</button>
+                  <small className="dash-note">Enhancement is an unvalidated viewing aid. The original remains unchanged and is stored for audit when the derivative is selected.</small>
+                </div>}
                 {photo && <p className="upload-filename">{photo.name} · Click the image to replace</p>}
               </section>
 
@@ -337,6 +408,7 @@ export default function HealthWorker() {
           onPdf={() => downloadPdf(selectedCase.id)}
           photoUrl={api.hw.imageUrl(selectedCase.id, 'photo')}
           heatmapUrl={api.hw.imageUrl(selectedCase.id, 'heatmap')}
+          originalPhotoUrl={selectedCase.image_enhanced ? api.hw.imageUrl(selectedCase.id, 'original_photo') : undefined}
         />
       )}
     </div>

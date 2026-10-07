@@ -35,14 +35,23 @@ export interface Case {
   doctor_name?: string;
   doctor_place?: string;
   routing_note?: string;
+  routing_distance_km?: number;
   patient_name: string;
   patient_mobile: string;
   patient_place: string;
+  patient_latitude?: number;
+  patient_longitude?: number;
+  coordinate_source?: "geocoded" | "device" | "manual";
+  geocoding_display_name?: string;
   patient_age: number;
   diabetes_duration?: number;
   image_path?: string;
   heatmap_path?: string;
   image_file_id?: string;
+  original_image_file_id?: string;
+  image_variant?: "original" | "enhanced";
+  image_enhanced?: boolean;
+  enhancement_version?: string;
   heatmap_file_id?: string;
   qc_blur?: number;
   qc_brightness?: number;
@@ -53,8 +62,11 @@ export interface Case {
   ai_confidence?: number;
   model_mode?: "trained" | "placeholder";
   model_version?: string;
-  explanation_type?: "gradcam" | "placeholder";
+  explanation_type?: "gradcam" | "retina_bounded_gradcam" | "placeholder";
   model_calibrated?: boolean;
+  class_probabilities?: Record<string, number>;
+  lesion_aware_grading?: boolean;
+  lesion_model_version?: string;
   doctor_grade?: number;
   doctor_note?: string;
   referral_note?: string;
@@ -84,6 +96,16 @@ export interface SimulationResult {
   overflow_count: number;
   overflow_threshold: number;
   results: {case_id: string; grade: number; doctor_name: string; routing_note: string}[];
+}
+
+export interface EnhancementResult {
+  image: string;
+  originalQc: { passed: boolean; message: string; issue_codes: string[]; brightness: number; blur: number; circle: number };
+  enhancedQc: { passed: boolean; message: string; issue_codes: string[]; brightness: number; blur: number; circle: number };
+  eligibleForInference: boolean;
+  blockingIssues: string[];
+  metadata: { version: string; width: number; height: number; originalSha256: string; enhancedSha256: string };
+  warning: string;
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
@@ -203,9 +225,11 @@ export const api = {
       req<User>("/hw/profile", { method: "PUT", body: JSON.stringify(profile) }),
     cases: () => req<Case[]>("/hw/cases"),
     caseDetail: (id: string) => req<Case>(`/hw/cases/${id}`),
+    geocode: (query: string) => req<{ results: { display_name: string; token: string }[]; attribution: string; usage: string }>(`/hw/geocode?q=${encodeURIComponent(query)}`),
     submit: (form: FormData) => reqForm<Case>("/hw/submit", form),
+    enhance: (form: FormData) => reqForm<EnhancementResult>("/hw/enhance", form),
     pdfUrl: (id: string) => `${BASE}/hw/cases/${id}/pdf`,
-    imageUrl: (id: string, type: "photo" | "heatmap") =>
+    imageUrl: (id: string, type: "photo" | "original_photo" | "heatmap") =>
       `${BASE}/hw/cases/${id}/image?type=${type}`,
     downloadPdf: (id: string) => downloadAuthenticatedBlob(`${BASE}/hw/cases/${id}/pdf`, `netra_report_${id.slice(0, 8)}.pdf`),
   },
@@ -223,7 +247,7 @@ export const api = {
       referral_note?: string;
     }) => req<Case>(`/doc/cases/${id}/review`, { method: "POST", body: JSON.stringify(body) }),
     pdfUrl: (id: string) => `${BASE}/doc/cases/${id}/pdf`,
-    imageUrl: (id: string, type: "photo" | "heatmap") =>
+    imageUrl: (id: string, type: "photo" | "original_photo" | "heatmap") =>
       `${BASE}/doc/cases/${id}/image?type=${type}`,
     downloadPdf: (id: string) => downloadAuthenticatedBlob(`${BASE}/doc/cases/${id}/pdf`, `netra_report_${id.slice(0, 8)}.pdf`),
   },

@@ -66,7 +66,7 @@ export default function ClinicalCaseQueue({ cases, loading, onOpen, role = 'doct
         <span className="case-card-name">{c.patient_name}</span>
         <div className="case-card-meta"><span>{c.patient_place}</span><span>Submitted {formatDate(c.submitted_at)}</span></div>
         <div className="queue-assessment"><span className="queue-label">{c.model_mode === 'trained' ? 'AI screening assessment' : 'Placeholder assessment'}</span>
-          {c.ai_grade != null ? <span className={`grade-chip grade-${c.ai_grade}`}>Grade {c.ai_grade} · {GRADE_LABELS[c.ai_grade] ?? 'Unavailable'}</span> : <span className="queue-confidence">No grade available</span>}
+          {c.ai_grade != null ? <span className={`grade-chip predicted-grade grade-${c.ai_grade}`}>Predicted Grade {c.ai_grade} · {GRADE_LABELS[c.ai_grade] ?? 'Unavailable'}</span> : <span className="queue-confidence">No grade available</span>}
           {c.ai_confidence != null && <span className="queue-confidence">{(c.ai_confidence*100).toFixed(0)}% {c.model_mode === 'trained' ? `${c.model_calibrated ? 'calibrated ' : 'uncalibrated '}confidence` : 'dummy confidence'}</span>}
         </div>
         <span className="case-card-from">{role === 'doctor' ? `Submitted by ${c.health_worker_name || 'Health worker'}` : `Assigned to ${c.doctor_name || 'Awaiting assignment'}`}</span>
