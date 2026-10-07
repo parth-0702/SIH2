@@ -11,6 +11,12 @@ const SUBMISSION_TIMEOUT_MS = Number.isFinite(configuredSubmissionTimeout) && co
   ? configuredSubmissionTimeout
   : 110_000;
 
+function handleExpiredSession(status: number, path = ''): void {
+  if (status !== 401 || path === '/login' || !localStorage.getItem('netra_jwt')) return;
+  localStorage.removeItem('netra_jwt');
+  window.dispatchEvent(new CustomEvent('netra:session-expired'));
+}
+
 export type Role = "health_worker" | "doctor";
 
 export interface User {
@@ -119,6 +125,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     const res = await fetch(`${BASE}${path}`, { ...init, headers, signal });
     if (!res.ok) {
+      handleExpiredSession(res.status, path);
       const body = await res.json().catch(() => ({}));
       const message = body.message || body.error || (
         res.status >= 500
@@ -146,6 +153,7 @@ async function reqForm<T>(path: string, form: FormData): Promise<T> {
   try {
     const res = await fetch(`${BASE}${path}`, { method: "POST", body: form, headers, signal });
     if (!res.ok) {
+      handleExpiredSession(res.status, path);
       const body = await res.json().catch(() => ({}));
       const message = body.message || body.error || (
         res.status >= 500

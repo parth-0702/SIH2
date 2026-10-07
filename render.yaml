@@ -31,6 +31,8 @@ services:
       - key: GEOCODING_BASE_URL
         value: https://nominatim.openstreetmap.org
       - key: GEOCODING_USER_AGENT
-        value: NetraScreen-SIH2/1.0
+        value: NetraScreen-SIH2/1.0 (https://netrascreen.vercel.app)
+      - key: GEOCODING_FALLBACK_URL
+        value: https://photon.komoot.io
       - key: GEOCODING_COUNTRY_CODES
         value: in

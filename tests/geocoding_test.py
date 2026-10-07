@@ -54,6 +54,26 @@ class GeocodingTest(unittest.TestCase):
         geocoding.search_place(" cached   village ", opener=opener)
         self.assertEqual(count, 1)
 
+    def test_photon_fallback_when_nominatim_is_unavailable(self):
+        def opener(request, timeout):
+            if "nominatim" in request.full_url:
+                raise OSError("primary unavailable")
+            return Response({
+                "features": [{
+                    "geometry": {"coordinates": [69.6669, 23.2419]},
+                    "properties": {
+                        "osm_id": 123, "osm_type": "N", "name": "Bhuj",
+                        "state": "Gujarat", "country": "India", "countrycode": "IN",
+                    },
+                }],
+            })
+
+        result = geocoding.search_place("Bhuj", opener=opener)
+        self.assertEqual(len(result), 1)
+        resolved = geocoding.resolve_place_token(result[0]["token"], "Bhuj")
+        self.assertEqual(resolved["provider"], "OpenStreetMap Photon")
+        self.assertAlmostEqual(resolved["latitude"], 23.2419)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -42,7 +42,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       });
   };
-  useEffect(() => { retrySession(); }, []);
+  useEffect(() => {
+    const expireSession = () => {
+      localStorage.removeItem('netra_jwt');
+      setState({ user: null, token: null, loading: false, error: '' });
+    };
+    window.addEventListener('netra:session-expired', expireSession);
+    retrySession();
+    return () => window.removeEventListener('netra:session-expired', expireSession);
+  }, []);
 
   const login = async (username: string, password: string, role: Role): Promise<Role> => {
     const res = await api.login(username, password, role);
