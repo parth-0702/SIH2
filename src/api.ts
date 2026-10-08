@@ -269,7 +269,15 @@ export const api = {
       req<User>("/hw/profile", { method: "PUT", body: JSON.stringify(profile) }),
     cases: () => req<Case[]>("/hw/cases"),
     caseDetail: (id: string) => req<Case>(`/hw/cases/${id}`),
-    geocode: (query: string) => req<{ results: { display_name: string; token: string }[]; attribution: string; usage: string }>(`/hw/geocode?q=${encodeURIComponent(query)}`),
+    geocode: (query: string) => req<{ results: { display_name: string; token: string; latitude: number; longitude: number }[]; attribution: string; usage: string }>(`/hw/geocode?q=${encodeURIComponent(query)}`),
+    reverseGeocode: (lat: number, lon: number) =>
+      req<{ display_name: string; latitude: number; longitude: number; token: string; provider: string }>(
+        `/hw/reverse-geocode?lat=${lat}&lon=${lon}`
+      ),
+    doctors: () =>
+      req<Array<{ id: number; name: string; place_name: string; city: string; region: string; specialty: string; latitude: number; longitude: number; pending_count: number }>>(
+        "/hw/doctors"
+      ),
     submit: (form: FormData) => reqForm<Case>("/hw/submit", form),
     enhance: (form: FormData) => reqForm<EnhancementResult>("/hw/enhance", form),
     pdfUrl: (id: string) => `${BASE}/hw/cases/${id}/pdf`,

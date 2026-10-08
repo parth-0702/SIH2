@@ -40,7 +40,7 @@ from db import init_db, get_db, ping_db, doc_to_dict
 from auth import make_token, login_required, role_required
 from routing import assign_doctor
 from image_qc import check_quality, enhance_dark_image, ENHANCEMENT_VERSION
-from geocoding import GeocodingError, resolve_place_token, search_place
+from geocoding import GeocodingError, resolve_place_token, search_place, reverse_geocode_place
 from model_service import ModelUnavailableError, predict as model_predict
 from pdf_report import build_pdf
 from storage import save_image_to_gridfs, get_image_from_gridfs, delete_case_images
@@ -390,6 +390,43 @@ def hw_geocode():
         "attribution": "Location data © OpenStreetMap contributors",
         "usage": "Explicit searches only; results are cached and are not autocomplete.",
     })
+
+
+@app.route("/api/hw/reverse-geocode", methods=["GET"])
+@role_required("health_worker")
+def hw_reverse_geocode():
+    lat_str = request.args.get("lat")
+    lon_str = request.args.get("lon")
+    try:
+        lat = float(lat_str)
+        lon = float(lon_str)
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise ValueError("Coordinates out of range")
+    except (TypeError, ValueError):
+        return jsonify({"error": "Valid lat and lon coordinates required"}), 400
+
+    try:
+        result = reverse_geocode_place(lat, lon)
+        return jsonify(result)
+    except Exception as exc:
+        logger.warning("Reverse geocode failed: %s", exc)
+        return jsonify({"error": f"Reverse geocoding failed: {exc}"}), 500
+
+
+@app.route("/api/hw/doctors", methods=["GET"])
+@role_required("health_worker")
+def hw_doctors():
+    db = get_db()
+    doctors = list(db.users.find(
+        {"role": "doctor"},
+        {"_id": 0, "id": 1, "name": 1, "place_name": 1, "city": 1, "region": 1, "specialty": 1, "latitude": 1, "longitude": 1}
+    ))
+    for doc in doctors:
+        doc["pending_count"] = db.cases.count_documents({
+            "assigned_doctor_id": doc["id"],
+            "status": "Pending",
+        })
+    return jsonify(doctors)
 
 
 @app.route("/api/hw/enhance", methods=["POST"])

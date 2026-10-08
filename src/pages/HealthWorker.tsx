@@ -1,6 +1,6 @@
 import { LogoLoader } from '../components/LogoLoader';
 import { Brand } from '../components/Brand';
-import { useState, useEffect, useRef, type FormEvent, type ChangeEvent } from 'react';
+import { useState, useEffect, useMemo, useRef, type FormEvent, type ChangeEvent } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth-context';
 import { api, type Case, ApiError } from '../api';
@@ -37,7 +37,21 @@ export default function HealthWorker() {
   const [enhancementEligible, setEnhancementEligible] = useState(false);
   const [qcIssues, setQcIssues] = useState<string[]>([]);
   const [geocoding, setGeocoding] = useState(false);
-  const [locationMatches, setLocationMatches] = useState<{ display_name: string; token: string }[]>([]);
+  const [locationMatches, setLocationMatches] = useState<{ display_name: string; token: string; latitude: number; longitude: number }[]>([]);
+  const [detectingLocation, setDetectingLocation] = useState(false);
+  const [confirmedCoords, setConfirmedCoords] = useState<{ lat: number; lon: number } | null>(null);
+  const [doctorNetwork, setDoctorNetwork] = useState<Array<{
+    id: number;
+    name: string;
+    place_name: string;
+    city: string;
+    region: string;
+    specialty: string;
+    latitude: number;
+    longitude: number;
+    pending_count: number;
+  }>>([]);
+  const [showDoctorNetwork, setShowDoctorNetwork] = useState(false);
   const [photoDecoding, setPhotoDecoding] = useState(false);
   const [qcState, setQcState] = useState<'idle' | 'checking' | 'pass' | 'fail'>('idle');
   const [qcMsg, setQcMsg] = useState('');
@@ -53,11 +67,34 @@ export default function HealthWorker() {
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { refresh(); const t = setInterval(refresh, 15000); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    refresh();
+    api.hw.doctors().then(setDoctorNetwork).catch(() => {});
+    const t = setInterval(refresh, 15000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     return () => { if (photoPreview) URL.revokeObjectURL(photoPreview); };
   }, [photoPreview]);
+
+  const estimatedDoctor = useMemo(() => {
+    if (!confirmedCoords || !doctorNetwork.length) return null;
+    const haversine = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+      const R = 6371;
+      const p1 = (lat1 * Math.PI) / 180;
+      const p2 = (lat2 * Math.PI) / 180;
+      const dp = ((lat2 - lat1) * Math.PI) / 180;
+      const dl = ((lon2 - lon1) * Math.PI) / 180;
+      const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+      return R * 2 * Math.asin(Math.sqrt(a));
+    };
+    const ranked = doctorNetwork.map(d => ({
+      ...d,
+      distance_km: haversine(confirmedCoords.lat, confirmedCoords.lon, d.latitude, d.longitude),
+    })).sort((a, b) => a.distance_km - b.distance_km);
+    return ranked[0] ?? null;
+  }, [confirmedCoords, doctorNetwork]);
 
   const handlePhotoChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -73,6 +110,47 @@ export default function HealthWorker() {
     setPhotoDecoding(true);
     setPhotoPreview(URL.createObjectURL(file));
     setQcState('idle'); setQcMsg('');
+  };
+
+  const handleUseCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      setSubmitError('Geolocation is not supported by your browser. Please type the village name.');
+      return;
+    }
+    setDetectingLocation(true);
+    setSubmitError('');
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        try {
+          const { latitude, longitude } = position.coords;
+          const res = await api.hw.reverseGeocode(latitude, longitude);
+          setForm(f => ({
+            ...f,
+            patient_place: res.display_name,
+            place_token: res.token,
+          }));
+          setLocationMatches([]);
+          setConfirmedCoords({ lat: latitude, lon: longitude });
+        } catch (err) {
+          setSubmitError(err instanceof Error ? err.message : 'Could not detect current location.');
+        } finally {
+          setDetectingLocation(false);
+        }
+      },
+      (error) => {
+        setDetectingLocation(false);
+        let msg = 'Could not access device location.';
+        if (error.code === error.PERMISSION_DENIED) {
+          msg = 'Location permission was denied. Please allow location access or type village name.';
+        } else if (error.code === error.POSITION_UNAVAILABLE) {
+          msg = 'GPS location unavailable. Please type village name.';
+        } else if (error.code === error.TIMEOUT) {
+          msg = 'Location request timed out. Please retry or type village name.';
+        }
+        setSubmitError(msg);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
   };
 
   const findPatientPlace = async () => {
@@ -275,8 +353,30 @@ export default function HealthWorker() {
                 </label>
                 <label className="dash-label">
                   Place / Village *
-                  <input type="text" required value={form.patient_place}
-                    onChange={e => { setForm(f => ({ ...f, patient_place: e.target.value, place_token: '' })); setLocationMatches([]); }} />
+                  <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Rajkot, Gondal, Surat, Sanand..."
+                      value={form.patient_place}
+                      onChange={e => {
+                        setForm(f => ({ ...f, patient_place: e.target.value, place_token: '' }));
+                        setLocationMatches([]);
+                        setConfirmedCoords(null);
+                      }}
+                      style={{ flex: 1 }}
+                    />
+                    <button
+                      type="button"
+                      className="button"
+                      title="Auto-detect current GPS location"
+                      onClick={handleUseCurrentLocation}
+                      disabled={detectingLocation || geocoding}
+                      style={{ whiteSpace: 'nowrap' }}
+                    >
+                      {detectingLocation ? '📍 Detecting…' : '📍 Use current location'}
+                    </button>
+                  </div>
                 </label>
                 <label className="dash-label">
                   Age *
@@ -289,16 +389,118 @@ export default function HealthWorker() {
                     onChange={e => setForm(f => ({ ...f, diabetes_duration: e.target.value }))} />
                 </label>
               </div>
-              <div className="profile-location-action">
-                <button type="button" className="button" onClick={findPatientPlace} disabled={geocoding}>{geocoding ? 'Finding village…' : 'Find village location'}</button>
-                <p>Enter village, district and state when possible, then confirm the correct match. Coordinates are fetched automatically and are not shown.</p>
+
+              <div className="profile-location-action" style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', marginTop: '12px' }}>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={findPatientPlace}
+                  disabled={geocoding || detectingLocation}
+                >
+                  {geocoding ? 'Finding place…' : '🔍 Find village location'}
+                </button>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => setShowDoctorNetwork(!showDoctorNetwork)}
+                  style={{ background: '#e0f2fe', color: '#0369a1', borderColor: '#bae6fd' }}
+                >
+                  {showDoctorNetwork ? '▴ Hide Doctor Network' : '🏥 View Doctor Network & Locations ▾'}
+                </button>
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '11px', color: '#64748b' }}>Quick demo locations:</span>
+                  {['Rajkot', 'Gondal', 'Jamnagar', 'Ahmedabad', 'Sanand', 'Surat', 'Vadodara', 'Mumbai'].map(city => (
+                    <button
+                      key={city}
+                      type="button"
+                      className="button"
+                      style={{ fontSize: '11px', padding: '4px 10px', height: 'auto', lineHeight: 1.4 }}
+                      onClick={async () => {
+                        setForm(f => ({ ...f, patient_place: city, place_token: '' }));
+                        setLocationMatches([]);
+                        setConfirmedCoords(null);
+                        setGeocoding(true);
+                        try {
+                          const res = await api.hw.geocode(city);
+                          setLocationMatches(res.results);
+                          if (res.results.length > 0) {
+                            const first = res.results[0];
+                            setForm(f => ({ ...f, patient_place: first.display_name, place_token: first.token }));
+                            setConfirmedCoords({ lat: first.latitude, lon: first.longitude });
+                          }
+                        } catch {}
+                        finally { setGeocoding(false); }
+                      }}
+                    >
+                      {city}
+                    </button>
+                  ))}
+                </div>
               </div>
+
               {locationMatches.length > 0 && <div className="place-matches" role="group" aria-label="Matching patient locations">
-                <strong>Select the correct location</strong>
-                {locationMatches.map(match => <button type="button" key={match.token} className={`place-match${form.place_token === match.token ? ' selected' : ''}`} onClick={() => setForm(f => ({ ...f, place_token: match.token }))}>{match.display_name}</button>)}
-                <small>Location data © OpenStreetMap contributors</small>
+                <strong>Select the matching location:</strong>
+                {locationMatches.map(match => (
+                  <button
+                    type="button"
+                    key={match.token}
+                    className={`place-match${form.place_token === match.token ? ' selected' : ''}`}
+                    onClick={() => {
+                      setForm(f => ({ ...f, place_token: match.token, patient_place: match.display_name }));
+                      setConfirmedCoords({ lat: match.latitude, lon: match.longitude });
+                    }}
+                  >
+                    {match.display_name}
+                  </button>
+                ))}
+                <small>Location data © OpenStreetMap & verified regional hubs</small>
               </div>}
-              {form.place_token && <p className="profile-saved" role="status">✓ Patient location confirmed for nearest-doctor assignment.</p>}
+
+              {form.place_token && (
+                <div style={{ marginTop: '12px' }}>
+                  <p className="profile-saved" role="status" style={{ margin: 0 }}>
+                    ✓ Patient location confirmed for nearest-doctor assignment.
+                  </p>
+                  {estimatedDoctor && (
+                    <div className="dash-alert dash-alert-info" style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <span style={{ fontSize: '20px' }}>🎯</span>
+                      <div>
+                        <strong>Auto-Allocation Target:</strong> Nearest doctor is <strong>{estimatedDoctor.name}</strong> at <em>{estimatedDoctor.place_name} ({estimatedDoctor.city})</em> · approx.{' '}
+                        <strong>{estimatedDoctor.distance_km < 1 ? '< 1' : estimatedDoctor.distance_km.toFixed(1)} km</strong> away.
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {showDoctorNetwork && (
+                <div className="doctor-network-panel" style={{ marginTop: '16px', padding: '16px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                    <h3 style={{ margin: 0, fontSize: '15px', color: '#0f172a' }}>🏥 Active Doctor Network & Allocation Hubs</h3>
+                    <span style={{ fontSize: '12px', color: '#64748b' }}>Haversine proximity auto-allocator</span>
+                  </div>
+                  <p style={{ fontSize: '12px', color: '#475569', margin: '0 0 12px' }}>
+                    Netra-Screen dynamically routes each screening case to the closest available ophthalmologist / vitreoretinal specialist with queue capacity.
+                  </p>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '10px' }}>
+                    {doctorNetwork.map(doc => (
+                      <div key={doc.id} style={{ padding: '10px 12px', background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '6px', fontSize: '12px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                          <strong style={{ color: '#0f172a' }}>{doc.name}</strong>
+                          <span style={{ fontSize: '11px', padding: '2px 6px', borderRadius: '4px', background: ['Rajkot', 'Ahmedabad', 'Surat', 'Jamnagar', 'Vadodara'].includes(doc.city) ? '#dcfce7' : '#f1f5f9', color: ['Rajkot', 'Ahmedabad', 'Surat', 'Jamnagar', 'Vadodara'].includes(doc.city) ? '#15803d' : '#475569' }}>
+                            {doc.city}
+                          </span>
+                        </div>
+                        <div style={{ color: '#334155', marginTop: '3px' }}>{doc.place_name}</div>
+                        <div style={{ color: '#64748b', fontSize: '11px', marginTop: '4px', display: 'flex', justifyContent: 'space-between' }}>
+                          <span>{doc.specialty}</span>
+                          <span style={{ fontWeight: 500 }}>Queue: {doc.pending_count} pending</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               </section>
               {/* Photo upload */}

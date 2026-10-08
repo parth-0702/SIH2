@@ -52,9 +52,103 @@ HEALTH_WORKERS = [
         "specialty": "Rural Health",
         "contact_phone": "+91 9876543212",
     },
+    {
+        "id": 15,
+        "name": "Kishan Patel",
+        "username": "kishan.hw",
+        "password": "Netra@HWGuj1",
+        "place_name": "Rajkot Rural PHC",
+        "latitude": 22.2850,
+        "longitude": 70.7850,   # Rajkot area
+        "city": "Rajkot",
+        "region": "Gujarat",
+        "specialty": "Rural Primary Health",
+        "contact_phone": "+91 9876543213",
+    },
+    {
+        "id": 16,
+        "name": "Nisha Dave",
+        "username": "nisha.hw",
+        "password": "Netra@HWGuj2",
+        "place_name": "Sanand Primary Health Centre",
+        "latitude": 22.9868,
+        "longitude": 72.3807,   # Ahmedabad area
+        "city": "Ahmedabad",
+        "region": "Gujarat",
+        "specialty": "Community Health",
+        "contact_phone": "+91 9876543214",
+    },
 ]
 
 DOCTORS = [
+    # ── Gujarat Doctors ──────────────────────────────────────────────
+    {
+        "id": 8,
+        "name": "Dr. Rajesh Shah",
+        "username": "rajesh.doc",
+        "password": "Netra@DocGuj1",
+        "place_name": "Ahmedabad Civil Hospital Eye Institute",
+        "latitude": 23.0532,
+        "longitude": 72.5996,   # Ahmedabad
+        "city": "Ahmedabad",
+        "region": "Gujarat",
+        "specialty": "Vitreoretinal Specialist",
+        "contact_phone": "+91 9876543230",
+    },
+    {
+        "id": 9,
+        "name": "Dr. Meera Desai",
+        "username": "meera.doc",
+        "password": "Netra@DocGuj2",
+        "place_name": "Surat New Civil Eye Hospital",
+        "latitude": 21.1702,
+        "longitude": 72.8311,   # Surat
+        "city": "Surat",
+        "region": "Gujarat",
+        "specialty": "Comprehensive Ophthalmology & Retina",
+        "contact_phone": "+91 9876543231",
+    },
+    {
+        "id": 10,
+        "name": "Dr. Bhavik Mehta",
+        "username": "bhavik.doc",
+        "password": "Netra@DocGuj3",
+        "place_name": "Rajkot District Eye Hospital",
+        "latitude": 22.3039,
+        "longitude": 70.8022,   # Rajkot
+        "city": "Rajkot",
+        "region": "Gujarat",
+        "specialty": "Diabetic Retinopathy & Retina",
+        "contact_phone": "+91 9876543232",
+    },
+    {
+        "id": 11,
+        "name": "Dr. Anita Joshi",
+        "username": "anita.doc",
+        "password": "Netra@DocGuj4",
+        "place_name": "Jamnagar GG Government Eye Hospital",
+        "latitude": 22.4707,
+        "longitude": 70.0577,   # Jamnagar
+        "city": "Jamnagar",
+        "region": "Gujarat",
+        "specialty": "Ophthalmology / Vitreoretinal",
+        "contact_phone": "+91 9876543233",
+    },
+    {
+        "id": 12,
+        "name": "Dr. Hiren Parikh",
+        "username": "hiren.doc",
+        "password": "Netra@DocGuj5",
+        "place_name": "SSG Eye Hospital, Vadodara",
+        "latitude": 22.3072,
+        "longitude": 73.1812,   # Vadodara
+        "city": "Vadodara",
+        "region": "Gujarat",
+        "specialty": "Retina Specialist",
+        "contact_phone": "+91 9876543234",
+    },
+
+    # ── Out of Gujarat Doctors ───────────────────────────────────────
     {
         "id": 4,
         "name": "Dr. Arjun Rao",
@@ -62,7 +156,7 @@ DOCTORS = [
         "password": "Netra@Doc1",
         "place_name": "Hyderabad District Hospital",
         "latitude": 17.3850,
-        "longitude": 78.4867,
+        "longitude": 78.4867,   # Hyderabad, Telangana
         "city": "Hyderabad",
         "region": "Telangana",
         "specialty": "Ophthalmology / Vitreoretinal",
@@ -75,7 +169,7 @@ DOCTORS = [
         "password": "Netra@Doc2",
         "place_name": "Warangal Eye Care Centre",
         "latitude": 17.9784,
-        "longitude": 79.5941,
+        "longitude": 79.5941,   # Warangal, Telangana
         "city": "Warangal",
         "region": "Telangana",
         "specialty": "Comprehensive Ophthalmology",
@@ -88,7 +182,7 @@ DOCTORS = [
         "password": "Netra@Doc3",
         "place_name": "Nalgonda District Eye Hospital",
         "latitude": 17.0575,
-        "longitude": 79.2671,
+        "longitude": 79.2671,   # Nalgonda, Telangana
         "city": "Nalgonda",
         "region": "Telangana",
         "specialty": "Retina Specialist",
@@ -101,11 +195,37 @@ DOCTORS = [
         "password": "Netra@Doc4",
         "place_name": "Karimnagar Retina Clinic",
         "latitude": 18.4386,
-        "longitude": 79.1288,
+        "longitude": 79.1288,   # Karimnagar, Telangana
         "city": "Karimnagar",
         "region": "Telangana",
         "specialty": "Ophthalmology",
         "contact_phone": "+91 9876543223",
+    },
+    {
+        "id": 13,
+        "name": "Dr. Vikram Kulkarni",
+        "username": "vikram.doc",
+        "password": "Netra@DocMum",
+        "place_name": "KEM Eye Institute, Mumbai",
+        "latitude": 19.0024,
+        "longitude": 72.8424,   # Mumbai, Maharashtra
+        "city": "Mumbai",
+        "region": "Maharashtra",
+        "specialty": "Vitreoretinal Surgery",
+        "contact_phone": "+91 9876543235",
+    },
+    {
+        "id": 14,
+        "name": "Dr. Pooja Sharma",
+        "username": "pooja.doc",
+        "password": "Netra@DocJai",
+        "place_name": "SMS Medical College Eye Centre, Jaipur",
+        "latitude": 26.8917,
+        "longitude": 75.8159,   # Jaipur, Rajasthan
+        "city": "Jaipur",
+        "region": "Rajasthan",
+        "specialty": "Retina & Cornea Specialist",
+        "contact_phone": "+91 9876543236",
     },
 ]
 
