@@ -32,7 +32,7 @@ def health():
         'weightsPresent': path.is_file(),
         'validated': False,
         'calibrated': False,
-        'attentionMethod': 'retina_bounded_gradcam',
+        'attentionMethod': 'retina_bounded_gradcam_v2',
         'lesionAwareGrading': False,
         'lesionAwareReason': 'No versioned fused lesion-grading checkpoint and held-out comparison are installed.',
     }
@@ -73,7 +73,7 @@ def predict(file: UploadFile = File(...)):
         values = probabilities.detach().cpu().tolist()
         # referable flag stays argmax grade>=2. Probability is P(2)+P(3)+P(4) for thresholded scoring.
         referable_probability = float(sum(values[index] for index in sorted(REFERABLE_CLASSES)))
-        return {'predictedClass': grade, 'predictedLabel': CLASS_LABELS[grade], 'classProbabilities': {str(i): p for i, p in enumerate(values)}, 'confidence': max(values), 'referable': grade >= 2, 'referableProbability': referable_probability, 'attention': 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode(), 'attentionMethod': 'retina_bounded_gradcam', 'modelVersion': engine.model_version, 'checkpointSha256': engine.checkpoint_hash, 'calibrated': False, 'lesionAwareGrading': False, 'lesionModelVersion': None}
+        return {'predictedClass': grade, 'predictedLabel': CLASS_LABELS[grade], 'classProbabilities': {str(i): p for i, p in enumerate(values)}, 'confidence': max(values), 'referable': grade >= 2, 'referableProbability': referable_probability, 'attention': 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode(), 'attentionMethod': 'retina_bounded_gradcam_v2', 'modelVersion': engine.model_version, 'checkpointSha256': engine.checkpoint_hash, 'calibrated': False, 'lesionAwareGrading': False, 'lesionModelVersion': None}
     except (ValueError, RuntimeError) as exc:
         return JSONResponse(status_code=503, content={"detail": "Model output unavailable", "reason": str(exc)})
     finally:

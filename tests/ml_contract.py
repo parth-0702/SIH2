@@ -14,6 +14,6 @@ assert response.status_code == 200, response.text
 prediction = response.json()
 assert prediction['predictedClass'] == 0, prediction
 assert prediction['checkpointSha256'] == '70c4d541af43cd1f5ad2273abf557b5cea965b43ae0ddd934d97516f98e69e18', prediction
-assert prediction['attentionMethod'] == 'retina_bounded_gradcam' and prediction['attention'].startswith('data:image/png;base64,'), prediction
+assert prediction['attentionMethod'] == 'retina_bounded_gradcam_v2' and prediction['attention'].startswith('data:image/png;base64,'), prediction
 assert prediction['lesionAwareGrading'] is False and prediction['lesionModelVersion'] is None, prediction
 print('PASS: health, input rejection, robust checkpoint identity, class mapping, and Grad-CAM')

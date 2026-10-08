@@ -68,7 +68,7 @@ export interface Case {
   ai_confidence?: number;
   model_mode?: "trained" | "placeholder";
   model_version?: string;
-  explanation_type?: "gradcam" | "retina_bounded_gradcam" | "placeholder";
+  explanation_type?: "gradcam" | "retina_bounded_gradcam" | "retina_bounded_gradcam_v2" | "placeholder";
   model_calibrated?: boolean;
   class_probabilities?: Record<string, number>;
   lesion_aware_grading?: boolean;

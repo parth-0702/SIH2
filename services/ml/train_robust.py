@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from safety import new_run, sha256_file, write_json
+from safety import new_run, save_checkpoint, sha256_file, write_json
 
 
 def split_records(records, seed=42):
@@ -91,7 +91,7 @@ def metrics(truth, probabilities, referable_threshold=0.5):
     classification() still reports the argmax grade>=2 operating point.
     referableAtThreshold uses the probability sum against referable_threshold.
     """
-    from sklearn.metrics import accuracy_score, cohen_kappa_score, f1_score
+    from sklearn.metrics import accuracy_score, cohen_kappa_score, precision_recall_fscore_support
     from evaluate import binary, classification
     probabilities = np.asarray(probabilities, dtype=np.float64)
     if probabilities.ndim != 2 or probabilities.shape[1] != 5:
@@ -105,8 +105,13 @@ def metrics(truth, probabilities, referable_threshold=0.5):
          'confidence': float(prob.max())}
         for y, p, prob, score in zip(truth, predicted, probabilities, referable_probability)
     ])
+    macro_precision, macro_recall, macro_f1, _ = precision_recall_fscore_support(
+        truth, predicted, labels=list(range(5)), average='macro', zero_division=0)
+    _, _, weighted_f1, _ = precision_recall_fscore_support(
+        truth, predicted, labels=list(range(5)), average='weighted', zero_division=0)
     result.update(accuracy=float(accuracy_score(truth, predicted)),
-                  macroF1=float(f1_score(truth, predicted, labels=list(range(5)), average='macro', zero_division=0)))
+                  macroPrecision=float(macro_precision), macroRecall=float(macro_recall),
+                  macroF1=float(macro_f1), weightedF1=float(weighted_f1))
     qwk = float(cohen_kappa_score(truth, predicted, labels=list(range(5)), weights='quadratic'))
     result['qwk'] = qwk if math.isfinite(qwk) else None
     truth_ref = np.asarray(truth) >= 2
@@ -177,7 +182,9 @@ def fit(args, splits, info, dedupe):
     contract = {
         'schema': 1, 'architecture': 'efficientnet_b4 Dropout(0.4)+Linear(1792, 5)',
         'preprocessing': {'size': list(IMAGE_SIZE), 'mean': NORMALIZE_MEAN, 'std': NORMALIZE_STD},
-        'training': {k: v for k, v in vars(args).items() if k not in ('root', 'runs_dir', 'resume', 'confirm', 'prepare_only', 'evaluate_test')},
+        'training': {k: v for k, v in vars(args).items()
+                     if k not in ('root', 'runs_dir', 'resume', 'fine_tune_from', 'output',
+                                  'confirm', 'prepare_only', 'evaluate_test')},
         'splits': {name: [{k: str(r[k]) if isinstance(r[k], Path) else r[k]
                           for k in ('id', 'grade', 'patient_id', 'sha256') if k in r}
                          for r in rows] for name, rows in splits.items()},
@@ -190,9 +197,18 @@ def fit(args, splits, info, dedupe):
             raise ValueError('Resume data/configuration mismatch; use the original settings and seed')
         if saved['stopped'] or saved['epoch'] >= args.epochs:
             raise ValueError('This run is complete or early-stopped; start a new experiment')
-    weights = None if saved or args.random_init else EfficientNet_B4_Weights.IMAGENET1K_V1
+    fine_tune_from = getattr(args, 'fine_tune_from', None)
+    weights = None if saved or fine_tune_from or args.random_init else EfficientNet_B4_Weights.IMAGENET1K_V1
     model = efficientnet_b4(weights=weights)
     model.classifier = nn.Sequential(nn.Dropout(.4, inplace=True), nn.Linear(model.classifier[1].in_features, 5))
+    starting_checkpoint = None
+    if fine_tune_from:
+        state = torch.load(fine_tune_from, map_location='cpu', weights_only=True)
+        if isinstance(state, dict) and 'state_dict' in state:
+            state = state['state_dict']
+        model.load_state_dict(state, strict=True)
+        starting_checkpoint = {'path': str(Path(fine_tune_from).resolve()),
+                               'sha256': sha256_file(fine_tune_from)}
     model.to(device)
     # Freeze BN statistics for tiny physical batches; accumulation does not fix BN.
     optimizer = torch.optim.AdamW([
@@ -202,9 +218,16 @@ def fit(args, splits, info, dedupe):
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode='max', factor=.5, patience=2)
     scaler = torch.amp.GradScaler('cuda', enabled=device.type == 'cuda')
     counts = np.bincount([r['grade'] for r in splits['train']], minlength=5)
-    weights = np.sqrt(counts.sum() / (5 * counts))
-    weights /= weights.mean()
-    criterion = nn.CrossEntropyLoss(weight=torch.tensor(weights, dtype=torch.float32, device=device),
+    class_weighting = getattr(args, 'class_weighting', 'sqrt-balanced')
+    if class_weighting == 'none':
+        class_weights = None
+    else:
+        class_weights = counts.sum() / (5 * counts)
+        if class_weighting == 'sqrt-balanced':
+            class_weights = np.sqrt(class_weights)
+        class_weights /= class_weights.mean()
+    criterion = nn.CrossEntropyLoss(weight=None if class_weights is None else
+                                    torch.tensor(class_weights, dtype=torch.float32, device=device),
                                     label_smoothing=.05, reduction='none')
     run = new_run(args.runs_dir, 'robust')
     write_json(run / 'run.json', {'contract': contract, 'source': info,
@@ -319,16 +342,33 @@ def fit(args, splits, info, dedupe):
     for item in best['validation']['perClass']:
         if item['recall'] is not None and item['recall'] < .5:
             warnings.append(f'Validation recall below 0.5 for grade {item["grade"]}.')
-    result = {'bestEpoch': best_epoch, 'selectionMetric': 'validation macro F1',
+    output = getattr(args, 'output', None)
+    final_checkpoint = run / 'classifier.pth'
+    if output:
+        save_checkpoint(best_state, output)
+        final_checkpoint = Path(output)
+    result = {'architecture': contract['architecture'], 'startingCheckpoint': starting_checkpoint,
+              'dataset': args.dataset, 'trainingConfiguration': contract['training'],
+              'learningRate': args.lr, 'batchSize': args.batch_size, 'epochs': args.epochs,
+              'randomSeed': args.seed, 'classWeighting': class_weighting,
+              'classWeights': None if class_weights is None else class_weights.tolist(),
+              'preprocessing': contract['preprocessing'],
+              'classMapping': {str(key): value for key, value in CLASS_LABELS.items()},
+              'bestEpoch': best_epoch, 'bestValidationMacroF1': best_score,
+              'bestValidationMetrics': best['validation'],
+              'selectionMetric': 'validation macro F1',
               'history': history, 'fitWarnings': warnings,
               'diagnosticLimit': 'Heuristics cannot prove the absence of overfit or underfit.',
               'patientLevelSeparation': all(r.get('patient_id') for rows in splits.values() for r in rows),
               'test': score(eval_loaders['test']) if args.evaluate_test else None,
               'testPolicy': 'Evaluate only after locking the recipe; do not tune against test results.',
-              'checkpointSha256': sha256_file(run / 'classifier.pth'),
+              'checkpoint': str(final_checkpoint.resolve()),
+              'checkpointSha256': sha256_file(final_checkpoint),
               'grades': list(CLASS_LABELS.values()), 'clinicallyValidated': False, 'contract': contract}
     write_json(run / 'classifier.meta.json', result)
-    print(f'Best checkpoint: {run / "classifier.pth"}', flush=True)
+    if output:
+        write_json(final_checkpoint.with_suffix('.meta.json'), result)
+    print(f'Best checkpoint: {final_checkpoint}', flush=True)
     return run
 
 
@@ -346,7 +386,16 @@ def main():
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--referable-threshold', type=float, default=0.5,
                         help='Operating point on P(2)+P(3)+P(4). Does not change application defaults.')
-    parser.add_argument('--resume', type=Path)
+    checkpoint_group = parser.add_mutually_exclusive_group()
+    checkpoint_group.add_argument('--resume', type=Path,
+                                  help='Resume an interrupted run from its trainer-owned last.pth snapshot.')
+    checkpoint_group.add_argument('--fine-tune-from', type=Path,
+                                  help='Start a new fine-tuning run from a compatible bare model state_dict.')
+    parser.add_argument('--output', type=Path,
+                        help='Optional separate candidate checkpoint path; existing checkpoint or metadata files are never overwritten.')
+    parser.add_argument('--class-weighting', choices=['sqrt-balanced', 'balanced', 'none'],
+                        default='sqrt-balanced',
+                        help='Training-loss class weighting; default preserves the existing robust recipe.')
     parser.add_argument('--random-init', action='store_true', help='Controlled baseline only; default uses ImageNet weights')
     parser.add_argument('--prepare-only', action='store_true', help='Validate and save split manifest without loading a model')
     parser.add_argument('--evaluate-test', action='store_true', help='Score reserved test set once after selecting the best epoch')
@@ -358,6 +407,16 @@ def main():
         parser.error('Require 0 <= warmup epochs < epochs and a positive finite learning rate')
     if not 0 < args.referable_threshold < 1:
         parser.error('referable-threshold must be in (0, 1)')
+    if args.random_init and args.fine_tune_from:
+        parser.error('--random-init and --fine-tune-from are mutually exclusive')
+    if args.resume and not args.resume.is_file():
+        parser.error(f'Resume checkpoint does not exist: {args.resume}')
+    if args.fine_tune_from and not args.fine_tune_from.is_file():
+        parser.error(f'Fine-tuning checkpoint does not exist: {args.fine_tune_from}')
+    if args.output and (args.output.exists() or args.output.with_suffix('.meta.json').exists()):
+        parser.error(f'Refusing to overwrite output checkpoint or metadata: {args.output}')
+    if args.output and args.fine_tune_from and args.output.resolve() == args.fine_tune_from.resolve():
+        parser.error('Output checkpoint must differ from the fine-tuning checkpoint')
     if not args.confirm and not args.prepare_only:
         parser.error('Pass --confirm to train, or --prepare-only to inspect data')
     from train import labelled_training_records

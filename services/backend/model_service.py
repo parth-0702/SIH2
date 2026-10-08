@@ -89,7 +89,7 @@ def _validate_prediction(payload: object) -> dict:
     if not math.isclose(sum(probability_values.values()), 1.0, rel_tol=1e-5, abs_tol=1e-5):
         raise ModelUnavailableError("Model service returned unnormalised class probabilities.")
     method = payload.get("attentionMethod")
-    if method not in ("gradcam", "retina_bounded_gradcam"):
+    if method not in ("gradcam", "retina_bounded_gradcam", "retina_bounded_gradcam_v2"):
         raise ModelUnavailableError("Model service returned an unsupported explanation type.")
     lesion_aware = payload.get("lesionAwareGrading") is True
     lesion_version = payload.get("lesionModelVersion")

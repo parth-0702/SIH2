@@ -64,33 +64,39 @@ def retinal_field_mask(source_image, size=(380, 380)):
 
 
 def render_attention_overlay(cam, size=(380, 380), source_image=None):
-    """Render a transparent, outlined map of the strongest model influence.
+    """Render a transparent, three-level map of predicted-class influence.
 
-    The outline is an explanation aid, not a lesion segmentation. Keeping most
-    of the layer transparent lets clinicians inspect the source photograph.
+    Cyan, amber and magenta contours show supporting, high and highest relative
+    influence respectively. The contours are an explanation aid, not lesion
+    segmentation. Keeping the layer mostly transparent lets clinicians inspect
+    the source photograph and judge whether attention is clinically plausible.
     """
     from PIL import Image, ImageFilter
 
     finite(cam, 'Grad-CAM', shape=(None, None), probability=True)
     heat = Image.fromarray(np.uint8(np.asarray(cam) * 255)).resize(size, Image.Resampling.BILINEAR)
     values = np.asarray(heat, dtype=np.float32) / 255
-    threshold = max(.55, float(np.quantile(values, .82)))
-    hotspot = np.uint8(values >= threshold) * 255
-    mask = Image.fromarray(hotspot, mode='L')
     field = np.ones(values.shape, dtype=bool) if source_image is None else retinal_field_mask(source_image, size)
-    inside = (hotspot > 0) & field
-    mask = Image.fromarray(np.uint8(inside) * 255, mode='L')
-    expanded = (np.asarray(mask.filter(ImageFilter.MaxFilter(13))) > 0) & field
-    contracted = (np.asarray(mask.filter(ImageFilter.MinFilter(7))) > 0) & field
-    boundary = expanded & ~contracted
-
     rgba = np.zeros((*values.shape, 4), dtype=np.uint8)
-    rgba[expanded] = (255, 205, 55, 34)
-    rgba[inside, 0] = 255
-    rgba[inside, 1] = 145
-    rgba[inside, 2] = 35
-    rgba[inside, 3] = np.uint8(42 + values[inside] * 58)
-    rgba[boundary] = (255, 232, 86, 245)
+
+    # Absolute floors stop a mostly-zero CAM from turning the entire retina
+    # into a hotspot; quantiles adapt the tiers to each normalized explanation.
+    tiers = (
+        (max(.45, float(np.quantile(values, .74))), (53, 212, 255), 18, 205),
+        (max(.65, float(np.quantile(values, .86))), (255, 194, 51), 28, 235),
+        (max(.82, float(np.quantile(values, .94))), (255, 55, 95), 42, 255),
+    )
+    for threshold, colour, fill_alpha, boundary_alpha in tiers:
+        inside = (values >= threshold) & field
+        mask = Image.fromarray(np.uint8(inside) * 255, mode='L')
+        expanded = (np.asarray(mask.filter(ImageFilter.MaxFilter(11))) > 0) & field
+        contracted = (np.asarray(mask.filter(ImageFilter.MinFilter(5))) > 0) & field
+        boundary = expanded & ~contracted
+        rgba[expanded, :3] = colour
+        rgba[expanded, 3] = fill_alpha
+        rgba[boundary, :3] = colour
+        rgba[boundary, 3] = boundary_alpha
+
     rgba[~field] = 0
     return Image.fromarray(rgba, mode='RGBA')
 

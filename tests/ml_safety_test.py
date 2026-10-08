@@ -104,6 +104,18 @@ class Safety(unittest.TestCase):
         self.assertGreater(int(overlay[..., 3].max()), 200)
         self.assertLess(np.count_nonzero(overlay[..., 3]), 64 * 64)
 
+    def test_attention_overlay_uses_three_relative_influence_colours(self):
+        from gradcam import render_attention_overlay
+        cam = np.zeros((16, 16), dtype=np.float32)
+        cam[2:14, 2:14] = .5
+        cam[5:12, 5:12] = .72
+        cam[7:10, 7:10] = 1
+        overlay = np.asarray(render_attention_overlay(cam, (128, 128)))
+        visible_colours = set(map(tuple, overlay[overlay[..., 3] > 150, :3]))
+        self.assertIn((53, 212, 255), visible_colours)
+        self.assertIn((255, 194, 51), visible_colours)
+        self.assertIn((255, 55, 95), visible_colours)
+
     def test_attention_never_marks_outside_retinal_field(self):
         from gradcam import render_attention_overlay, retinal_field_mask
         for name, source in (

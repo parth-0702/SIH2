@@ -151,7 +151,11 @@ def build_pdf(case: dict, output_target: Union[str, io.BytesIO], photo_bytes: Op
             image_cells.append([Spacer(1, 35 * mm), p('Submitted photograph unavailable', 'Caption')])
         if photo_bytes and heatmap_bytes and is_trained_output:
             combined = _composite_attention(photo_bytes, heatmap_bytes)
-            image_cells.append([_image_flowable(combined), Spacer(1, 2 * mm), p('Outlined Grad-CAM attention - predicted-grade influence, not lesion boundaries', 'Caption')])
+            if case.get('explanation_type') == 'retina_bounded_gradcam_v2':
+                attention_caption = 'Grad-CAM relative influence: magenta = highest, amber = high, cyan = supporting. Not lesion boundaries or disease severity.'
+            else:
+                attention_caption = 'Outlined Grad-CAM attention - predicted-grade influence, not lesion boundaries'
+            image_cells.append([_image_flowable(combined), Spacer(1, 2 * mm), p(attention_caption, 'Caption')])
         elif heatmap_bytes:
             image_cells.append([_image_flowable(heatmap_bytes), Spacer(1, 2 * mm), p('Attention image (source photograph unavailable for composite)', 'Caption')])
         else:

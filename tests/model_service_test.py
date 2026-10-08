@@ -29,12 +29,12 @@ class ModelServiceTest(unittest.TestCase):
             "attention": attention_data_url(),
             "modelVersion": "efficientnet-b4:abc123",
             "classProbabilities": {"0": 0.05, "1": 0.07, "2": 0.73, "3": 0.10, "4": 0.05},
-            "attentionMethod": "retina_bounded_gradcam",
+            "attentionMethod": "retina_bounded_gradcam_v2",
             "lesionAwareGrading": False,
             "calibrated": False,
         })
         self.assertEqual(result["grade"], 2)
-        self.assertEqual(result["explanation_type"], "retina_bounded_gradcam")
+        self.assertEqual(result["explanation_type"], "retina_bounded_gradcam_v2")
         self.assertFalse(result["lesion_aware_grading"])
         self.assertTrue(result["heatmap_bytes"].startswith(b"\x89PNG"))
 
