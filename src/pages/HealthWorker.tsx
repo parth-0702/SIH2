@@ -6,7 +6,6 @@ import { useAuth } from '../auth-context';
 import { api, type Case, ApiError } from '../api';
 import ClinicalCaseQueue from '../components/ClinicalCaseQueue';
 import { WorkspaceIcon } from '../components/WorkspaceIcon';
-import SimulationPanel from '../components/SimulationPanel';
 import CaseResultCard from '../components/CaseResultCard';
 import HealthWorkerProfile from '../components/HealthWorkerProfile';
 
@@ -14,7 +13,7 @@ export default function HealthWorker() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const isProfile = useLocation().pathname === '/health-worker/profile';
-  const [tab, setTab] = useState<'new' | 'cases' | 'simulate'>('cases');
+  const [tab, setTab] = useState<'new' | 'cases'>('cases');
   const [cases, setCases] = useState<Case[]>([]);
   const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -201,13 +200,6 @@ export default function HealthWorker() {
             onClick={() => { setTab('new'); setSubmitResult(null); if (isProfile) navigate('/health-worker'); }}
           >
             <WorkspaceIcon name="plus" /> New Screening
-          </button>
-          <button
-            aria-current={!isProfile && tab === 'simulate' ? 'page' : undefined}
-            className={!isProfile && tab === 'simulate' ? 'active' : ''}
-            onClick={() => { setTab('simulate'); if (isProfile) navigate('/health-worker'); }}
-          >
-            <WorkspaceIcon name="routing" /> Routing Simulation
           </button>
           <button
             aria-current={isProfile ? 'page' : undefined}
@@ -402,7 +394,6 @@ export default function HealthWorker() {
           </div>
         )}
 
-        {tab === 'simulate' && <SimulationPanel onChange={refresh} />}
           </>
         )}
       </main>

@@ -104,17 +104,7 @@ const {spawn}=require('node:child_process');
     await doc.locator('#doc-submit-review').click();
     await doc.getByRole('dialog').getByText('Referred',{exact:true}).waitFor();
     await hw.getByRole('button').filter({hasText:'Browser Referral Patient'}).filter({hasText:'Referred'}).waitFor({timeout:22000});
-    await hw.getByRole('button',{name:'Routing Simulation'}).click();
-    await hw.locator('#sim-run-btn').click();
-    await hw.getByText('Distribution by Doctor',{exact:true}).waitFor({timeout:30000});
-    await hw.screenshot({path:path.join(out,'simulation.png')});
-    await hw.reload();
-    await hw.getByRole('button',{name:'Routing Simulation'}).click();
-    assert.equal(await hw.locator('#sim-clear-btn').isEnabled(),true);
-    const clear=hw.waitForResponse(r=>r.url().endsWith('/api/simulate/clear')&&r.status()===200);
-    await hw.locator('#sim-clear-btn').click();await clear;
-    await hw.getByRole('button',{name:'My Cases'}).click();
-    await hw.waitForFunction(()=>!document.body.innerText.includes('Simulated Patient'));
+
     await hw.setViewportSize({width:390,height:844});
     await hw.screenshot({path:path.join(out,'mobile-cases.png'),fullPage:true});
     assert.equal(await hw.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'Mobile page overflow');
