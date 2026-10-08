@@ -28,6 +28,8 @@ services:
         value: "90"
       - key: JWT_EXPIRY_HOURS
         value: "12"
+      - key: PUBLIC_APP_URL
+        value: https://netrascreen.vercel.app
       - key: GEOCODING_BASE_URL
         value: https://nominatim.openstreetmap.org
       - key: GEOCODING_USER_AGENT

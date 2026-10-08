@@ -1,6 +1,26 @@
-export function LogoLoader({ label = 'Loading your workspace…', fullscreen = false, dark = false }: {
-  label?: string; fullscreen?: boolean; dark?: boolean;
+import { useEffect, useState } from 'react';
+
+export function LogoLoader({ label = 'Loading your workspace…', labels, fullscreen = false, dark = false }: {
+  label?: string; labels?: readonly string[]; fullscreen?: boolean; dark?: boolean;
 }) {
+  const messages = labels?.length ? labels : [label];
+  const [messageIndex, setMessageIndex] = useState(0);
+
+  useEffect(() => {
+    setMessageIndex(0);
+    if (messages.length < 2) return;
+    const timer = window.setInterval(() => {
+      setMessageIndex(current => {
+        if (current >= messages.length - 1) {
+          window.clearInterval(timer);
+          return current;
+        }
+        return current + 1;
+      });
+    }, 1250);
+    return () => window.clearInterval(timer);
+  }, [label, labels]);
+
   return <div className={`logo-loader${fullscreen ? ' logo-loader-fullscreen' : ''}${dark ? ' logo-loader-dark' : ''}`} role="status" aria-live="polite" aria-busy="true">
     <div className="logo-loader-emblem" aria-hidden="true">
       <svg viewBox="0 0 80 80" fill="none">
@@ -14,7 +34,7 @@ export function LogoLoader({ label = 'Loading your workspace…', fullscreen = f
       </svg>
     </div>
     <b className="logo-loader-wordmark">netra<span>screen</span></b>
-    <p>{label}</p>
+    <p key={messageIndex} className="logo-loader-message">{messages[messageIndex]}</p>
     <div className="logo-loader-track" aria-hidden="true"><i /></div>
   </div>;
 }

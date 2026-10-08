@@ -11,10 +11,12 @@ import './dash.css';
 import './clinical-workspace.css';
 import './workspace-polish.css';
 import './brand.css';
+import './scan-report.css';
 
 const HealthWorker = lazy(() => import('./pages/HealthWorker'));
 const RetinaViewer = lazy(() => import('./pages/RetinaViewer'));
 const Doctor = lazy(() => import('./pages/Doctor'));
+const ScanReport = lazy(() => import('./pages/ScanReport'));
 
 function RequireRole({ role, children }: { role: string; children: React.ReactNode }) {
   const { user, loading, error, retrySession } = useAuth();
@@ -28,6 +30,7 @@ function RequireRole({ role, children }: { role: string; children: React.ReactNo
 const router = createBrowserRouter([
   { path: '/', element: <App /> },
   { path: '/login', element: <Login /> },
+  { path: '/scan/:token', element: <Suspense fallback={<LogoLoader fullscreen label="Verifying your report…" />}><ScanReport /></Suspense> },
   {
     path: '/health-worker',
     element: (

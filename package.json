@@ -4,12 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
+    "dev": "vite --host 0.0.0.0",
     "backend": "services\\backend\\.venv\\Scripts\\python.exe services/backend/app.py",
     "setup:ml": "python -m venv services\\ml\\.venv && services\\ml\\.venv\\Scripts\\python.exe -m pip install -r services/ml/requirements.txt",
     "ml": "services\\ml\\.venv\\Scripts\\python.exe -m uvicorn --app-dir services/ml app:app --host 127.0.0.1 --port 5002",
     "build": "tsc -b && vite build",
-    "preview": "vite preview --host 127.0.0.1",
+    "preview": "vite preview --host 0.0.0.0",
     "test": "node --experimental-strip-types --test --test-isolation=none tests/domain.test.mjs"
   },
   "dependencies": {

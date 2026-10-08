@@ -68,6 +68,10 @@ else:
         "http://localhost:4173",
     ]
 
+# Public frontend origin embedded in signed report QR codes. The URL contains a
+# cryptographically signed bearer token; never use a raw case id here.
+PUBLIC_APP_URL = os.getenv("PUBLIC_APP_URL", "http://127.0.0.1:5173").strip().rstrip("/")
+
 # ── Competition / Demo Mutation Controls ────────────────────────────────────
 # In production, simulation mutations (e.g. generating 100 fake cases) are disabled by default
 # unless explicitly opted into via ALLOW_DEMO_MUTATIONS=true or COMPETITION_MODE=true.

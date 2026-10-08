@@ -14,6 +14,8 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
+from reportlab.graphics.barcode.qr import QrCodeWidget
+from reportlab.graphics.shapes import Circle, Drawing, Path
 from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from config import BLUR_THRESHOLD, BRIGHTNESS_MAX, BRIGHTNESS_MIN, GRADE_LABELS, RETINA_CIRCLE_MIN_RATIO
@@ -30,6 +32,97 @@ GRADE_COLORS = {
     2: colors.HexColor('#A5652A'), 3: colors.HexColor('#A34452'),
     4: colors.HexColor('#8B2940'),
 }
+
+
+def _brand_symbol(size=16 * mm) -> Drawing:
+    """Vector reproduction of public/brand/netra-symbol.svg."""
+    drawing = Drawing(size, size)
+    scale = size / 64
+    upper = Path()
+    upper.moveTo(6 * scale, 32 * scale)
+    upper.curveTo(13 * scale, 21 * scale, 22 * scale, 15 * scale, 32 * scale, 15 * scale)
+    upper.curveTo(40 * scale, 15 * scale, 47 * scale, 18 * scale, 53 * scale, 25 * scale)
+    upper.strokeColor = colors.HexColor('#62B7A4')
+    upper.strokeWidth = 4.5 * scale
+    upper.fillColor = None
+    upper.strokeLineCap = 1
+    lower = Path()
+    lower.moveTo(58 * scale, 32 * scale)
+    lower.curveTo(51 * scale, 43 * scale, 42 * scale, 49 * scale, 32 * scale, 49 * scale)
+    lower.curveTo(24 * scale, 49 * scale, 17 * scale, 46 * scale, 11 * scale, 39 * scale)
+    lower.strokeColor = colors.HexColor('#358D82')
+    lower.strokeWidth = 4.5 * scale
+    lower.fillColor = None
+    lower.strokeLineCap = 1
+    drawing.add(upper)
+    drawing.add(lower)
+    drawing.add(Circle(32 * scale, 32 * scale, 10.5 * scale, fillColor=None,
+                       strokeColor=colors.HexColor('#62B7A4'), strokeWidth=4 * scale))
+    drawing.add(Circle(32 * scale, 32 * scale, 6 * scale, fillColor=colors.HexColor('#358D82'), strokeColor=None))
+    drawing.add(Circle(35 * scale, 29 * scale, 2.5 * scale, fillColor=colors.HexColor('#EAF9F2'), strokeColor=None))
+    drawing.add(Circle(57 * scale, 20 * scale, 3 * scale, fillColor=colors.HexColor('#62B7A4'), strokeColor=None))
+    return drawing
+
+
+def _draw_watermark(canvas):
+    """Draw a complete low-contrast brand lockup above page content."""
+    canvas.saveState()
+    canvas.translate(A4[0] / 2, A4[1] / 2)
+    canvas.rotate(32)
+    pale = colors.HexColor('#6FA79E')
+    canvas.setStrokeColor(pale)
+    canvas.setFillColor(pale)
+    if hasattr(canvas, 'setFillAlpha'):
+        canvas.setFillAlpha(.07)
+    if hasattr(canvas, 'setStrokeAlpha'):
+        canvas.setStrokeAlpha(.07)
+    canvas.setLineCap(1)
+
+    size = 27 * mm
+    scale = size / 64
+    canvas.saveState()
+    canvas.translate(-72 * mm, -11 * mm)
+    canvas.scale(scale, scale)
+    path = canvas.beginPath()
+    path.moveTo(6, 32)
+    path.curveTo(13, 21, 22, 15, 32, 15)
+    path.curveTo(40, 15, 47, 18, 53, 25)
+    canvas.setLineWidth(4.5)
+    canvas.drawPath(path, stroke=1, fill=0)
+    path = canvas.beginPath()
+    path.moveTo(58, 32)
+    path.curveTo(51, 43, 42, 49, 32, 49)
+    path.curveTo(24, 49, 17, 46, 11, 39)
+    canvas.drawPath(path, stroke=1, fill=0)
+    canvas.circle(32, 32, 10.5, stroke=1, fill=0)
+    canvas.circle(32, 32, 6, stroke=0, fill=1)
+    canvas.circle(57, 20, 3, stroke=0, fill=1)
+    canvas.restoreState()
+
+    word_x = -37 * mm
+    baseline = -2.5 * mm
+    canvas.setFont('Helvetica-Bold', 37)
+    canvas.drawString(word_x, baseline, 'netra')
+    netra_width = canvas.stringWidth('netra', 'Helvetica-Bold', 37)
+    canvas.setFont('Helvetica', 37)
+    canvas.drawString(word_x + netra_width, baseline, 'screen')
+    canvas.setFont('Helvetica-Bold', 8)
+    canvas.drawCentredString(12 * mm, -11 * mm, 'VERIFIED RETINAL SCREENING REPORT')
+    canvas.restoreState()
+
+
+class _WatermarkedDocTemplate(SimpleDocTemplate):
+    def afterPage(self):
+        _draw_watermark(self.canv)
+
+
+def _qr_code(value: str, size=21 * mm) -> Drawing:
+    widget = QrCodeWidget(value)
+    x1, y1, x2, y2 = widget.getBounds()
+    width, height = x2 - x1, y2 - y1
+    drawing = Drawing(size, size, transform=[size / width, 0, 0, size / height, 0, 0])
+    drawing.add(widget)
+    return drawing
 
 
 def _format_timestamp(value) -> str:
@@ -68,7 +161,7 @@ def _image_flowable(raw: bytes, max_width=78 * mm, max_height=56 * mm) -> Image:
 
 
 def build_pdf(case: dict, output_target: Union[str, io.BytesIO], photo_bytes: Optional[bytes] = None,
-              heatmap_bytes: Optional[bytes] = None) -> Union[str, io.BytesIO]:
+              heatmap_bytes: Optional[bytes] = None, verify_url: Optional[str] = None) -> Union[str, io.BytesIO]:
     is_trained_output = case.get('model_mode') == 'trained'
     grade = case.get('ai_grade')
     grade_color = GRADE_COLORS.get(grade, MUTED)
@@ -86,17 +179,32 @@ def build_pdf(case: dict, output_target: Union[str, io.BytesIO], photo_bytes: Op
     styles.add(ParagraphStyle('GradeValue', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=25, leading=27, textColor=grade_color))
     styles.add(ParagraphStyle('GradeLabel', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=11, leading=14, textColor=INK))
     styles.add(ParagraphStyle('Caption', parent=styles['Normal'], fontSize=7.3, leading=10, textColor=MUTED, alignment=1))
+    styles.add(ParagraphStyle('BrandWhite', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=19, leading=20, textColor=colors.white))
+    styles.add(ParagraphStyle('HeaderTitle', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=11, leading=14, textColor=colors.white, alignment=2))
+    styles.add(ParagraphStyle('HeaderMeta', parent=styles['Normal'], fontSize=6.7, leading=9.5, textColor=colors.HexColor('#D9F1EC'), alignment=2))
+    styles.add(ParagraphStyle('QRCaption', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=5.8, leading=7, textColor=INK, alignment=1))
+    styles.add(ParagraphStyle('TableHeader', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=7.2, leading=9, textColor=colors.white))
 
     def p(value, style='BodyTextSmall'):
         text = value if value not in (None, '') else 'Not recorded'
         return Paragraph(escape(str(text)), styles[style])
 
-    story = []
-    brand = Table([[Paragraph('NETRA<font color="#5E9B91">SCREEN</font>', styles['Brand']), p('RETINAL SCREENING SUPPORT', 'Meta')]], colWidths=[105 * mm, 69 * mm])
-    brand.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('ALIGN', (1, 0), (1, 0), 'RIGHT'), ('LINEBELOW', (0, 0), (-1, -1), 1, TEAL), ('BOTTOMPADDING', (0, 0), (-1, -1), 7)]))
-    story.extend([brand, Spacer(1, 7 * mm), p('Screening case report', 'ReportTitle')])
     generated = datetime.datetime.now(datetime.timezone.utc).strftime('%d %b %Y, %H:%M UTC')
-    story.extend([p(f'Case {case.get("id", "Not recorded")}  |  Generated {generated}', 'Meta'), Spacer(1, 5 * mm)])
+    story = []
+    lockup = Table([[_brand_symbol(), Paragraph('<b>netra</b><font name="Helvetica" color="#98BCB7">screen</font><br/><font size="6.8" color="#D8EDE8">AI RETINAL SCREENING</font>', styles['BrandWhite'])]], colWidths=[18 * mm, 83 * mm])
+    lockup.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('LEFTPADDING', (0, 0), (-1, -1), 0), ('RIGHTPADDING', (0, 0), (-1, -1), 3), ('TOPPADDING', (0, 0), (-1, -1), 0), ('BOTTOMPADDING', (0, 0), (-1, -1), 0)]))
+    report_meta = [Paragraph('RETINAL SCREENING REPORT', styles['HeaderTitle']), Paragraph(f'Report ID: {str(case.get("id", ""))[:8].upper()}<br/>Generated: {generated}', styles['HeaderMeta'])]
+    qr_cell = [_qr_code(verify_url) if verify_url else Spacer(1, 18 * mm), Paragraph('SCAN VERIFIED REPORT', styles['QRCaption'])]
+    header = Table([[lockup, report_meta, qr_cell]], colWidths=[103 * mm, 46 * mm, 25 * mm], rowHeights=[31 * mm])
+    header.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (1, 0), TEAL_DARK), ('BACKGROUND', (2, 0), (2, 0), colors.white),
+        ('BOX', (0, 0), (-1, -1), .7, TEAL_DARK), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('ALIGN', (1, 0), (1, 0), 'RIGHT'), ('ALIGN', (2, 0), (2, 0), 'CENTER'),
+        ('LEFTPADDING', (0, 0), (0, 0), 8), ('RIGHTPADDING', (1, 0), (1, 0), 8),
+        ('LEFTPADDING', (2, 0), (2, 0), 2), ('RIGHTPADDING', (2, 0), (2, 0), 2),
+        ('TOPPADDING', (0, 0), (-1, -1), 4), ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+    ]))
+    story.extend([header, Spacer(1, 5 * mm)])
 
     status = str(case.get('status') or 'Pending')
     confidence = case.get('ai_confidence')
@@ -137,8 +245,27 @@ def build_pdf(case: dict, output_target: Union[str, io.BytesIO], photo_bytes: Op
     detail_table.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('GRID', (0, 0), (-1, -1), .45, LINE), ('ROWBACKGROUNDS', (0, 0), (-1, -1), [colors.white, PANEL]), ('LEFTPADDING', (0, 0), (-1, -1), 7), ('RIGHTPADDING', (0, 0), (-1, -1), 7), ('TOPPADDING', (0, 0), (-1, -1), 7), ('BOTTOMPADDING', (0, 0), (-1, -1), 7)]))
     story.append(detail_table)
 
+    story.append(p('AI retinal screening panel', 'Section'))
+    screening_rows = [[p('TEST / CHECK', 'TableHeader'), p('RESULT', 'TableHeader'), p('INTERPRETATION', 'TableHeader'), p('REFERENCE', 'TableHeader')]]
+    screening_rows.extend([
+        [p('Diabetic retinopathy grade'), p(f'Grade {grade}' if grade is not None else 'Unavailable', 'FieldValue'), p(GRADE_LABELS.get(grade, 'Unknown'), 'FieldValue'), p('Grade 0-4', 'SmallMuted')],
+        [p('Model confidence'), p(confidence_text, 'FieldValue'), p('Uncalibrated model score' if is_trained_output and not case.get('model_calibrated') else 'Model score', 'SmallMuted'), p('Not a disease probability', 'SmallMuted')],
+        [p('Focus quality'), p(f'{case.get("qc_blur"):.1f}' if case.get('qc_blur') is not None else 'Not measured', 'FieldValue'), p('Pass' if case.get('qc_blur') is not None and case.get('qc_blur') >= BLUR_THRESHOLD else 'Review', 'FieldValue'), p(f'>= {BLUR_THRESHOLD:.0f}', 'SmallMuted')],
+        [p('Mean brightness'), p(f'{case.get("qc_brightness"):.1f}' if case.get('qc_brightness') is not None else 'Not measured', 'FieldValue'), p('Pass' if case.get('qc_brightness') is not None and BRIGHTNESS_MIN <= case.get('qc_brightness') <= BRIGHTNESS_MAX else 'Review', 'FieldValue'), p(f'{BRIGHTNESS_MIN:.0f}-{BRIGHTNESS_MAX:.0f}', 'SmallMuted')],
+        [p('Retinal field coverage'), p(f'{case.get("qc_circle"):.1%}' if case.get('qc_circle') is not None else 'Not measured', 'FieldValue'), p('Pass' if case.get('qc_circle') is not None and case.get('qc_circle') >= RETINA_CIRCLE_MIN_RATIO else 'Review', 'FieldValue'), p(f'>= {RETINA_CIRCLE_MIN_RATIO:.0%}', 'SmallMuted')],
+        [p('Clinical review'), p(status, 'FieldValue'), p('Doctor grade recorded' if case.get('doctor_grade') is not None else 'Awaiting doctor decision', 'FieldValue'), p('Required', 'SmallMuted')],
+    ])
+    screening_table = Table(screening_rows, colWidths=[55 * mm, 31 * mm, 58 * mm, 30 * mm], repeatRows=1)
+    screening_table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), TEAL_DARK), ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+        ('GRID', (0, 0), (-1, -1), .45, LINE), ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, PANEL]),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('LEFTPADDING', (0, 0), (-1, -1), 6),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 6), ('TOPPADDING', (0, 0), (-1, -1), 5),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+    ]))
+    story.append(screening_table)
+
     if not case.get('simulated'):
-        story.append(p('Retinal image and model attention', 'Section'))
         image_cells = []
         if photo_bytes:
             photo_caption = ('Enhanced derivative selected for inference; original preserved separately'
@@ -162,7 +289,7 @@ def build_pdf(case: dict, output_target: Union[str, io.BytesIO], photo_bytes: Op
             image_cells.append([Spacer(1, 35 * mm), p('Grad-CAM attention unavailable', 'Caption')])
         images_table = Table([image_cells], colWidths=[87 * mm, 87 * mm])
         images_table.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('ALIGN', (0, 0), (-1, -1), 'CENTER'), ('BOX', (0, 0), (-1, -1), .5, LINE), ('INNERGRID', (0, 0), (-1, -1), .5, LINE), ('TOPPADDING', (0, 0), (-1, -1), 7), ('BOTTOMPADDING', (0, 0), (-1, -1), 7)]))
-        story.append(KeepTogether(images_table))
+        story.append(KeepTogether([p('Retinal image and model attention', 'Section'), images_table]))
 
         quality_values = [
             ('Focus score', case.get('qc_blur'), lambda x: x >= BLUR_THRESHOLD, lambda x: f'{x:.1f}'),
@@ -208,15 +335,17 @@ def build_pdf(case: dict, output_target: Union[str, io.BytesIO], photo_bytes: Op
         canvas.setTitle(f'Netra-Screen report - {case.get("id", "case")}')
         canvas.setStrokeColor(LINE)
         canvas.line(18 * mm, 15 * mm, 192 * mm, 15 * mm)
-        canvas.setFont('Helvetica', 7.5)
+        canvas.setFont('Helvetica', 6.5)
         canvas.setFillColor(MUTED)
-        canvas.drawString(18 * mm, 10 * mm, 'NETRA-SCREEN  |  Screening support - doctor review required')
+        canvas.drawString(18 * mm, 10 * mm, 'NETRA-SCREEN  |  NOT A DIAGNOSIS')
+        if verify_url:
+            canvas.drawCentredString(112 * mm, 10 * mm, 'Scan QR for the interactive verified report')
         canvas.drawRightString(192 * mm, 10 * mm, f'Page {doc.page}')
         canvas.restoreState()
 
-    doc = SimpleDocTemplate(output_target, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm,
-                            topMargin=14 * mm, bottomMargin=20 * mm,
-                            title=f'Netra-Screen report - {case.get("id", "case")}', author='Netra-Screen')
+    doc = _WatermarkedDocTemplate(output_target, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm,
+                                  topMargin=14 * mm, bottomMargin=20 * mm,
+                                  title=f'Netra-Screen report - {case.get("id", "case")}', author='Netra-Screen')
     doc.build(story, onFirstPage=decorate_page, onLaterPages=decorate_page)
     if isinstance(output_target, io.BytesIO):
         output_target.seek(0)

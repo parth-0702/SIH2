@@ -1,0 +1,124 @@
+import { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { api, type PublicReport } from '../api';
+import { GRADE_COLORS } from '../dash-utils';
+
+const GRADE_NAMES_HI: Record<number, string> = {
+  0: 'डायबिटिक रेटिनोपैथी नहीं', 1: 'हल्की', 2: 'मध्यम', 3: 'गंभीर', 4: 'प्रोलिफेरेटिव',
+};
+
+function formatDate(value?: string) {
+  if (!value) return '—';
+  return new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+}
+
+export default function ScanReport() {
+  const { token = '' } = useParams();
+  const [report, setReport] = useState<PublicReport | null>(null);
+  const [error, setError] = useState('');
+  const [intro, setIntro] = useState(true);
+  const [language, setLanguage] = useState<'en' | 'hi'>('en');
+  const [reveal, setReveal] = useState(52);
+
+  useEffect(() => {
+    let active = true;
+    api.public.report(token).then(data => { if (active) setReport(data); })
+      .catch(err => { if (active) { setError(err instanceof Error ? err.message : 'Report verification failed.'); setIntro(false); } });
+    const timer = window.setTimeout(() => setIntro(false), 3400);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [token]);
+
+  if (error) return <main className="scan-error"><div className="scan-error-mark">!</div><h1>Report could not be verified</h1><p>{error}</p><small>Check that the complete QR link was opened.</small></main>;
+
+  if (intro || !report) return (
+    <main className="scan-cinematic" aria-live="polite">
+      <div className="scan-stars" aria-hidden="true" />
+      <div className="scan-orbit" aria-hidden="true"><i /><i /><i /><span /></div>
+      <div className="scan-cinematic-copy">
+        <span>NETRASCREEN SECURE REPORT</span>
+        <h1>{report ? 'Authenticity confirmed' : 'Verifying retinal report'}</h1>
+        <p>{report ? `Report ${report.report_id} · Cryptographic signature valid` : 'Reading the report signature and retrieving the screening record…'}</p>
+        <div className="scan-cinematic-line"><i /></div>
+      </div>
+      {report && <button onClick={() => setIntro(false)}>Enter report ↗</button>}
+    </main>
+  );
+
+  const grade = report.ai_grade ?? 0;
+  const gradeColor = GRADE_COLORS[grade] ?? '#6aa99e';
+  const photoUrl = api.public.imageUrl(token, 'photo');
+  const heatmapUrl = api.public.imageUrl(token, 'heatmap');
+  const hi = language === 'hi';
+  const quality = [
+    { label: hi ? 'फोकस स्कोर' : 'Focus score', value: report.qc_blur?.toFixed(1) ?? '—', note: hi ? 'छवि की स्पष्टता' : 'Image sharpness' },
+    { label: hi ? 'औसत चमक' : 'Mean brightness', value: report.qc_brightness?.toFixed(1) ?? '—', note: hi ? 'एक्सपोज़र स्तर' : 'Exposure level' },
+    { label: hi ? 'रेटिनल क्षेत्र' : 'Retinal field', value: report.qc_circle == null ? '—' : `${(report.qc_circle * 100).toFixed(1)}%`, note: hi ? 'दृश्य कवरेज' : 'Visible coverage' },
+  ];
+
+  return (
+    <main className="scan-report-page">
+      <nav className="scan-report-nav">
+        <div className="scan-report-logo"><span>◉</span><b>netra<em>screen</em></b></div>
+        <div className="scan-verified-pill"><i>✓</i> {hi ? 'सत्यापित रिपोर्ट' : 'Verified report'} · {report.report_id}</div>
+        <button onClick={() => setLanguage(hi ? 'en' : 'hi')}>{hi ? 'English' : 'हिंदी'}</button>
+      </nav>
+
+      <header className="scan-report-hero">
+        <div>
+          <span className="scan-eyebrow">{hi ? 'एआई रेटिनल स्क्रीनिंग परिणाम' : 'AI RETINAL SCREENING RESULT'}</span>
+          <h1>{hi ? `${report.patient_name} की आँखों की रिपोर्ट` : `${report.patient_name}'s eye report`}</h1>
+          <p>{hi ? 'समझने योग्य परिणाम, सुरक्षित सत्यापन और डॉक्टर की समीक्षा—एक ही स्थान पर।' : 'A clear result, secure verification and doctor review—all in one place.'}</p>
+          <dl className="scan-patient-meta">
+            <div><dt>{hi ? 'आयु' : 'Age'}</dt><dd>{report.patient_age}</dd></div>
+            <div><dt>{hi ? 'स्थान' : 'Place'}</dt><dd>{report.patient_place}</dd></div>
+            <div><dt>{hi ? 'जमा किया' : 'Submitted'}</dt><dd>{formatDate(report.submitted_at)}</dd></div>
+          </dl>
+        </div>
+        <div className="scan-grade-orb" style={{ '--grade': gradeColor } as React.CSSProperties}>
+          <span>{hi ? 'स्क्रीनिंग ग्रेड' : 'SCREENING GRADE'}</span><strong>{grade}</strong>
+          <b>{hi ? GRADE_NAMES_HI[grade] : report.grade_label}</b>
+          <small>{report.ai_confidence == null ? '—' : `${(report.ai_confidence * 100).toFixed(1)}%`} {hi ? 'मॉडल स्कोर' : 'model score'}</small>
+        </div>
+      </header>
+
+      {report.urgent && <div className="scan-urgent">{hi ? 'शीघ्र डॉक्टर समीक्षा के लिए चिह्नित' : 'Flagged for prompt doctor review'} <span>{hi ? 'यह निदान नहीं है' : 'This is not a diagnosis'}</span></div>}
+
+      <section className="scan-visual-section">
+        <div className="scan-section-heading"><span>01</span><div><h2>{hi ? 'मॉडल ने क्या देखा' : 'What the model looked at'}</h2><p>{hi ? 'स्लाइडर को खींचकर मूल छवि और एआई ध्यान दृश्य की तुलना करें।' : 'Drag the slider to compare the original image with the AI attention view.'}</p></div></div>
+        <div className="scan-comparison">
+          <div className="scan-comparison-frame">
+            {report.has_photo ? <img src={photoUrl} alt="Original retinal photograph" /> : <div className="scan-no-image">No retinal image available</div>}
+            {report.has_heatmap && <div className="scan-heatmap-layer" style={{ clipPath: `inset(0 ${100 - reveal}% 0 0)` }}><img src={heatmapUrl} alt="Grad-CAM model attention overlay" /></div>}
+            <div className="scan-divider" style={{ left: `${reveal}%` }}><i /></div>
+            <span className="scan-image-label original">{hi ? 'मूल' : 'ORIGINAL'}</span><span className="scan-image-label attention">{hi ? 'एआई ध्यान' : 'AI ATTENTION'}</span>
+          </div>
+          <input type="range" min="5" max="95" value={reveal} onChange={e => setReveal(Number(e.target.value))} aria-label="Compare original image with AI attention" />
+          <p className="scan-attention-note">{hi ? 'रंग केवल मॉडल के सापेक्ष प्रभाव को दिखाते हैं—बीमारी की सीमा या निदान नहीं।' : 'Colours show relative model influence only—not lesion boundaries, disease severity or a diagnosis.'}</p>
+        </div>
+      </section>
+
+      <section className="scan-data-grid">
+        <article className="scan-panel">
+          <div className="scan-section-heading compact"><span>02</span><div><h2>{hi ? 'छवि गुणवत्ता' : 'Image quality'}</h2><p>{report.qc_message}</p></div></div>
+          <div className="scan-quality-grid">{quality.map(item => <div key={item.label}><span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></div>)}</div>
+        </article>
+        <article className="scan-panel">
+          <div className="scan-section-heading compact"><span>03</span><div><h2>{hi ? 'डॉक्टर समीक्षा' : 'Doctor review'}</h2><p>{hi ? 'एआई परिणाम के बाद मानवीय नैदानिक निर्णय।' : 'Human clinical decision following the AI screening output.'}</p></div></div>
+          <div className="scan-doctor-status"><i className={report.status.toLowerCase()}>{report.status === 'Pending' ? '···' : '✓'}</i><div><span>{report.status}</span><strong>{report.doctor_name}</strong><small>{report.doctor_place}</small></div></div>
+          {report.doctor_grade != null && <p className="scan-doctor-grade">{hi ? 'डॉक्टर ग्रेड' : 'Doctor grade'} <b>{report.doctor_grade} · {hi ? GRADE_NAMES_HI[report.doctor_grade] : report.doctor_grade_label}</b></p>}
+          {report.doctor_note && <blockquote>{report.doctor_note}</blockquote>}
+        </article>
+      </section>
+
+      <section className="scan-model-card">
+        <div><span>{hi ? 'सत्यापन' : 'AUTHENTICITY'}</span><h2>Cryptographically verified</h2><p>{hi ? 'यह लिंक NetraScreen द्वारा हस्ताक्षरित है। बदला हुआ रिपोर्ट लिंक सत्यापन में विफल होगा।' : 'This link is signed by NetraScreen. Any altered report link fails verification.'}</p></div>
+        <dl><div><dt>{hi ? 'मॉडल' : 'Model'}</dt><dd>{report.model_version ?? 'Not recorded'}</dd></div><div><dt>{hi ? 'अद्यतन' : 'Last updated'}</dt><dd>{formatDate(report.updated_at)}</dd></div></dl>
+      </section>
+
+      <div className="scan-report-actions">
+        <a className="scan-primary-action" href={api.public.pdfUrl(token)}>{hi ? 'सत्यापित PDF डाउनलोड करें' : 'Download verified PDF'} <span>↓</span></a>
+        <p>{hi ? 'स्क्रीनिंग सहायता उपकरण। निदान नहीं। अंतिम निर्णय डॉक्टर लेते हैं।' : 'Screening support tool. Not a diagnosis. The doctor makes the final decision.'}</p>
+      </div>
+    </main>
+  );
+}

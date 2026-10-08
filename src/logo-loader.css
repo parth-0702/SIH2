@@ -12,6 +12,7 @@
 .logo-loader-dark .logo-loader-wordmark span { color: #98bcb7; }
 .logo-loader p { margin: 14px 0 0; font-size: 12px; color: #68817e; line-height: 1.6; text-align: center; }
 .logo-loader-dark p { color: #9ab5b3; }
+.logo-loader-message { animation: loader-message-in .28s ease-out; }
 .logo-loader-track { margin-top: 24px; width: 84px; height: 2px; border-radius: 2px; background: #62b7a424; overflow: hidden; }
 .logo-loader-track i { display: block; height: 100%; width: 32px; background: #62b7a4; border-radius: inherit; }
 @media (prefers-reduced-motion: no-preference) {
@@ -26,6 +27,7 @@
 @keyframes logo-focus { 0%,100% { transform: scale(.88); opacity: .55; } 45%,75% { transform: scale(1); opacity: 1; } }
 @keyframes logo-point { 0%,25%,100% { opacity: .25; } 55%,75% { opacity: 1; } }
 @keyframes logo-travel { from { transform: translateX(-34px); } to { transform: translateX(86px); } }
+@keyframes loader-message-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .logo-loader *, .logo-loader *::before { animation: none !important; transition: none !important; } }
 .session-error { min-height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 32px; text-align: center; }
 .session-error h1 { font-size: 28px; letter-spacing: -.6px; line-height: 1.3; }

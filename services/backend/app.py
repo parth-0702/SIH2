@@ -19,6 +19,7 @@ from PIL import Image, UnidentifiedImageError
 from flask import Flask, request, jsonify, send_file, g
 from flask_cors import CORS
 import bcrypt
+from itsdangerous import BadSignature, URLSafeSerializer
 
 backend_dir = str(Path(__file__).resolve().parent)
 if sys.path[0] != backend_dir:
@@ -32,7 +33,7 @@ from config import (
     MAX_UPLOAD_BYTES, ALLOWED_MIME, MAX_IMAGE_PIXELS,
     URGENT_GRADE_THRESHOLD, URGENT_CONFIDENCE_THRESHOLD,
     GRADE_LABELS, OVERFLOW_THRESHOLD, CORS_ORIGINS,
-    ALLOW_DEMO_MUTATIONS, PORT, HOST, IS_PRODUCTION
+    ALLOW_DEMO_MUTATIONS, PORT, HOST, IS_PRODUCTION, SECRET_KEY, PUBLIC_APP_URL
 )
 from db import init_db, get_db, ping_db, doc_to_dict
 from auth import make_token, login_required, role_required
@@ -47,6 +48,7 @@ logger = logging.getLogger("netrascreen.app")
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES + 1024 * 1024
+report_signer = URLSafeSerializer(SECRET_KEY, salt="netrascreen-public-report-v1")
 
 # Setup CORS with explicit origin whitelist
 CORS(
@@ -137,6 +139,125 @@ def enrich_case(db, case: dict) -> dict:
     case["doctor_place"] = doc["place_name"] if doc else "—"
     case["health_worker_name"] = hw["name"] if hw else "—"
     return case
+
+
+def make_report_token(case_id: str) -> str:
+    """Create a durable, tamper-evident bearer token for a printed report."""
+    return report_signer.dumps({"case_id": case_id, "scope": "public-report"})
+
+
+def resolve_report_token(token: str) -> str | None:
+    try:
+        payload = report_signer.loads(token)
+    except BadSignature:
+        return None
+    if not isinstance(payload, dict) or payload.get("scope") != "public-report":
+        return None
+    case_id = payload.get("case_id")
+    return case_id if isinstance(case_id, str) and case_id else None
+
+
+def report_scan_url(case_id: str) -> str:
+    return f"{PUBLIC_APP_URL}/scan/{make_report_token(case_id)}"
+
+
+def public_report_case(token: str):
+    case_id = resolve_report_token(token)
+    if not case_id:
+        return None, None
+    db = get_db()
+    case = db.cases.find_one({"id": case_id})
+    return db, case
+
+
+# ── Signed QR report routes ─────────────────────────────────────────────────
+
+@app.route("/api/public/report/<token>", methods=["GET"])
+def public_report(token):
+    db, case = public_report_case(token)
+    if not case:
+        return jsonify({"error": "This report link is invalid or no longer available."}), 404
+
+    item = enrich_case(db, doc_to_dict(case))
+    mobile = str(item.get("patient_mobile") or "")
+    masked_mobile = f"******{mobile[-4:]}" if len(mobile) >= 4 else "Not shown"
+    payload = {
+        "verified": True,
+        "report_id": str(item.get("id", ""))[:8].upper(),
+        "patient_name": item.get("patient_name"),
+        "patient_mobile_masked": masked_mobile,
+        "patient_age": item.get("patient_age"),
+        "patient_place": item.get("patient_place"),
+        "diabetes_duration": item.get("diabetes_duration"),
+        "submitted_at": item.get("submitted_at"),
+        "updated_at": item.get("updated_at"),
+        "status": item.get("status"),
+        "urgent": bool(item.get("urgent")),
+        "ai_grade": item.get("ai_grade"),
+        "ai_confidence": item.get("ai_confidence"),
+        "grade_label": GRADE_LABELS.get(item.get("ai_grade"), "Unknown"),
+        "doctor_grade": item.get("doctor_grade"),
+        "doctor_grade_label": GRADE_LABELS.get(item.get("doctor_grade"), None),
+        "doctor_name": item.get("doctor_name"),
+        "doctor_place": item.get("doctor_place"),
+        "doctor_note": item.get("doctor_note") or "",
+        "referral_note": item.get("referral_note") or "",
+        "routing_note": item.get("routing_note"),
+        "qc_blur": item.get("qc_blur"),
+        "qc_brightness": item.get("qc_brightness"),
+        "qc_circle": item.get("qc_circle"),
+        "qc_message": item.get("qc_message"),
+        "model_version": item.get("model_version"),
+        "model_mode": item.get("model_mode"),
+        "model_calibrated": bool(item.get("model_calibrated")),
+        "explanation_type": item.get("explanation_type"),
+        "class_probabilities": item.get("class_probabilities") or {},
+        "simulated": bool(item.get("simulated")),
+        "has_photo": bool(item.get("image_file_id")),
+        "has_heatmap": bool(item.get("heatmap_file_id")),
+    }
+    response = jsonify(payload)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@app.route("/api/public/report/<token>/image", methods=["GET"])
+def public_report_image(token):
+    db, case = public_report_case(token)
+    if not case:
+        return jsonify({"error": "Report not found"}), 404
+    image_type = request.args.get("type", "photo")
+    file_fields = {"photo": "image_file_id", "heatmap": "heatmap_file_id"}
+    if image_type not in file_fields:
+        return jsonify({"error": "Image type must be photo or heatmap"}), 400
+    result = get_image_from_gridfs(
+        db, file_id=case.get(file_fields[image_type]), case_id=case["id"], image_type=image_type
+    )
+    if not result:
+        return jsonify({"error": "Image not found"}), 404
+    data_bytes, filename, content_type = result
+    response = send_file(io.BytesIO(data_bytes), mimetype=content_type, download_name=filename)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@app.route("/api/public/report/<token>/pdf", methods=["GET"])
+def public_report_pdf(token):
+    db, case = public_report_case(token)
+    if not case:
+        return jsonify({"error": "Report not found"}), 404
+    case_id = case["id"]
+    item = enrich_case(db, doc_to_dict(case))
+    photo_res = get_image_from_gridfs(db, file_id=item.get("image_file_id"), case_id=case_id, image_type="photo")
+    heatmap_res = get_image_from_gridfs(db, file_id=item.get("heatmap_file_id"), case_id=case_id, image_type="heatmap")
+    buffer = io.BytesIO()
+    build_pdf(item, buffer, photo_bytes=photo_res[0] if photo_res else None,
+              heatmap_bytes=heatmap_res[0] if heatmap_res else None,
+              verify_url=report_scan_url(case_id))
+    response = send_file(buffer, as_attachment=True, download_name=f"netrascreen_{case_id[:8]}.pdf",
+                         mimetype="application/pdf")
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 # ── Auth routes ───────────────────────────────────────────────────────────────
@@ -618,7 +739,8 @@ def hw_pdf(case_id):
     heatmap_bytes = heatmap_res[0] if heatmap_res else None
 
     buffer = io.BytesIO()
-    build_pdf(cdict, buffer, photo_bytes=photo_bytes, heatmap_bytes=heatmap_bytes)
+    build_pdf(cdict, buffer, photo_bytes=photo_bytes, heatmap_bytes=heatmap_bytes,
+              verify_url=report_scan_url(case_id))
     return send_file(
         buffer,
         as_attachment=True,
@@ -760,7 +882,8 @@ def doc_pdf(case_id):
     heatmap_bytes = heatmap_res[0] if heatmap_res else None
 
     buffer = io.BytesIO()
-    build_pdf(cdict, buffer, photo_bytes=photo_bytes, heatmap_bytes=heatmap_bytes)
+    build_pdf(cdict, buffer, photo_bytes=photo_bytes, heatmap_bytes=heatmap_bytes,
+              verify_url=report_scan_url(case_id))
     return send_file(
         buffer,
         as_attachment=True,

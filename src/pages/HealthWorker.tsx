@@ -224,7 +224,15 @@ export default function HealthWorker() {
       </aside>
 
       {openingCase && <LogoLoader fullscreen label="Opening case details…" />}
-      {submitting && <LogoLoader fullscreen label="Uploading retinal image and running AI analysis…" />}
+      {submitting && <LogoLoader fullscreen labels={[
+        'Securely uploading retinal image…',
+        'Validating file and patient details…',
+        'Checking focus, lighting and retinal field…',
+        'Preparing the image for the AI model…',
+        'Predicting the diabetic retinopathy grade…',
+        'Generating the Grad-CAM attention view…',
+        'Saving the report and assigning a doctor…',
+      ]} />}
       {downloadingReport && <LogoLoader fullscreen label="Preparing your PDF report…" />}
       {signingOut && <LogoLoader fullscreen label="Signing you out…" />}
       {/* Main content */}

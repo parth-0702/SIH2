@@ -114,6 +114,42 @@ export interface EnhancementResult {
   warning: string;
 }
 
+export interface PublicReport {
+  verified: boolean;
+  report_id: string;
+  patient_name: string;
+  patient_mobile_masked: string;
+  patient_age: number;
+  patient_place: string;
+  diabetes_duration?: number;
+  submitted_at: string;
+  updated_at: string;
+  status: "Pending" | "Reviewed" | "Referred";
+  urgent: boolean;
+  ai_grade?: number;
+  ai_confidence?: number;
+  grade_label: string;
+  doctor_grade?: number;
+  doctor_grade_label?: string;
+  doctor_name: string;
+  doctor_place: string;
+  doctor_note: string;
+  referral_note: string;
+  routing_note?: string;
+  qc_blur?: number;
+  qc_brightness?: number;
+  qc_circle?: number;
+  qc_message?: string;
+  model_version?: string;
+  model_mode?: "trained" | "placeholder";
+  model_calibrated: boolean;
+  explanation_type?: string;
+  class_probabilities: Record<string, number>;
+  simulated: boolean;
+  has_photo: boolean;
+  has_heatmap: boolean;
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const token = localStorage.getItem("netra_jwt");
   const headers: HeadersInit = { "Content-Type": "application/json", ...(init?.headers || {}) };
@@ -262,4 +298,10 @@ export const api = {
 
   simulate: () => req<SimulationResult>("/simulate", { method: "POST" }),
   simulateClear: () => req<{ ok: boolean }>("/simulate/clear", { method: "DELETE" }),
+  public: {
+    report: (token: string) => req<PublicReport>(`/public/report/${encodeURIComponent(token)}`),
+    imageUrl: (token: string, type: "photo" | "heatmap") =>
+      `${BASE}/public/report/${encodeURIComponent(token)}/image?type=${type}`,
+    pdfUrl: (token: string) => `${BASE}/public/report/${encodeURIComponent(token)}/pdf`,
+  },
 };
