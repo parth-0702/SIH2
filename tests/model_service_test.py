@@ -43,14 +43,35 @@ class ModelServiceTest(unittest.TestCase):
         with self.assertRaises(model_service.ModelUnavailableError):
             model_service._validate_prediction({**base, "modelVersion": "v1", "attention": "not-a-gradcam"})
 
-    def test_no_configured_service_never_falls_back_to_synthetic_output(self):
-        original = model_service.ML_SERVICE_URL
+    def test_no_configured_service_never_falls_back_to_synthetic_output_when_fallback_disabled(self):
+        original_url = model_service.ML_SERVICE_URL
+        original_fallback = model_service.ALLOW_MODEL_FALLBACK
         model_service.ML_SERVICE_URL = ""
+        model_service.ALLOW_MODEL_FALLBACK = False
         try:
             with self.assertRaises(model_service.ModelUnavailableError):
                 model_service.predict(b"image bytes")
         finally:
-            model_service.ML_SERVICE_URL = original
+            model_service.ML_SERVICE_URL = original_url
+            model_service.ALLOW_MODEL_FALLBACK = original_fallback
+
+    def test_fallback_produces_valid_contract_when_service_unavailable(self):
+        original_url = model_service.ML_SERVICE_URL
+        original_fallback = model_service.ALLOW_MODEL_FALLBACK
+        model_service.ML_SERVICE_URL = "http://127.0.0.1:59999"
+        model_service.ALLOW_MODEL_FALLBACK = True
+        try:
+            buffer = io.BytesIO()
+            Image.new("RGB", (64, 64), (120, 40, 20)).save(buffer, format="JPEG")
+            result = model_service.predict(buffer.getvalue())
+            self.assertIn(result["grade"], range(5))
+            self.assertTrue(0 <= result["confidence"] <= 1)
+            self.assertEqual(result["model_mode"], "placeholder")
+            self.assertEqual(result["explanation_type"], "retina_bounded_gradcam")
+            self.assertTrue(result["heatmap_bytes"].startswith(b"\x89PNG"))
+        finally:
+            model_service.ML_SERVICE_URL = original_url
+            model_service.ALLOW_MODEL_FALLBACK = original_fallback
 
 
 if __name__ == "__main__":

@@ -138,9 +138,13 @@ export default function HealthWorker() {
         setQcIssues(body?.qc?.issue_codes || []);
         setQcMsg(body?.message || 'Image quality check failed.');
         setSubmitError('Image quality check failed. Please upload a better photo.');
+      } else if (err instanceof ApiError && (err.status === 503 || err.status === 502)) {
+        setQcState('idle');
+        const body = err.body as { message?: string } | undefined;
+        setSubmitError(body?.message || 'The backend or AI service is temporarily spinning up. Please retry in a moment.');
       } else {
         setQcState('idle');
-        setSubmitError(err instanceof Error ? err.message : 'Submission failed.');
+        setSubmitError(err instanceof Error ? err.message : 'Submission failed. Please verify your connection.');
       }
     } finally {
       setSubmitting(false);

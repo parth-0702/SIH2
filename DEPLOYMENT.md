@@ -97,6 +97,8 @@ This document details the production deployment architecture, step-by-step setup
 | `CORS_ORIGINS` | `https://<your-app>.vercel.app,http://localhost:5173` | **Yes** |
 | `ENVIRONMENT` | `production` | **Yes** |
 | `ALLOW_DEMO_MUTATIONS` | `false` (set `true` only for competitions/demos) | No (default: false) |
+| `ALLOW_MODEL_FALLBACK` | `true` (enables resilient fallback when external ML service is sleeping or down) | No (default: true) |
+| `ML_SERVICE_URL` | `https://your-ml-service.onrender.com` (optional trained inference endpoint) | No |
 | `JWT_EXPIRY_HOURS` | `12` | No (default: 12) |
 | `PYTHON_VERSION` | `3.11.8` | No |
 

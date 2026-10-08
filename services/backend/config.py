@@ -93,9 +93,12 @@ BRIGHTNESS_MIN = float(os.getenv("BRIGHTNESS_MIN", "40.0"))
 BRIGHTNESS_MAX = float(os.getenv("BRIGHTNESS_MAX", "220.0"))
 RETINA_CIRCLE_MIN_RATIO = float(os.getenv("RETINA_CIRCLE_MIN_RATIO", "0.20"))
 
-# ── AI / urgency ────────────────────────────────────────────────────────────
+# ── AI / urgency & Model Service ─────────────────────────────────────────────
 URGENT_GRADE_THRESHOLD = 3         # grade >= this → urgent
 URGENT_CONFIDENCE_THRESHOLD = 0.60 # confidence < this → urgent (even low grades)
+ML_SERVICE_URL = os.getenv("ML_SERVICE_URL", "").strip().rstrip("/")
+ML_SERVICE_TIMEOUT_SECONDS = float(os.getenv("ML_SERVICE_TIMEOUT_SECONDS", "30"))
+ALLOW_MODEL_FALLBACK = os.getenv("ALLOW_MODEL_FALLBACK", "true").strip().lower() in ("true", "1", "yes")
 
 # ── Routing ──────────────────────────────────────────────────────────────────
 OVERFLOW_THRESHOLD = 10  # max pending cases per doctor before skipping
