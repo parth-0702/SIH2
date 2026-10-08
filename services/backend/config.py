@@ -68,9 +68,10 @@ else:
         "http://localhost:4173",
     ]
 
-# Public frontend origin embedded in signed report QR codes. The URL contains a
-# cryptographically signed bearer token; never use a raw case id here.
-PUBLIC_APP_URL = os.getenv("PUBLIC_APP_URL", "http://127.0.0.1:5173").strip().rstrip("/")
+# Public frontend origin embedded in signed report QR codes. Production must
+# never fall back to a loopback address because the code is opened on a phone.
+default_public_app_url = "https://netrascreen.vercel.app" if IS_PRODUCTION else "http://127.0.0.1:5173"
+PUBLIC_APP_URL = os.getenv("PUBLIC_APP_URL", default_public_app_url).strip().rstrip("/")
 
 # ── Competition / Demo Mutation Controls ────────────────────────────────────
 # In production, simulation mutations (e.g. generating 100 fake cases) are disabled by default

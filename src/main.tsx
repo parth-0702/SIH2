@@ -30,6 +30,7 @@ function RequireRole({ role, children }: { role: string; children: React.ReactNo
 const router = createBrowserRouter([
   { path: '/', element: <App /> },
   { path: '/login', element: <Login /> },
+  { path: '/report/:token', element: <Suspense fallback={<LogoLoader fullscreen label="Verifying your report…" />}><ScanReport /></Suspense> },
   { path: '/scan/:token', element: <Suspense fallback={<LogoLoader fullscreen label="Verifying your report…" />}><ScanReport /></Suspense> },
   {
     path: '/health-worker',

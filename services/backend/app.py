@@ -158,7 +158,7 @@ def resolve_report_token(token: str) -> str | None:
 
 
 def report_scan_url(case_id: str) -> str:
-    return f"{PUBLIC_APP_URL}/scan/{make_report_token(case_id)}"
+    return f"{PUBLIC_APP_URL}/report/{make_report_token(case_id)}"
 
 
 def public_report_case(token: str):
