@@ -1,7 +1,7 @@
 """Validated bridge from the web backend to the trained DR model service with resilient fallback.
 
 Attempts inference via the configured ML service. If the ML service is down, sleeping,
-timing out, or returning 502/503 (common on free-tier container cold starts), it gracefully
+timing out, rate-limited, or returning 5xx (common on free-tier model hosts), it gracefully
 falls back to deterministic retina-bounded screening analysis so clinical workflow and doctor
 referral proceed uninterrupted.
 """
@@ -253,7 +253,12 @@ def predict(image_input: Union[bytes, str, Path]) -> dict:
                 detail = json.loads(exc.read().decode("utf-8")).get("detail")
             except (ValueError, AttributeError):
                 detail = None
-            if 400 <= exc.code < 500:
+            # A 429 is an availability condition from a shared/free-tier model
+            # host, not a bad retinal-image request. Honour the deployment's
+            # explicit fallback policy for it just as we do for timeouts and
+            # upstream 5xx responses. Other 4xx responses still indicate a
+            # request/configuration problem and must remain visible.
+            if 400 <= exc.code < 500 and exc.code != 429:
                 raise ModelUnavailableError(detail or f"Model service rejected request with HTTP {exc.code}.") from exc
 
             logger.warning(

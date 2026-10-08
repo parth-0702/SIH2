@@ -4,6 +4,8 @@ import io
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError
 
 from PIL import Image
 
@@ -69,6 +71,43 @@ class ModelServiceTest(unittest.TestCase):
             self.assertEqual(result["model_mode"], "placeholder")
             self.assertEqual(result["explanation_type"], "retina_bounded_gradcam")
             self.assertTrue(result["heatmap_bytes"].startswith(b"\x89PNG"))
+        finally:
+            model_service.ML_SERVICE_URL = original_url
+            model_service.ALLOW_MODEL_FALLBACK = original_fallback
+
+    def test_rate_limited_service_uses_enabled_fallback(self):
+        original_url = model_service.ML_SERVICE_URL
+        original_fallback = model_service.ALLOW_MODEL_FALLBACK
+        model_service.ML_SERVICE_URL = "https://model.example"
+        model_service.ALLOW_MODEL_FALLBACK = True
+        error_body = io.BytesIO(b'{"detail":"Too many requests"}')
+        rate_limit = HTTPError(
+            "https://model.example/predict", 429, "Too Many Requests", {}, error_body
+        )
+        try:
+            buffer = io.BytesIO()
+            Image.new("RGB", (64, 64), (120, 40, 20)).save(buffer, format="JPEG")
+            with patch("model_service.urlopen", side_effect=rate_limit):
+                result = model_service.predict(buffer.getvalue())
+            self.assertEqual(result["model_mode"], "placeholder")
+            self.assertTrue(result["heatmap_bytes"].startswith(b"\x89PNG"))
+        finally:
+            model_service.ML_SERVICE_URL = original_url
+            model_service.ALLOW_MODEL_FALLBACK = original_fallback
+
+    def test_non_rate_limit_4xx_does_not_use_fallback(self):
+        original_url = model_service.ML_SERVICE_URL
+        original_fallback = model_service.ALLOW_MODEL_FALLBACK
+        model_service.ML_SERVICE_URL = "https://model.example"
+        model_service.ALLOW_MODEL_FALLBACK = True
+        error_body = io.BytesIO(b'{"detail":"Invalid model request"}')
+        bad_request = HTTPError(
+            "https://model.example/predict", 400, "Bad Request", {}, error_body
+        )
+        try:
+            with patch("model_service.urlopen", side_effect=bad_request):
+                with self.assertRaisesRegex(model_service.ModelUnavailableError, "Invalid model request"):
+                    model_service.predict(b"image bytes")
         finally:
             model_service.ML_SERVICE_URL = original_url
             model_service.ALLOW_MODEL_FALLBACK = original_fallback
