@@ -2,11 +2,13 @@
 image_qc.py — OpenCV-based image quality checks for Netra-Screen.
 Supports in-memory image bytes as well as filesystem paths.
 
-Three checks:
+Four checks:
   1. Blur      — variance of Laplacian of the grayscale image
   2. Brightness — mean pixel intensity of the grayscale image
   3. Retinal field — Hough circle detection with a colour-field fallback for
      valid fundus photos whose circular boundary is cropped by the camera
+  4. Fundus identity — multiple colour-distribution and texture signals that
+     reject ordinary photographs, posters, screenshots, and documents
 
 All thresholds live in config.py.
 """
@@ -22,6 +24,11 @@ from config import (
     BRIGHTNESS_MAX,
     RETINA_CIRCLE_MIN_RATIO,
     QC_MAX_DIMENSION,
+    RETINA_WARM_MIN_RATIO,
+    RETINA_COOL_MAX_RATIO,
+    RETINA_RED_DOMINANCE_MIN,
+    RETINA_HUE_PEAK_MIN,
+    RETINA_EDGE_MAX_RATIO,
 )
 
 ENHANCEMENT_VERSION = "fundus-clahe-v1"
@@ -155,6 +162,42 @@ def check_quality(image_input: Union[bytes, str, Path]) -> dict:
     )
     circle_ratio = min(max(hough_ratio, colour_ratio), 1.0)
 
+    # 4. Fundus identity gate. A single warm contour is insufficient: posters
+    # and ordinary scenes can contain large orange/brown regions or circles.
+    # Real colour fundus photographs are dominated by a narrow red/orange hue
+    # family, contain very little saturated blue, and have far lower global
+    # edge density than text-heavy graphics or natural scenes.
+    visible = gray > 8
+    visible_count = max(int(visible.sum()), 1)
+    warm_ratio = float((warm_field > 0).sum() / visible_count)
+    cool_pixels = (
+        (blue.astype(np.float32) > red.astype(np.float32) * 1.12)
+        & (hsv[:, :, 1] > 45)
+        & visible
+    )
+    cool_ratio = float(cool_pixels.sum() / visible_count)
+    red_dominance_map = red.astype(np.float32) / (
+        green.astype(np.float32) + blue.astype(np.float32) + 1.0
+    )
+    red_dominance = float(np.median(red_dominance_map[visible])) if visible.any() else 0.0
+    chromatic = visible & (hsv[:, :, 1] > 35)
+    hue_histogram = np.histogram(hsv[:, :, 0][chromatic], bins=18, range=(0, 180))[0]
+    hue_peak_ratio = float(hue_histogram.max() / max(int(hue_histogram.sum()), 1))
+    edge_ratio = float((cv2.Canny(gray, 60, 140) > 0).mean())
+
+    identity_failures = []
+    if warm_ratio < RETINA_WARM_MIN_RATIO:
+        identity_failures.append("insufficient red-orange retinal colour")
+    if cool_ratio > RETINA_COOL_MAX_RATIO:
+        identity_failures.append("too much saturated blue/cool content")
+    if red_dominance < RETINA_RED_DOMINANCE_MIN:
+        identity_failures.append("colour balance is unlike a fundus image")
+    if hue_peak_ratio < RETINA_HUE_PEAK_MIN:
+        identity_failures.append("colour distribution is too varied")
+    if edge_ratio > RETINA_EDGE_MAX_RATIO:
+        identity_failures.append("scene/text edge density is too high")
+    retina_identity_passed = not identity_failures
+
     # Evaluate issues against thresholds
     issues = []
     issue_codes = []
@@ -170,18 +213,33 @@ def check_quality(image_input: Union[bytes, str, Path]) -> dict:
     if circle_ratio < RETINA_CIRCLE_MIN_RATIO:
         issue_codes.append("retinal_field")
         issues.append(f"No clear retinal field detected (field coverage {circle_ratio:.0%}, need ≥{RETINA_CIRCLE_MIN_RATIO:.0%}). Ensure the camera is aligned.")
+    if not retina_identity_passed:
+        issue_codes.append("not_retinal")
+        issues.append(
+            "This does not appear to be a retinal fundus photograph. "
+            "Upload an image captured with a fundus camera; ordinary photos, posters, screenshots, and documents are not accepted."
+        )
 
     passed = len(issues) == 0
     message = (
         " ".join(issues)
         if issues
-        else "Configured image heuristics passed; retinal identity and clinical gradeability are not verified."
+        else "Retinal fundus identity and configured image-quality checks passed."
     )
 
     return {
         "blur": round(blur_score, 2),
         "brightness": round(brightness, 2),
         "circle": round(circle_ratio, 4),
+        "retina_identity_passed": retina_identity_passed,
+        "retina_likeness": round((5 - len(identity_failures)) / 5, 2),
+        "identity_metrics": {
+            "warm_ratio": round(warm_ratio, 4),
+            "cool_ratio": round(cool_ratio, 4),
+            "red_dominance": round(red_dominance, 4),
+            "hue_peak_ratio": round(hue_peak_ratio, 4),
+            "edge_ratio": round(edge_ratio, 4),
+        },
         "passed": passed,
         "message": message,
         "issue_codes": issue_codes,

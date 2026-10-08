@@ -17,8 +17,6 @@ import sys
 import uuid
 import unittest
 from pathlib import Path
-import cv2
-import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "services/backend"))
@@ -35,18 +33,9 @@ os.environ["ALLOW_DEMO_MUTATIONS"] = "true"
 TEST_MONGO_URI = os.getenv("TEST_MONGODB_URI", os.getenv("MONGODB_URI", ""))
 
 
-def generate_synthetic_retina_image() -> bytes:
-    """Generate an in-memory synthetic circular retinal image that passes quality checks."""
-    rng = np.random.default_rng(42)
-    pixels = np.zeros((512, 512, 3), dtype=np.uint8)
-    yy, xx = np.ogrid[:512, :512]
-    mask = (xx - 256) ** 2 + (yy - 256) ** 2 <= 220 ** 2
-    texture = rng.integers(75, 205, (512, 512, 3), dtype=np.uint8)
-    pixels[mask] = texture[mask]
-    cv2.circle(pixels, (256, 256), 220, (180, 180, 180), 4)
-    success, encoded = cv2.imencode(".png", pixels)
-    assert success
-    return encoded.tobytes()
+def load_retina_test_image() -> bytes:
+    """Use a genuine de-identified fundus fixture for submission tests."""
+    return (ROOT / "docs" / "audit-assets" / "non_referable-original.png").read_bytes()
 
 
 class TestMongoIntegration(unittest.TestCase):
@@ -72,7 +61,7 @@ class TestMongoIntegration(unittest.TestCase):
         cls.seed_test_accounts()
         app.config["TESTING"] = True
         cls.client = app.test_client()
-        cls.synthetic_photo = generate_synthetic_retina_image()
+        cls.synthetic_photo = load_retina_test_image()
 
         # Login clients
         cls.hw_token = cls.login("priya.hw", "Netra@HW1", "health_worker")

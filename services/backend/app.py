@@ -33,7 +33,8 @@ from config import (
     MAX_UPLOAD_BYTES, ALLOWED_MIME, MAX_IMAGE_PIXELS,
     URGENT_GRADE_THRESHOLD, URGENT_CONFIDENCE_THRESHOLD,
     GRADE_LABELS, OVERFLOW_THRESHOLD, CORS_ORIGINS,
-    ALLOW_DEMO_MUTATIONS, PORT, HOST, IS_PRODUCTION, SECRET_KEY, PUBLIC_APP_URL
+    ALLOW_DEMO_MUTATIONS, PORT, HOST, IS_PRODUCTION, SECRET_KEY, PUBLIC_APP_URL,
+    MODEL_MIN_CONFIDENCE,
 )
 from db import init_db, get_db, ping_db, doc_to_dict
 from auth import make_token, login_required, role_required
@@ -569,6 +570,21 @@ def hw_submit():
         return jsonify({"error": "model_unavailable", "message": str(exc)}), 503
     grade = pred["grade"]
     confidence = pred["confidence"]
+    if confidence < MODEL_MIN_CONFIDENCE:
+        uncertain_qc = {
+            **qc,
+            "passed": False,
+            "message": (
+                "The image could not be confidently recognized as a gradeable retinal photograph. "
+                "No prediction or case was created. Retake it with a fundus camera."
+            ),
+            "issue_codes": [*qc.get("issue_codes", []), "model_uncertain"],
+        }
+        return jsonify({
+            "error": "image_not_retinal_or_ungradable",
+            "message": uncertain_qc["message"],
+            "qc": uncertain_qc,
+        }), 422
     heatmap_bytes = pred.get("heatmap_bytes", b"")
     urgent = is_urgent(grade, confidence)
 
@@ -648,6 +664,8 @@ def hw_submit():
         "qc_blur": qc["blur"],
         "qc_brightness": qc["brightness"],
         "qc_circle": qc["circle"],
+        "qc_retina_likeness": qc.get("retina_likeness"),
+        "qc_retina_identity_passed": qc.get("retina_identity_passed"),
         "qc_passed": 1,
         "qc_message": qc["message"],
         "ai_grade": grade,

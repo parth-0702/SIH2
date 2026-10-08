@@ -48,6 +48,33 @@ class ImageQualityTest(unittest.TestCase):
             result = check_quality(encode(image))
             self.assertFalse(result["passed"], result)
 
+    def test_colourful_poster_is_rejected_as_non_retinal(self):
+        """A sharp, warm, circular-looking graphic must never reach inference."""
+        image = np.full((768, 768, 3), (35, 75, 145), dtype=np.uint8)
+        cv2.circle(image, (384, 384), 330, (25, 90, 175), -1)
+        cv2.rectangle(image, (0, 0), (768, 120), (170, 45, 10), -1)
+        cv2.rectangle(image, (0, 650), (768, 768), (180, 55, 15), -1)
+        for index in range(18):
+            x = 35 + (index % 6) * 125
+            y = 165 + (index // 6) * 155
+            colour = (210, 55, 20) if index % 2 else (20, 155, 230)
+            cv2.circle(image, (x, y), 48, colour, -1)
+            cv2.line(image, (x - 60, y - 60), (x + 60, y + 60), (245, 245, 245), 8)
+        cv2.putText(image, "NOT A RETINA", (95, 410), cv2.FONT_HERSHEY_SIMPLEX, 2.0, (255, 255, 255), 8)
+
+        result = check_quality(encode(image))
+
+        self.assertFalse(result["passed"], result)
+        self.assertFalse(result["retina_identity_passed"], result)
+        self.assertIn("not_retinal", result["issue_codes"])
+
+    def test_real_fundus_fixtures_pass_identity_gate(self):
+        for name in ("non_referable-original.png", "referable-original.png", "difficult-original.png"):
+            path = ROOT / "docs" / "audit-assets" / name
+            result = check_quality(path)
+            self.assertTrue(result["retina_identity_passed"], (name, result))
+            self.assertNotIn("not_retinal", result["issue_codes"], (name, result))
+
     def test_enhancement_is_deterministic_and_preserves_geometry_and_source(self):
         image = np.zeros((240, 320, 3), dtype=np.uint8)
         cv2.circle(image, (160, 120), 105, (12, 24, 38), -1)

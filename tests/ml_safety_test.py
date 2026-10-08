@@ -88,6 +88,22 @@ class Safety(unittest.TestCase):
         self.assertEqual(result.size, source.size)
         self.assertFalse(assess(source)['thresholdsValidated'])
 
+    def test_model_quality_gate_rejects_posters_and_accepts_fundus(self):
+        from quality import assess
+        poster_pixels = np.full((512, 512, 3), (150, 75, 35), dtype=np.uint8)
+        poster_pixels[:90, :, :] = (10, 50, 175)
+        poster_pixels[420:, :, :] = (15, 60, 185)
+        for row in range(3):
+            for column in range(6):
+                y, x = 120 + row * 105, 45 + column * 85
+                poster_pixels[y:y + 55, x:x + 55] = (230, 155, 20) if (row + column) % 2 else (20, 80, 220)
+        poster = Image.fromarray(poster_pixels)
+        fundus = Image.open(Path(__file__).resolve().parents[1] / 'docs' / 'audit-assets' / 'non_referable-original.png').convert('RGB')
+        self.assertEqual(assess(poster)['status'], 'UNGRADABLE')
+        self.assertFalse(assess(poster)['measurements']['fundusIdentity'])
+        self.assertNotEqual(assess(fundus)['status'], 'UNGRADABLE')
+        self.assertTrue(assess(fundus)['measurements']['fundusIdentity'])
+
     def test_missing_anatomy_models_are_explicit(self):
         from anatomy import describe
         with tempfile.TemporaryDirectory() as folder, patch('anatomy.MODELS', Path(folder)):

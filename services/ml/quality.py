@@ -47,7 +47,21 @@ def assess(image):
     focus = round(min(100, float(values.std()) * 7)) if values.size else 0
     illumination = round(max(0, 100 - abs(float(gray[field].sum()) / count - 115) * .85 - (gray > 245).sum() / count * 100))
     coverage = round(min(100, float(field.mean()) / .65 * 100))
-    status = 'UNGRADABLE' if min(image.size) < 128 or focus < 15 or illumination < 25 or coverage < 25 or red < .2 else 'BORDERLINE' if focus < 45 or illumination < 60 or coverage < 65 else 'GOOD'
+    red_channel, green_channel, blue_channel = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    channel_max = rgb.max(axis=2)
+    channel_min = rgb.min(axis=2)
+    saturation = (channel_max - channel_min) / np.maximum(channel_max, 1)
+    warm = ((saturation >= 35 / 255) & (channel_max >= 35) &
+            (red_channel >= blue_channel * 1.05) & (red_channel >= green_channel) & field)
+    cool = ((blue_channel > red_channel * 1.12) & (saturation > 45 / 255) & field)
+    warm_ratio = float(warm.sum()) / count
+    cool_ratio = float(cool.sum()) / count
+    red_dominance = float(np.median((red_channel / (green_channel + blue_channel + 1))[field])) if field.any() else 0.
+    horizontal_edges = np.abs(np.diff(gray, axis=1)) > 28
+    vertical_edges = np.abs(np.diff(gray, axis=0)) > 28
+    edge_ratio = float((horizontal_edges.mean() + vertical_edges.mean()) / 2)
+    fundus_identity = warm_ratio >= .70 and cool_ratio <= .12 and red_dominance >= .95 and edge_ratio <= .14
+    status = 'UNGRADABLE' if min(image.size) < 128 or focus < 15 or illumination < 25 or coverage < 25 or red < .2 or not fundus_identity else 'BORDERLINE' if focus < 45 or illumination < 60 or coverage < 65 else 'GOOD'
     feedback = []
     if min(image.size) < 128: feedback.append('Capture at least 128 x 128 pixels.')
     if focus < 45: feedback.append('Refocus the camera and keep the eye steady.')
@@ -55,6 +69,8 @@ def assess(image):
     if coverage < 25: feedback.append('Image is not gradable because retinal field of view is insufficient. Please recapture with the camera centred and the retina filling the field.')
     elif coverage < 65: feedback.append('Centre the retina and capture the full field.')
     if red < .2: feedback.append('Image does not resemble a colour fundus photograph.')
+    if not fundus_identity: feedback.append('Only retinal fundus-camera photographs are accepted; ordinary photos, posters, screenshots, and documents are rejected.')
     return dict(status=status, focus=focus, illumination=illumination, field=coverage, feedback=feedback, thresholdsValidated=False,
-                measurements={'laplacianStd':float(values.std()) if values.size else 0., 'meanFieldIntensity':float(gray[field].sum())/count, 'visibleFraction':float(field.mean()), 'saturatedFraction':float((gray>245).sum())/count},
+                measurements={'laplacianStd':float(values.std()) if values.size else 0., 'meanFieldIntensity':float(gray[field].sum())/count, 'visibleFraction':float(field.mean()), 'saturatedFraction':float((gray>245).sum())/count,
+                              'fundusIdentity':fundus_identity, 'warmRatio':warm_ratio, 'coolRatio':cool_ratio, 'redDominance':red_dominance, 'edgeRatio':edge_ratio},
                 limitation='Heuristics do not establish clinical gradability or detect all artifacts, occlusions or out-of-distribution images.')

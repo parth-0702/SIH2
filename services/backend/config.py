@@ -97,10 +97,16 @@ BLUR_THRESHOLD = float(os.getenv("BLUR_THRESHOLD", "10.0"))
 BRIGHTNESS_MIN = float(os.getenv("BRIGHTNESS_MIN", "40.0"))
 BRIGHTNESS_MAX = float(os.getenv("BRIGHTNESS_MAX", "220.0"))
 RETINA_CIRCLE_MIN_RATIO = float(os.getenv("RETINA_CIRCLE_MIN_RATIO", "0.20"))
+RETINA_WARM_MIN_RATIO = float(os.getenv("RETINA_WARM_MIN_RATIO", "0.70"))
+RETINA_COOL_MAX_RATIO = float(os.getenv("RETINA_COOL_MAX_RATIO", "0.12"))
+RETINA_RED_DOMINANCE_MIN = float(os.getenv("RETINA_RED_DOMINANCE_MIN", "0.95"))
+RETINA_HUE_PEAK_MIN = float(os.getenv("RETINA_HUE_PEAK_MIN", "0.65"))
+RETINA_EDGE_MAX_RATIO = float(os.getenv("RETINA_EDGE_MAX_RATIO", "0.14"))
 
 # ── AI / urgency & Model Service ─────────────────────────────────────────────
 URGENT_GRADE_THRESHOLD = 3         # grade >= this → urgent
 URGENT_CONFIDENCE_THRESHOLD = 0.60 # confidence < this → urgent (even low grades)
+MODEL_MIN_CONFIDENCE = float(os.getenv("MODEL_MIN_CONFIDENCE", "0.40"))
 
 # ── Routing ──────────────────────────────────────────────────────────────────
 OVERFLOW_THRESHOLD = 10  # max pending cases per doctor before skipping

@@ -20,6 +20,7 @@ from PIL import Image, UnidentifiedImageError
 from fastapi.responses import JSONResponse
 from safety import finite
 from gradcam import explain, render_attention_overlay
+from quality import assess
 from config import MODEL_PATH, REFERABLE_CLASSES, CLASS_LABELS, HOST, PORT
 
 app = FastAPI(title="RetinaAI optional model service")
@@ -49,6 +50,15 @@ def predict(file: UploadFile = File(...)):
             if source.width * source.height > 25_000_000:
                 raise HTTPException(413, 'Image exceeds 25 megapixels')
             source.verify()
+        with Image.open(io.BytesIO(content)) as source:
+            source_rgb = source.convert('RGB')
+            quality = assess(source_rgb)
+            if quality['status'] == 'UNGRADABLE':
+                raise HTTPException(422, {
+                    'code': 'not_retinal_or_ungradable',
+                    'message': 'Only clear retinal fundus-camera photographs can be analysed.',
+                    'quality': quality,
+                })
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         raise HTTPException(422, 'Image cannot be decoded')
     try:
