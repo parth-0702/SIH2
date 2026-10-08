@@ -73,9 +73,9 @@ def _draw_watermark(canvas):
     canvas.setStrokeColor(pale)
     canvas.setFillColor(pale)
     if hasattr(canvas, 'setFillAlpha'):
-        canvas.setFillAlpha(.07)
+        canvas.setFillAlpha(.10)
     if hasattr(canvas, 'setStrokeAlpha'):
-        canvas.setStrokeAlpha(.07)
+        canvas.setStrokeAlpha(.10)
     canvas.setLineCap(1)
 
     size = 27 * mm
