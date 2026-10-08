@@ -25,9 +25,7 @@ services:
       - key: ML_SERVICE_URL
         sync: false
       - key: ML_SERVICE_TIMEOUT_SECONDS
-        value: "25"
-      - key: ALLOW_MODEL_FALLBACK
-        value: "true"
+        value: "90"
       - key: JWT_EXPIRY_HOURS
         value: "12"
       - key: GEOCODING_BASE_URL

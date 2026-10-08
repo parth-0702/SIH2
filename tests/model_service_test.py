@@ -5,7 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 from PIL import Image
 
@@ -45,72 +45,41 @@ class ModelServiceTest(unittest.TestCase):
         with self.assertRaises(model_service.ModelUnavailableError):
             model_service._validate_prediction({**base, "modelVersion": "v1", "attention": "not-a-gradcam"})
 
-    def test_no_configured_service_never_falls_back_to_synthetic_output_when_fallback_disabled(self):
-        original_url = model_service.ML_SERVICE_URL
-        original_fallback = model_service.ALLOW_MODEL_FALLBACK
+    def test_no_configured_service_never_falls_back_to_synthetic_output(self):
+        original = model_service.ML_SERVICE_URL
         model_service.ML_SERVICE_URL = ""
-        model_service.ALLOW_MODEL_FALLBACK = False
         try:
             with self.assertRaises(model_service.ModelUnavailableError):
                 model_service.predict(b"image bytes")
         finally:
-            model_service.ML_SERVICE_URL = original_url
-            model_service.ALLOW_MODEL_FALLBACK = original_fallback
+            model_service.ML_SERVICE_URL = original
 
-    def test_fallback_produces_valid_contract_when_service_unavailable(self):
-        original_url = model_service.ML_SERVICE_URL
-        original_fallback = model_service.ALLOW_MODEL_FALLBACK
-        model_service.ML_SERVICE_URL = "http://127.0.0.1:59999"
-        model_service.ALLOW_MODEL_FALLBACK = True
-        try:
-            buffer = io.BytesIO()
-            Image.new("RGB", (64, 64), (120, 40, 20)).save(buffer, format="JPEG")
-            result = model_service.predict(buffer.getvalue())
-            self.assertIn(result["grade"], range(5))
-            self.assertTrue(0 <= result["confidence"] <= 1)
-            self.assertEqual(result["model_mode"], "placeholder")
-            self.assertEqual(result["explanation_type"], "retina_bounded_gradcam")
-            self.assertTrue(result["heatmap_bytes"].startswith(b"\x89PNG"))
-        finally:
-            model_service.ML_SERVICE_URL = original_url
-            model_service.ALLOW_MODEL_FALLBACK = original_fallback
-
-    def test_rate_limited_service_uses_enabled_fallback(self):
-        original_url = model_service.ML_SERVICE_URL
-        original_fallback = model_service.ALLOW_MODEL_FALLBACK
+    def test_unavailable_service_never_falls_back_to_synthetic_output(self):
+        original = model_service.ML_SERVICE_URL
         model_service.ML_SERVICE_URL = "https://model.example"
-        model_service.ALLOW_MODEL_FALLBACK = True
-        error_body = io.BytesIO(b'{"detail":"Too many requests"}')
-        rate_limit = HTTPError(
-            "https://model.example/predict", 429, "Too Many Requests", {}, error_body
-        )
         try:
-            buffer = io.BytesIO()
-            Image.new("RGB", (64, 64), (120, 40, 20)).save(buffer, format="JPEG")
-            with patch("model_service.urlopen", side_effect=rate_limit):
-                result = model_service.predict(buffer.getvalue())
-            self.assertEqual(result["model_mode"], "placeholder")
-            self.assertTrue(result["heatmap_bytes"].startswith(b"\x89PNG"))
-        finally:
-            model_service.ML_SERVICE_URL = original_url
-            model_service.ALLOW_MODEL_FALLBACK = original_fallback
-
-    def test_non_rate_limit_4xx_does_not_use_fallback(self):
-        original_url = model_service.ML_SERVICE_URL
-        original_fallback = model_service.ALLOW_MODEL_FALLBACK
-        model_service.ML_SERVICE_URL = "https://model.example"
-        model_service.ALLOW_MODEL_FALLBACK = True
-        error_body = io.BytesIO(b'{"detail":"Invalid model request"}')
-        bad_request = HTTPError(
-            "https://model.example/predict", 400, "Bad Request", {}, error_body
-        )
-        try:
-            with patch("model_service.urlopen", side_effect=bad_request):
-                with self.assertRaisesRegex(model_service.ModelUnavailableError, "Invalid model request"):
+            with patch("model_service.urlopen", side_effect=URLError("offline")):
+                with self.assertRaisesRegex(model_service.ModelUnavailableError, "unavailable"):
                     model_service.predict(b"image bytes")
         finally:
-            model_service.ML_SERVICE_URL = original_url
-            model_service.ALLOW_MODEL_FALLBACK = original_fallback
+            model_service.ML_SERVICE_URL = original
+
+    def test_http_error_never_falls_back_to_synthetic_output(self):
+        original = model_service.ML_SERVICE_URL
+        model_service.ML_SERVICE_URL = "https://model.example"
+        error = HTTPError(
+            "https://model.example/predict",
+            503,
+            "Service Unavailable",
+            {},
+            io.BytesIO(b'{"detail":"Model is starting"}'),
+        )
+        try:
+            with patch("model_service.urlopen", side_effect=error):
+                with self.assertRaisesRegex(model_service.ModelUnavailableError, "Model is starting"):
+                    model_service.predict(b"image bytes")
+        finally:
+            model_service.ML_SERVICE_URL = original
 
 
 if __name__ == "__main__":
