@@ -10,6 +10,7 @@ import random
 import math
 import base64
 import hashlib
+import secrets
 import datetime
 import re
 import logging
@@ -158,15 +159,34 @@ def resolve_report_token(token: str) -> str | None:
     return case_id if isinstance(case_id, str) and case_id else None
 
 
-def report_scan_url(case_id: str) -> str:
-    return f"{PUBLIC_APP_URL}/report/{make_report_token(case_id)}"
+def ensure_public_report_token(db, case: dict) -> str:
+    """Return a deployment-independent bearer token stored with the case."""
+    token = case.get("public_report_access_token")
+    if isinstance(token, str) and token:
+        return token
+    token = secrets.token_urlsafe(32)
+    db.cases.update_one(
+        {"id": case["id"], "public_report_access_token": {"$exists": False}},
+        {"$set": {"public_report_access_token": token}},
+    )
+    persisted = db.cases.find_one({"id": case["id"]}, {"public_report_access_token": 1})
+    return str((persisted or {}).get("public_report_access_token") or token)
+
+
+def report_scan_url(db, case: dict) -> str:
+    return f"{PUBLIC_APP_URL}/report/{ensure_public_report_token(db, case)}"
 
 
 def public_report_case(token: str):
+    db = get_db()
+    case = db.cases.find_one({"public_report_access_token": token})
+    if case:
+        return db, case
+
+    # Compatibility for reports issued before database-backed access tokens.
     case_id = resolve_report_token(token)
     if not case_id:
-        return None, None
-    db = get_db()
+        return db, None
     case = db.cases.find_one({"id": case_id})
     return db, case
 
@@ -254,7 +274,7 @@ def public_report_pdf(token):
     buffer = io.BytesIO()
     build_pdf(item, buffer, photo_bytes=photo_res[0] if photo_res else None,
               heatmap_bytes=heatmap_res[0] if heatmap_res else None,
-              verify_url=report_scan_url(case_id))
+              verify_url=report_scan_url(db, case))
     response = send_file(buffer, as_attachment=True, download_name=f"netrascreen_{case_id[:8]}.pdf",
                          mimetype="application/pdf")
     response.headers["Cache-Control"] = "private, no-store"
@@ -671,6 +691,7 @@ def hw_submit():
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
     case_doc = {
         "id": case_id,
+        "public_report_access_token": secrets.token_urlsafe(32),
         "health_worker_id": hw["id"],
         "assigned_doctor_id": doctor_id,
         "routing_note": routing_note,
@@ -795,7 +816,7 @@ def hw_pdf(case_id):
 
     buffer = io.BytesIO()
     build_pdf(cdict, buffer, photo_bytes=photo_bytes, heatmap_bytes=heatmap_bytes,
-              verify_url=report_scan_url(case_id))
+              verify_url=report_scan_url(db, case))
     return send_file(
         buffer,
         as_attachment=True,
@@ -938,7 +959,7 @@ def doc_pdf(case_id):
 
     buffer = io.BytesIO()
     build_pdf(cdict, buffer, photo_bytes=photo_bytes, heatmap_bytes=heatmap_bytes,
-              verify_url=report_scan_url(case_id))
+              verify_url=report_scan_url(db, case))
     return send_file(
         buffer,
         as_attachment=True,
