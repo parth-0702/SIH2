@@ -116,7 +116,16 @@ export default function ScanReport() {
       </section>
 
       <div className="scan-report-actions">
-        <a className="scan-primary-action" href={api.public.pdfUrl(token)}>{hi ? 'सत्यापित PDF डाउनलोड करें' : 'Download verified PDF'} <span>↓</span></a>
+        <a
+          className="scan-primary-action"
+          href={api.public.pdfUrl(token)}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={hi ? 'सत्यापित PDF नई टैब में खोलें' : 'Open verified PDF in a new tab'}
+        >
+          {hi ? 'सत्यापित PDF खोलें / डाउनलोड करें' : 'Open / download verified PDF'} <span>↗</span>
+        </a>
+        <small style={{ display: 'block', margin: '12px auto 0', color: '#718783', fontSize: '9px', lineHeight: 1.5 }}>{hi ? 'PDF नई टैब में खुलेगी। इसे सहेजने के लिए ब्राउज़र का डाउनलोड या शेयर बटन चुनें।' : 'The PDF opens in a new tab. Use your browser\'s download or share option to save it.'}</small>
         <p>{hi ? 'स्क्रीनिंग सहायता उपकरण। निदान नहीं। अंतिम निर्णय डॉक्टर लेते हैं।' : 'Screening support tool. Not a diagnosis. The doctor makes the final decision.'}</p>
       </div>
     </main>
