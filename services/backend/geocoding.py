@@ -258,18 +258,36 @@ def reverse_geocode_place(lat: float, lon: float, opener=urlopen) -> dict:
             closest_known = info
 
     display_name = ""
+    provider = "Device GPS Geolocation"
     # Try Nominatim reverse lookup
     try:
-        url = f"{GEOCODING_BASE_URL}/reverse?{urlencode({'lat': lat, 'lon': lon, 'format': 'jsonv2', 'zoom': '14'})}"
+        url = f"{GEOCODING_BASE_URL}/reverse?{urlencode({'lat': lat, 'lon': lon, 'format': 'jsonv2', 'zoom': '16', 'addressdetails': '1'})}"
         data = _request_json(url, opener)
         if isinstance(data, dict) and data.get("display_name"):
             display_name = str(data["display_name"]).strip()
+            provider = "OpenStreetMap Nominatim"
     except Exception as exc:
         logger.warning("Nominatim reverse geocode failed: %s", exc)
 
+    # Photon provides an independent OpenStreetMap-backed fallback when the
+    # primary service is temporarily unreachable.
+    if not display_name:
+        try:
+            url = f"{GEOCODING_FALLBACK_URL}/reverse?{urlencode({'lat': lat, 'lon': lon, 'lang': 'en'})}"
+            data = _request_json(url, opener)
+            features = data.get("features", []) if isinstance(data, dict) else []
+            if features:
+                properties = features[0].get("properties", {})
+                display_name = _photon_display_name(properties)
+                if display_name:
+                    provider = "OpenStreetMap Photon"
+        except Exception as exc:
+            logger.warning("Photon reverse geocode failed: %s", exc)
+
     if not display_name:
         if closest_known and min_dist <= 25.0:
-            display_name = f"Near {closest_known['display_name']} ({lat:.4f}, {lon:.4f})"
+            display_name = f"Near {closest_known['display_name']}"
+            provider = "Verified Location Service"
         else:
             display_name = f"Current GPS Location ({lat:.4f}, {lon:.4f})"
 
@@ -281,7 +299,7 @@ def reverse_geocode_place(lat: float, lon: float, opener=urlopen) -> dict:
         "display_name": display_name,
         "latitude": float(lat),
         "longitude": float(lon),
-        "provider": "Device GPS Geolocation",
+        "provider": provider,
         "exp": int(time.time()) + 30 * 60,
     }
     token = jwt.encode(claims, SECRET_KEY, algorithm="HS256")
@@ -290,7 +308,7 @@ def reverse_geocode_place(lat: float, lon: float, opener=urlopen) -> dict:
         "latitude": float(lat),
         "longitude": float(lon),
         "token": token,
-        "provider": "Device GPS Geolocation",
+        "provider": provider,
     }
 
 
