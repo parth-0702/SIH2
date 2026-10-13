@@ -19,7 +19,7 @@ export default defineConfig(({ mode }) => {
   };
   return {
     plugins: [react(), tailwindcss()],
-    server: { proxy },
+    server: { host: '0.0.0.0', port: 5174, strictPort: true, proxy },
     preview: { proxy },
     build: { rollupOptions: { output: {
       onlyExplicitManualChunks: true,

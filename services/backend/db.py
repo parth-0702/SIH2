@@ -85,6 +85,12 @@ def init_db(database: Optional[Database] = None):
     cases = db.cases
     cases.create_index("id", unique=True, name="idx_cases_id_unique")
     cases.create_index(
+        "public_report_access_token",
+        unique=True,
+        sparse=True,
+        name="idx_cases_public_report_access_token_unique",
+    )
+    cases.create_index(
         [("assigned_doctor_id", ASCENDING), ("status", ASCENDING), ("simulated", ASCENDING)],
         name="idx_cases_doc_status_sim",
     )
@@ -130,6 +136,7 @@ def doc_to_dict(doc: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         return None
     res = dict(doc)
     res.pop("_id", None)
+    res.pop("public_report_access_token", None)
     for k, v in list(res.items()):
         if isinstance(v, (datetime.datetime, datetime.date)):
             res[k] = v.isoformat()
