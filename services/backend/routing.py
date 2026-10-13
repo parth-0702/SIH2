@@ -18,6 +18,88 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return R * 2 * math.asin(math.sqrt(a))
 
 
+def pending_case_query(doctor_id) -> dict:
+    """Pending-queue filter shared with doctor dashboards (`/api/doc/cases`)."""
+    return {
+        "assigned_doctor_id": doctor_id,
+        "status": "Pending",
+    }
+
+
+def pending_case_count(database, doctor_id) -> int:
+    """Count pending cases for a doctor using the same filter as doctor dashboards."""
+    return database.cases.count_documents(pending_case_query(doctor_id))
+
+
+def _valid_coordinates(lat, lon) -> bool:
+    try:
+        lat_f, lon_f = float(lat), float(lon)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(lat_f) and math.isfinite(lon_f) and -90 <= lat_f <= 90 and -180 <= lon_f <= 180
+
+
+def build_forward_options(
+    doctors: list,
+    pending_counts: dict,
+    patient_lat,
+    patient_lon,
+    current_doctor_id,
+) -> dict:
+    """Build sorted doctor forward options from patient coordinates.
+
+    When patient coordinates are valid, sort by ascending distance_km and mark the
+    nearest doctor who is not the current assignee as recommended. When location is
+    missing, sort by name with distance_km=null and no recommendation.
+    """
+    location_missing = not _valid_coordinates(patient_lat, patient_lon)
+    options = []
+    for doc in doctors:
+        doctor_id = doc["id"]
+        pending = int(pending_counts.get(doctor_id, 0))
+        distance_km = None
+        if not location_missing:
+            distance_km = round(
+                haversine_km(
+                    float(patient_lat),
+                    float(patient_lon),
+                    float(doc["latitude"]),
+                    float(doc["longitude"]),
+                ),
+                1,
+            )
+        options.append({
+            "doctor_id": doctor_id,
+            "name": doc.get("name") or "",
+            "hospital": doc.get("place_name") or "",
+            "place_name": doc.get("place_name") or "",
+            "distance_km": distance_km,
+            "pending_cases": pending,
+            "is_at_capacity": pending >= OVERFLOW_THRESHOLD,
+            "is_current": doctor_id == current_doctor_id,
+            "is_recommended": False,
+        })
+
+    if location_missing:
+        options.sort(key=lambda row: (row["name"].lower(), row["doctor_id"]))
+    else:
+        options.sort(key=lambda row: (
+            row["distance_km"] if row["distance_km"] is not None else math.inf,
+            row["name"].lower(),
+            row["doctor_id"],
+        ))
+        for row in options:
+            if not row["is_current"]:
+                row["is_recommended"] = True
+                break
+
+    return {
+        "location_missing": location_missing,
+        "overflow_threshold": OVERFLOW_THRESHOLD,
+        "doctors": options,
+    }
+
+
 def assign_doctor(
     case_lat: float,
     case_lon: float,

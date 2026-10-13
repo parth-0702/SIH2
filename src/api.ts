@@ -85,6 +85,15 @@ export interface Case {
   grade_label?: string;
   doctor_grade_label?: string;
   events?: CaseEvent[];
+  forwarded_from_doctor_id?: number;
+  forwarded_to_doctor_id?: number;
+  forwarded_by?: number;
+  forwarded_by_name?: string;
+  forward_reason?: string;
+  forwarded_at?: string;
+  forwarded_recommended?: boolean;
+  forward_count?: number;
+  warning?: string;
 }
 
 export interface CaseEvent {
@@ -94,6 +103,31 @@ export interface CaseEvent {
   event_type: string;
   detail?: string;
   created_at: string;
+  from_doctor_id?: number;
+  to_doctor_id?: number;
+  forwarded_by?: number;
+  reason?: string;
+  was_recommended?: boolean;
+}
+
+export interface ForwardDoctorOption {
+  doctor_id: number;
+  name: string;
+  hospital: string;
+  place_name: string;
+  distance_km: number | null;
+  pending_cases: number;
+  is_at_capacity: boolean;
+  is_current: boolean;
+  is_recommended: boolean;
+}
+
+export interface ForwardOptionsResponse {
+  case_id: string;
+  current_doctor_id: number;
+  location_missing: boolean;
+  overflow_threshold: number;
+  doctors: ForwardDoctorOption[];
 }
 
 export interface SimulationResult {
@@ -284,6 +318,9 @@ export const api = {
     imageUrl: (id: string, type: "photo" | "original_photo" | "heatmap") =>
       `${BASE}/hw/cases/${id}/image?type=${type}`,
     downloadPdf: (id: string) => downloadAuthenticatedBlob(`${BASE}/hw/cases/${id}/pdf`, `netra_report_${id.slice(0, 8)}.pdf`),
+    forwardOptions: (id: string) => req<ForwardOptionsResponse>(`/cases/${id}/forward-options`),
+    forward: (id: string, body: { doctor_id: number; reason?: string }) =>
+      req<Case>(`/cases/${id}/forward`, { method: "POST", body: JSON.stringify(body) }),
   },
 
   doc: {
