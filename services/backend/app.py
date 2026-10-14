@@ -45,10 +45,12 @@ from geocoding import GeocodingError, resolve_place_token, search_place, reverse
 from model_service import ModelUnavailableError, predict as model_predict
 from pdf_report import build_pdf
 from storage import save_image_to_gridfs, get_image_from_gridfs, delete_case_images
+from patient_api import bp as patient_bp, normalize_email, validate_plan, finalize_case
 
 logger = logging.getLogger("netrascreen.app")
 
 app = Flask(__name__)
+app.register_blueprint(patient_bp)
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES + 1024 * 1024
 report_signer = URLSafeSerializer(SECRET_KEY, salt="netrascreen-public-report-v1")
 
@@ -538,6 +540,13 @@ def hw_submit():
     patient_place = form.get("patient_place", "").strip()
     patient_age_str = form.get("patient_age", "")
     consent = form.get("consent", "false")
+    try:
+        patient_email = normalize_email(form.get("patient_email"))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    patient_email_consent = form.get("patient_email_consent", "false") == "true"
+    if patient_email_consent and not patient_email:
+        return jsonify({"error": "Email is required when electronic invitation consent is given"}), 400
 
     if not all([patient_name, patient_mobile, patient_place, patient_age_str]):
         return jsonify({"error": "All required fields must be filled"}), 400
@@ -698,6 +707,8 @@ def hw_submit():
         "routing_distance_km": routing_details["distance_km"],
         "routing_details": routing_details,
         "patient_name": patient_name,
+        "patient_email": patient_email or None,
+        "patient_email_consent": patient_email_consent,
         "patient_mobile": patient_mobile,
         "patient_place": patient_place,
         "patient_latitude": patient_latitude,
@@ -864,6 +875,8 @@ def doc_case_detail(case_id):
     cdict["events"] = [doc_to_dict(e) for e in events_cursor]
     cdict["grade_label"] = GRADE_LABELS.get(cdict.get("ai_grade"), "—")
     cdict["doctor_grade_label"] = GRADE_LABELS.get(cdict.get("doctor_grade"), None)
+    latest_plan = db.care_plans.find_one({"case_id": case_id}, sort=[("version", -1)])
+    cdict["care_plan"] = doc_to_dict(latest_plan) if latest_plan else None
     return jsonify(cdict)
 
 
@@ -883,6 +896,11 @@ def doc_review(case_id):
     doctor_grade = data.get("doctor_grade")
     doctor_note = str(data.get("doctor_note", "")).strip()
     referral_note = str(data.get("referral_note", "")).strip()
+    try:
+        existing_plan = db.care_plans.find_one({"case_id": case_id}, sort=[("version", -1)])
+        care_plan = validate_plan(data.get("care_plan", existing_plan["plan"] if existing_plan else {}))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
 
     if action not in ("review", "refer"):
         return jsonify({"error": "action must be 'review' or 'refer'"}), 400
@@ -903,6 +921,7 @@ def doc_review(case_id):
             "doctor_note": doctor_note,
             "referral_note": referral_note,
             "status": new_status,
+            "reviewed_at": now_iso,
             "updated_at": now_iso,
         }}
     )
@@ -913,6 +932,9 @@ def doc_review(case_id):
         action,
         f"Status={new_status}, Grade={doctor_grade}, Note={doctor_note[:50]}",
     )
+
+    delivery_status = finalize_case(db, case, g.user["id"], care_plan)
+    db.cases.update_one({"id": case_id}, {"$set": {"invitation_status": delivery_status}})
 
     updated_case = db.cases.find_one({"id": case_id})
     return jsonify(enrich_case(db, doc_to_dict(updated_case)))

@@ -1,0 +1,169 @@
+"""Isolated patient handoff contracts; no Atlas or SMTP credentials required."""
+import os
+import io
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / ".test_deps"))
+sys.path.insert(0, str(ROOT / "services" / "backend"))
+os.environ["ENVIRONMENT"] = "development"
+os.environ["SECRET_KEY"] = "test-only-secret-key-32-bytes-long"
+
+import mongomock
+from app import app
+from auth import make_token
+from db import init_db, set_test_db
+from patient_api import _consume, _token
+
+
+class PatientHandoffTest(unittest.TestCase):
+    def setUp(self):
+        self.db = mongomock.MongoClient().netra_test
+        set_test_db(self.db)
+        init_db(self.db)
+        self.db.users.insert_one({"id": 1, "username": "doctor", "name": "Dr Test", "place_name": "Clinic",
+                                  "role": "doctor", "password": ""})
+        self.db.users.insert_one({"id": 2, "username": "worker", "name": "Worker", "place_name": "Clinic",
+                                  "role": "health_worker", "password": ""})
+        self.db.cases.insert_one({"id": "case-a", "patient_name": "Patient A", "patient_email": "a@example.com",
+                                  "patient_email_consent": True, "assigned_doctor_id": 1, "health_worker_id": 2,
+                                  "status": "Pending", "ai_grade": 2, "doctor_grade": None,
+                                  "submitted_at": "2026-01-01T00:00:00+00:00"})
+        self.client = app.test_client()
+        self.doc_headers = {"Authorization": f"Bearer {make_token(1, 'doctor')}"}
+
+    def tearDown(self):
+        set_test_db(None)
+
+    def review(self, **overrides):
+        body = {"action": "review", "doctor_grade": 3, "doctor_note": "Reviewed independently",
+                "care_plan": {"follow_up_interval": "In 2 weeks", "activity_clearance": "none"}}
+        body.update(overrides)
+        return self.client.post("/api/doc/cases/case-a/review", json=body, headers=self.doc_headers)
+
+    def test_no_patient_or_invitation_before_review_and_no_consent(self):
+        self.assertEqual(self.db.users.count_documents({"role": "patient"}), 0)
+        self.assertEqual(self.db.patient_invitations.count_documents({}), 0)
+        self.db.cases.update_one({"id": "case-a"}, {"$set": {"patient_email_consent": False}})
+        response = self.review()
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json["invitation_status"], "no_email_consent")
+        self.assertEqual(self.db.users.count_documents({"role": "patient"}), 0)
+        self.assertEqual(self.db.care_plans.count_documents({"case_id": "case-a"}), 1)
+
+    def test_intake_rejects_email_consent_without_address(self):
+        response = self.client.post("/api/hw/submit", headers={"Authorization": f"Bearer {make_token(2, 'health_worker')}"},
+            data={"photo": (io.BytesIO(b"not-an-image"), "photo.png"), "patient_email_consent": "true"},
+            content_type="multipart/form-data")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Email is required", response.json["error"])
+
+    def test_review_invite_activation_and_ownership(self):
+        sent = []
+        with patch("patient_api._send_mail", side_effect=lambda email, token, kind: sent.append(token) or "sent"):
+            response = self.review()
+            self.assertEqual(response.status_code, 200, response.json)
+            self.assertEqual(response.json["doctor_grade"], 3)
+            self.assertEqual(response.json["ai_grade"], 2)
+            self.assertEqual(response.json["invitation_status"], "sent")
+            self.assertEqual(self.db.users.count_documents({"role": "patient"}), 1)
+            self.review()
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(self.db.care_plans.count_documents({"case_id": "case-a"}), 1)
+        activation = self.client.post("/api/v1/patient/activate", json={"token": sent[0], "password": "long-test-password-123"})
+        self.assertEqual(activation.status_code, 200, activation.json)
+        self.assertEqual(self.client.post("/api/v1/patient/activate", json={"token": sent[0], "password": "long-test-password-123"}).status_code, 400)
+        login = self.client.post("/api/v1/patient/login", json={"email": "a@example.com", "password": "long-test-password-123"})
+        self.assertEqual(login.status_code, 200, login.json)
+        headers = {"Authorization": f"Bearer {login.json['token']}"}
+        own = self.client.get("/api/v1/patient/cases", headers=headers)
+        self.assertEqual(len(own.json["cases"]), 1)
+        self.assertEqual(own.json["cases"][0]["care_plan"]["plan"]["activity_clearance"], "none")
+        self.assertEqual(self.client.get("/api/doc/cases/case-a", headers=headers).status_code, 403)
+        self.assertEqual(self.client.get("/api/v1/patient/cases/case-b/image", headers=headers).status_code, 404)
+        exported = self.client.get("/api/v1/patient/export", headers=headers)
+        self.assertEqual(exported.status_code, 200)
+        self.assertEqual(len(exported.json["cases"]), 1)
+        self.assertNotIn("public_report_access_token", exported.json["cases"][0]["case"])
+        deletion = self.client.post("/api/v1/patient/privacy-requests", json={"kind": "account_deletion"}, headers=headers)
+        self.assertEqual(deletion.status_code, 201)
+        self.assertEqual(deletion.json["status"], "requested")
+        resets = []
+        with patch("patient_api._send_mail", side_effect=lambda email, token, kind: resets.append(token) or "sent"):
+            recovery = self.client.post("/api/v1/patient/recovery", json={"email": "a@example.com"})
+            self.assertEqual(recovery.status_code, 200)
+            self.assertEqual(len(resets), 1)
+        changed = self.client.post("/api/v1/patient/reset", json={"token": resets[0], "password": "another-long-password-456"})
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(self.client.post("/api/v1/patient/reset", json={"token": resets[0], "password": "another-long-password-456"}).status_code, 400)
+
+    def test_entry_validation_and_idempotent_retry(self):
+        with patch("patient_api._send_mail", return_value="delivery_not_configured"):
+            self.review()
+        user = self.db.users.find_one({"role": "patient"})
+        self.db.users.update_one({"id": user["id"]}, {"$set": {"activated_at": "2026-01-01", "password": "unused"}})
+        headers = {"Authorization": f"Bearer {make_token(user['id'], 'patient')}"}
+        body = {"client_id": "one", "recorded_at": "2026-01-01T10:00:00+00:00", "value": 112,
+                "unit": "mg/dL", "context": "fasting"}
+        first = self.client.post("/api/v1/patient/entries/glucose", json=body, headers=headers)
+        self.assertEqual(first.status_code, 201, first.json)
+        second = self.client.post("/api/v1/patient/entries/glucose", json=body, headers=headers)
+        self.assertEqual(second.json["id"], first.json["id"])
+        self.assertEqual(self.db.patient_entries.count_documents({}), 1)
+        self.assertEqual(self.client.post("/api/v1/patient/entries/hba1c", json=body, headers=headers).status_code, 400)
+        meal = {"client_id": "meal-1", "recorded_at": "2026-01-01T12:00:00+00:00",
+                "meal_type": "lunch", "items": ["1 roti", "1 bowl dal"]}
+        self.assertEqual(self.client.post("/api/v1/patient/entries/meal", json=meal, headers=headers).status_code, 201)
+        self.assertEqual(self.client.get("/api/v1/patient/entries/glucose", headers=self.doc_headers).status_code, 403)
+        entry_url = f"/api/v1/patient/entries/glucose/{first.json['id']}"
+        corrected = self.client.put(entry_url, json={**body, "value": 119}, headers=headers)
+        self.assertEqual(corrected.status_code, 200, corrected.json)
+        self.assertEqual(corrected.json["value"], 119)
+        self.assertEqual(len(corrected.json["history"]), 1)
+        self.assertEqual(self.client.delete(entry_url, headers=self.doc_headers).status_code, 403)
+        self.assertEqual(self.client.delete(entry_url, headers=headers).status_code, 200)
+        self.assertEqual(self.db.patient_entries.count_documents({"kind": "glucose"}), 0)
+
+    def test_single_use_token(self):
+        raw = _token(self.db, "patient-x", "activation")
+        self.assertIsNotNone(_consume(self.db, raw, "activation"))
+        self.assertIsNone(_consume(self.db, raw, "activation"))
+
+    def test_failed_mail_preserves_review_and_authorized_retry(self):
+        with patch("patient_api._send_mail", return_value="failed"):
+            response = self.review()
+        self.assertEqual(response.json["status"], "Reviewed")
+        self.assertEqual(response.json["invitation_status"], "failed")
+        self.assertEqual(self.db.users.count_documents({"role": "patient"}), 1)
+        self.assertEqual(self.client.post("/api/v1/doctor/cases/case-a/retry-invitation").status_code, 401)
+        with patch("patient_api._send_mail", return_value="sent"):
+            retried = self.client.post("/api/v1/doctor/cases/case-a/retry-invitation", headers=self.doc_headers)
+        self.assertEqual(retried.status_code, 200)
+        self.assertEqual(retried.json["delivery_status"], "sent")
+        self.assertEqual(self.db.users.count_documents({"role": "patient"}), 1)
+
+    def test_exercise_requires_plan_and_health_connect_resync_replaces_daily_total(self):
+        with patch("patient_api._send_mail", return_value="delivery_not_configured"):
+            self.review()
+        user = self.db.users.find_one({"role": "patient"})
+        headers = {"Authorization": f"Bearer {make_token(user['id'], 'patient')}"}
+        exercise = {"client_id": "exercise-1", "recorded_at": "2026-01-01T10:00:00+00:00",
+                    "movement": "chair stand", "source": "on_device_pose", "repetitions": 5,
+                    "duration_seconds": 60}
+        self.assertEqual(self.client.post("/api/v1/patient/entries/exercise", json=exercise, headers=headers).status_code, 403)
+        self.review(care_plan={"activity_clearance": "approved", "approved_activities": ["chair stand"]})
+        self.assertEqual(self.client.post("/api/v1/patient/entries/exercise", json=exercise, headers=headers).status_code, 201)
+        self.assertEqual(self.db.care_plans.count_documents({"case_id": "case-a"}), 2)
+        steps = {"client_id": "health-connect:2026-01-01", "recorded_at": "2026-01-01T00:00:00+00:00",
+                 "source": "health_connect", "sync_at": "2026-01-01T10:00:00+00:00", "count": 1000}
+        self.assertEqual(self.client.post("/api/v1/patient/entries/steps", json=steps, headers=headers).status_code, 201)
+        steps["count"] = 1500
+        self.assertEqual(self.client.post("/api/v1/patient/entries/steps", json=steps, headers=headers).json["count"], 1500)
+        self.assertEqual(self.db.patient_entries.count_documents({"kind": "steps"}), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

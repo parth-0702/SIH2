@@ -80,6 +80,8 @@ def init_db(database: Optional[Database] = None):
     users.create_index("username", unique=True, name="idx_users_username_unique")
     users.create_index("id", unique=True, name="idx_users_id_unique")
     users.create_index("role", name="idx_users_role")
+    users.create_index("patient_email", unique=True, sparse=True, name="idx_users_patient_email_unique")
+    db.patients.create_index("id", unique=True)
 
     # 2. Cases collection indexes
     cases = db.cases
@@ -104,6 +106,17 @@ def init_db(database: Optional[Database] = None):
     )
     cases.create_index("submitted_at", name="idx_cases_submitted_at")
     cases.create_index("simulated", name="idx_cases_simulated")
+    cases.create_index("patient_id", name="idx_cases_patient_id")
+
+    db.care_plans.create_index([("case_id", ASCENDING), ("version", DESCENDING)], unique=True)
+    db.patient_tokens.create_index("token_hash", unique=True)
+    db.patient_tokens.create_index("expires_at", expireAfterSeconds=0)
+    db.patient_entries.create_index([("patient_id", ASCENDING), ("kind", ASCENDING), ("recorded_at", DESCENDING)])
+    db.patient_entries.create_index([("patient_id", ASCENDING), ("kind", ASCENDING), ("client_id", ASCENDING)], unique=True)
+    db.patient_audit.create_index([("patient_id", ASCENDING), ("created_at", DESCENDING)])
+    db.auth_attempts.create_index("created_at", expireAfterSeconds=3600)
+    db.patient_invitations.create_index("case_id", unique=True, sparse=True)
+    db.patient_privacy_requests.create_index([("patient_id", ASCENDING), ("created_at", DESCENDING)])
 
     # 3. Case events collection indexes
     case_events = db.case_events

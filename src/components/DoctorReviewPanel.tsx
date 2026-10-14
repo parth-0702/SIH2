@@ -11,10 +11,16 @@ interface Props {
 
 export default function DoctorReviewPanel({ c, onClose, onDone }: Props) {
   const hasRealModelOutput = c.model_mode === 'trained';
-  const [action, setAction] = useState<'review' | 'refer'>('review');
-  const [doctorGrade, setDoctorGrade] = useState<number | ''>(c.ai_grade ?? '');
-  const [note, setNote] = useState('');
-  const [referralNote, setReferralNote] = useState('');
+  const [action, setAction] = useState<'review' | 'refer'>(c.status === 'Referred' ? 'refer' : 'review');
+  const [doctorGrade, setDoctorGrade] = useState<number | ''>(c.doctor_grade ?? c.ai_grade ?? '');
+  const [note, setNote] = useState(c.doctor_note ?? '');
+  const [referralNote, setReferralNote] = useState(c.referral_note ?? '');
+  const [plan, setPlan] = useState({ clinical_findings: '', follow_up_date: '', follow_up_interval: '',
+    referral_instructions: '', activity_clearance: '', activity_restrictions: '', glucose_instructions: '',
+    nutrition_guidance: '', precautions: '', prescription: '', medication_schedule: '',
+    approved_activities: '', step_goal: '',
+    ...Object.fromEntries(Object.entries(c.care_plan?.plan ?? {}).map(([key, value]) =>
+      [key, Array.isArray(value) ? value.join(', ') : String(value ?? '')])) });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -26,11 +32,14 @@ export default function DoctorReviewPanel({ c, onClose, onDone }: Props) {
     }
     setBusy(true);
     try {
+      const { step_goal, approved_activities, ...planFields } = plan;
       const updated = await api.doc.review(c.id, {
         action,
         doctor_grade: doctorGrade === '' ? c.ai_grade : doctorGrade,
         doctor_note: note,
         referral_note: referralNote,
+        care_plan: { ...planFields, approved_activities: approved_activities.split(',').map(x => x.trim()).filter(Boolean),
+          ...(step_goal ? { step_goal: Number(step_goal) } : {}) },
       });
       onDone(updated);
     } catch (err) {
@@ -95,6 +104,27 @@ export default function DoctorReviewPanel({ c, onClose, onDone }: Props) {
                 placeholder="Where to refer, reason, urgency level…" required />
             </label>
           )}
+
+          <fieldset className="action-fieldset">
+            <legend>Patient care plan (doctor authored; leave unused fields blank)</legend>
+            {([
+              ['clinical_findings', 'Clinical findings'], ['follow_up_date', 'Follow-up date (YYYY-MM-DD)'],
+              ['follow_up_interval', 'Follow-up interval'], ['referral_instructions', 'Referral instructions'],
+              ['activity_restrictions', 'Activity restrictions'], ['approved_activities', 'Approved activities (comma separated)'],
+              ['step_goal', 'Patient-specific step goal'], ['glucose_instructions', 'Glucose monitoring instructions'],
+              ['nutrition_guidance', 'Nutrition guidance'], ['precautions', 'Precautions'],
+              ['prescription', 'Entered prescription'], ['medication_schedule', 'Medication reminder schedule'],
+            ] as const).map(([key, label]) => <label className="dash-label" key={key}>{label}
+              <input type={key === 'step_goal' ? 'number' : key === 'follow_up_date' ? 'date' : 'text'} value={plan[key]}
+                onChange={e => setPlan(p => ({ ...p, [key]: e.target.value }))} />
+            </label>)}
+            <label className="dash-label">Activity clearance
+              <select value={plan.activity_clearance} onChange={e => setPlan(p => ({ ...p, activity_clearance: e.target.value }))}>
+                <option value="">Not assessed</option><option value="none">No exercise clearance</option>
+                <option value="limited">Limited activity</option><option value="approved">Approved as specified</option>
+              </select>
+            </label>
+          </fieldset>
 
           {/* Call patient */}
           {c.urgent && (

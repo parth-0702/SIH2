@@ -2,7 +2,7 @@ import { LoadingImage, type LoadingImageStatus } from './LoadingImage';
 import { LogoLoader } from './LogoLoader';
 import { Link } from 'react-router-dom';
 import { useCallback, useEffect, useState } from 'react';
-import type { Case } from '../api';
+import { api, type Case } from '../api';
 import { GRADE_LABELS, GRADE_COLORS, formatDate, statusBadge, urgencyBadge, confLabel } from '../dash-utils';
 
 interface Props {
@@ -18,6 +18,9 @@ interface Props {
 
 export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heatmapUrl, originalPhotoUrl, onReview }: Props) {
   const [showHeatmap, setShowHeatmap] = useState(false);
+  const [invitationStatus, setInvitationStatus] = useState(c.invitation_status);
+  const [retryBusy, setRetryBusy] = useState(false);
+  const [retryError, setRetryError] = useState('');
   const [gradcamBaseStatus, setGradcamBaseStatus] = useState<LoadingImageStatus>('loading');
   const [gradcamOverlayStatus, setGradcamOverlayStatus] = useState<LoadingImageStatus>('loading');
   const grade = c.doctor_grade ?? c.ai_grade ?? 0;
@@ -33,6 +36,7 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
     setGradcamBaseStatus('loading');
     setGradcamOverlayStatus('loading');
   }, [c.id, photoUrl, heatmapUrl]);
+  useEffect(() => setInvitationStatus(c.invitation_status), [c.invitation_status]);
 
   return (
     <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
@@ -144,6 +148,24 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
                 <p>{c.referral_note}</p>
               </div>
             )}
+            {role === 'doctor' && c.status !== 'Pending' && (
+              <div className="modal-note" role="status">
+                <span className="micro">Patient app invitation</span>
+                <p>{invitationStatus === 'sent' ? 'Invitation sent.' : invitationStatus === 'activated' ? 'Account activated.'
+                  : invitationStatus === 'no_email_consent' ? 'No electronic invitation consent.'
+                  : invitationStatus === 'delivery_not_configured' ? 'Delivery not configured. Configure SMTP and retry.'
+                  : invitationStatus === 'failed' ? 'Mail delivery failed. Retry when the provider is available.'
+                  : 'No invitation status recorded.'}</p>
+                {(invitationStatus === 'failed' || invitationStatus === 'delivery_not_configured') &&
+                  <button className="button" type="button" disabled={retryBusy} onClick={async () => {
+                    setRetryBusy(true); setRetryError('');
+                    try { const result = await api.doc.retryInvitation(c.id); setInvitationStatus(result.delivery_status as Case['invitation_status']); }
+                    catch (err) { setRetryError(err instanceof Error ? err.message : 'Retry failed'); }
+                    finally { setRetryBusy(false); }
+                  }}>{retryBusy ? 'Retrying…' : 'Retry invitation'}</button>}
+                {retryError && <p role="alert">{retryError}</p>}
+              </div>
+            )}
 
             {/* Actions */}
             <div className="modal-actions">
@@ -156,6 +178,9 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
                 <button className="button primary" onClick={onReview}>
                   Review Case ↗
                 </button>
+              )}
+              {role === 'doctor' && onReview && c.status !== 'Pending' && (
+                <button className="button" onClick={onReview}>Update review and care plan</button>
               )}
               {role === 'doctor' && c.urgent && (
                 <a className="button primary call-btn" href={`tel:${c.patient_mobile}`}>

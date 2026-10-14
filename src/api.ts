@@ -75,6 +75,8 @@ export interface Case {
   lesion_model_version?: string;
   doctor_grade?: number;
   doctor_note?: string;
+  invitation_status?: 'no_email_consent' | 'delivery_not_configured' | 'failed' | 'sent' | 'activated';
+  care_plan?: { version: number; plan: Record<string, unknown>; author_id: number; created_at: string } | null;
   referral_note?: string;
   status: "Pending" | "Reviewed" | "Referred";
   urgent: number;
@@ -297,7 +299,9 @@ export const api = {
       doctor_grade?: number;
       doctor_note?: string;
       referral_note?: string;
+      care_plan?: Record<string, string | number | string[] | Record<string, string>>;
     }) => req<Case>(`/doc/cases/${id}/review`, { method: "POST", body: JSON.stringify(body) }),
+    retryInvitation: (id: string) => req<{ delivery_status: string }>(`/v1/doctor/cases/${id}/retry-invitation`, { method: 'POST' }),
     pdfUrl: (id: string) => `${BASE}/doc/cases/${id}/pdf`,
     imageUrl: (id: string, type: "photo" | "original_photo" | "heatmap") =>
       `${BASE}/doc/cases/${id}/image?type=${type}`,
