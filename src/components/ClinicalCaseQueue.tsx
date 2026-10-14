@@ -61,7 +61,16 @@ export default function ClinicalCaseQueue({ cases, loading, onOpen, role = 'doct
     <div className="case-grid" aria-busy={loading}>
       {visible.map(c=><button type="button" key={c.id} className="case-card" onClick={()=>onOpen(c.id)}>
         <div className="case-card-top"><span className="queue-case-id">CASE {c.id.slice(0,8)}</span>
-          <span className="queue-flags">{!!c.urgent && <span className="badge badge-urgent">Urgent</span>}{!!c.simulated && <span className="badge badge-sim">Simulated</span>}</span>
+          <span className="queue-flags">
+            {!!c.urgent && <span className="badge badge-urgent">Urgent</span>}
+            {!!c.forwarded_at && <span className="badge badge-forwarded" title={c.forward_reason || undefined}>
+              {(c.forward_count ?? 1) > 1
+                ? `Forwarded ${c.forward_count} times`
+                : 'Forwarded by health worker'}
+              {c.forward_reason ? ` · ${c.forward_reason}` : ''}
+            </span>}
+            {!!c.simulated && <span className="badge badge-sim">Simulated</span>}
+          </span>
         </div>
         <span className="case-card-name">{c.patient_name}</span>
         <div className="case-card-meta"><span>{c.patient_place}</span><span>Submitted {formatDate(c.submitted_at)}</span></div>

@@ -14,9 +14,10 @@ interface Props {
   heatmapUrl: string;
   originalPhotoUrl?: string;
   onReview?: () => void;
+  onForward?: () => void;
 }
 
-export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heatmapUrl, originalPhotoUrl, onReview }: Props) {
+export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heatmapUrl, originalPhotoUrl, onReview, onForward }: Props) {
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [invitationStatus, setInvitationStatus] = useState(c.invitation_status);
   const [retryBusy, setRetryBusy] = useState(false);
@@ -51,6 +52,11 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
           <div className="modal-header-right">
             {urgencyBadge(c.urgent)}
             {statusBadge(c.status)}
+            {c.forwarded_at ? (
+              <span className="badge badge-forwarded">
+                {(c.forward_count ?? 1) > 1 ? `Forwarded ${c.forward_count} times` : 'Forwarded'}
+              </span>
+            ) : null}
             {c.simulated ? <span className="badge badge-sim">SIMULATED</span> : null}
             <button className="modal-close" onClick={onClose} aria-label="Close">✕</button>
           </div>
@@ -118,6 +124,18 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
               </dd></div>
               {c.diabetes_duration ? <div><dt>Diabetes Duration</dt><dd>{c.diabetes_duration} yrs</dd></div> : null}
               <div><dt>Assigned Doctor</dt><dd>{c.doctor_name} ({c.doctor_place})</dd></div>
+              {c.forwarded_at && (
+                <div className="modal-forwarded-note">
+                  <dt>Forwarded</dt>
+                  <dd>
+                    {(c.forward_count ?? 1) > 1
+                      ? `Forwarded ${c.forward_count} times. Latest by health worker`
+                      : 'Forwarded by health worker'}
+                    {c.forwarded_by_name ? ` (${c.forwarded_by_name})` : ''}
+                    {c.forward_reason ? ` — ${c.forward_reason}` : ''}
+                  </dd>
+                </div>
+              )}
               {c.routing_note && <div className="modal-routing"><dt>Routing</dt><dd>{c.routing_note}</dd></div>}
               {c.routing_distance_km != null && <div><dt>Assignment distance</dt><dd>{c.routing_distance_km.toFixed(1)} km from patient coordinates</dd></div>}
             </dl>
@@ -172,6 +190,11 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
               {onPdf && (
                 <button className="button" onClick={onPdf}>
                   Download PDF Report ↓
+                </button>
+              )}
+              {role === 'health_worker' && onForward && c.status === 'Pending' && (
+                <button className="button primary" onClick={onForward}>
+                  Forward case ↗
                 </button>
               )}
               {role === 'doctor' && onReview && c.status === 'Pending' && (

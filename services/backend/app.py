@@ -39,7 +39,7 @@ from config import (
 )
 from db import init_db, get_db, ping_db, doc_to_dict
 from auth import make_token, login_required, role_required
-from routing import assign_doctor
+from routing import assign_doctor, build_forward_options, pending_case_count, haversine_km
 from image_qc import check_quality, enhance_dark_image, ENHANCEMENT_VERSION
 from geocoding import GeocodingError, resolve_place_token, search_place, reverse_geocode_place
 from model_service import ModelUnavailableError, predict as model_predict
@@ -135,14 +135,31 @@ def enrich_case(db, case: dict) -> dict:
     """Attach doctor name, doctor place, and health worker name to a case dict."""
     assigned_doc_id = case.get("assigned_doctor_id")
     hw_id = case.get("health_worker_id")
+    forwarded_by = case.get("forwarded_by")
 
     doc = db.users.find_one({"id": assigned_doc_id}, {"name": 1, "place_name": 1, "_id": 0}) if assigned_doc_id else None
     hw = db.users.find_one({"id": hw_id}, {"name": 1, "place_name": 1, "_id": 0}) if hw_id else None
+    forwarder = (
+        db.users.find_one({"id": forwarded_by}, {"name": 1, "_id": 0})
+        if forwarded_by is not None else None
+    )
 
     case["doctor_name"] = doc["name"] if doc else "—"
     case["doctor_place"] = doc["place_name"] if doc else "—"
     case["health_worker_name"] = hw["name"] if hw else "—"
+    if case.get("forwarded_at"):
+        case["forwarded_by_name"] = forwarder["name"] if forwarder else (hw["name"] if hw else "Health worker")
     return case
+
+
+def _require_hw_case(db, case_id: str):
+    """Return (case, error_response). Ownership failures are 403; missing cases are 404."""
+    case = db.cases.find_one({"id": case_id})
+    if not case:
+        return None, (jsonify({"error": "Case not found"}), 404)
+    if case.get("health_worker_id") != g.user["id"]:
+        return None, (jsonify({"error": "You do not own this case"}), 403)
+    return case, None
 
 
 def make_report_token(case_id: str) -> str:
@@ -784,6 +801,162 @@ def hw_submit():
     enriched["notification"] = notification
     enriched["grade_label"] = GRADE_LABELS.get(grade, "Unknown")
     return jsonify(enriched), 201
+
+
+@app.route("/api/cases/<case_id>/forward-options", methods=["GET"])
+@role_required("health_worker")
+def case_forward_options(case_id):
+    """List all doctors for forwarding, nearest first with one Recommended marker."""
+    db = get_db()
+    case, error = _require_hw_case(db, case_id)
+    if error:
+        return error
+
+    doctors = list(db.users.find(
+        {"role": "doctor"},
+        {"_id": 0, "id": 1, "name": 1, "place_name": 1, "latitude": 1, "longitude": 1},
+    ))
+    pending_counts = {doc["id"]: pending_case_count(db, doc["id"]) for doc in doctors}
+    payload = build_forward_options(
+        doctors,
+        pending_counts,
+        case.get("patient_latitude"),
+        case.get("patient_longitude"),
+        case.get("assigned_doctor_id"),
+    )
+    payload["case_id"] = case_id
+    payload["current_doctor_id"] = case.get("assigned_doctor_id")
+    return jsonify(payload)
+
+
+@app.route("/api/cases/<case_id>/forward", methods=["POST"])
+@role_required("health_worker")
+def case_forward(case_id):
+    """Atomically reassign a pending case to another doctor and audit the forward."""
+    db = get_db()
+    case, error = _require_hw_case(db, case_id)
+    if error:
+        return error
+
+    if case.get("status") != "Pending":
+        return jsonify({
+            "error": f"Only pending cases can be forwarded (current status: {case.get('status')})."
+        }), 409
+
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "JSON object required"}), 400
+
+    doctor_id = data.get("doctor_id")
+    try:
+        doctor_id = int(doctor_id)
+    except (TypeError, ValueError):
+        return jsonify({"error": "doctor_id must be an integer"}), 400
+
+    reason = str(data.get("reason") or "").strip()
+    if len(reason) > 300:
+        return jsonify({"error": "reason must be at most 300 characters"}), 400
+
+    current_doctor_id = case.get("assigned_doctor_id")
+    if doctor_id == current_doctor_id:
+        return jsonify({"error": "Case is already assigned to this doctor"}), 400
+
+    target = db.users.find_one({"id": doctor_id, "role": "doctor"}, {"_id": 0})
+    if not target:
+        return jsonify({"error": "Doctor not found"}), 404
+
+    target_pending = pending_case_count(db, doctor_id)
+    warning = None
+    if target_pending >= OVERFLOW_THRESHOLD:
+        warning = (
+            f"{target['name']}'s queue is at capacity "
+            f"({target_pending} pending ≥ {OVERFLOW_THRESHOLD}). Forwarding was still applied."
+        )
+
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    distance_km = None
+    lat, lon = case.get("patient_latitude"), case.get("patient_longitude")
+    try:
+        if lat is not None and lon is not None:
+            distance_km = round(
+                haversine_km(float(lat), float(lon), float(target["latitude"]), float(target["longitude"])),
+                1,
+            )
+    except (TypeError, ValueError):
+        distance_km = None
+
+    doctors = list(db.users.find(
+        {"role": "doctor"},
+        {"_id": 0, "id": 1, "name": 1, "place_name": 1, "latitude": 1, "longitude": 1},
+    ))
+    pending_counts = {doc["id"]: pending_case_count(db, doc["id"]) for doc in doctors}
+    options = build_forward_options(doctors, pending_counts, lat, lon, current_doctor_id)
+    recommended_id = next((row["doctor_id"] for row in options["doctors"] if row["is_recommended"]), None)
+    was_recommended = recommended_id == doctor_id
+
+    if distance_km is not None:
+        routing_note = (
+            f"Forwarded by health worker to {target['name']} "
+            f"({target.get('place_name') or '—'}, {distance_km:.1f} km away)."
+        )
+    else:
+        routing_note = (
+            f"Forwarded by health worker to {target['name']} "
+            f"({target.get('place_name') or '—'})."
+        )
+    if reason:
+        routing_note += f" Reason: {reason}"
+
+    next_forward_count = int(case.get("forward_count") or 0) + 1
+    result = db.cases.update_one(
+        {
+            "id": case_id,
+            "health_worker_id": g.user["id"],
+            "assigned_doctor_id": current_doctor_id,
+            "status": "Pending",
+        },
+        {
+            "$set": {
+                "assigned_doctor_id": doctor_id,
+                "routing_note": routing_note,
+                "routing_distance_km": distance_km,
+                "forwarded_from_doctor_id": current_doctor_id,
+                "forwarded_to_doctor_id": doctor_id,
+                "forwarded_by": g.user["id"],
+                "forward_reason": reason,
+                "forwarded_at": now_iso,
+                "forwarded_recommended": was_recommended,
+                "forward_count": next_forward_count,
+                "updated_at": now_iso,
+            },
+        },
+    )
+    if result.matched_count == 0:
+        return jsonify({
+            "error": "Case could not be forwarded because it changed concurrently "
+                     "(already reviewed or reassigned)."
+        }), 409
+
+    db.case_events.insert_one({
+        "case_id": case_id,
+        "actor_id": g.user["id"],
+        "event_type": "forwarded",
+        "detail": routing_note,
+        "from_doctor_id": current_doctor_id,
+        "to_doctor_id": doctor_id,
+        "forwarded_by": g.user["id"],
+        "reason": reason,
+        "was_recommended": was_recommended,
+        "forward_count": next_forward_count,
+        "created_at": now_iso,
+    })
+
+    updated = db.cases.find_one({"id": case_id})
+    payload = enrich_case(db, doc_to_dict(updated))
+    payload["grade_label"] = GRADE_LABELS.get(payload.get("ai_grade"), "Unknown")
+    if warning:
+        payload["warning"] = warning
+    return jsonify(payload)
 
 
 @app.route("/api/hw/cases/<case_id>/image", methods=["GET"])

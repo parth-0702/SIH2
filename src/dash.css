@@ -174,6 +174,10 @@
 .badge-pending { background: rgba(250,204,21,0.1); border: 1px solid rgba(250,204,21,0.3); color: #facc15; }
 .badge-reviewed { background: rgba(74,222,128,0.1); border: 1px solid rgba(74,222,128,0.3); color: #4ade80; }
 .badge-referred { background: rgba(168,85,247,0.1); border: 1px solid rgba(168,85,247,0.3); color: #a855f7; }
+.badge-forwarded { background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.35); color: #7dd3fc; }
+.badge-recommended { background: rgba(52,123,128,0.15); border: 1px solid rgba(52,123,128,0.4); color: #5ec4b0; }
+.badge-current { background: rgba(148,163,184,0.15); border: 1px solid rgba(148,163,184,0.35); color: #94a3b8; }
+.badge-busy { background: rgba(251,146,60,0.15); border: 1px solid rgba(251,146,60,0.4); color: #fb923c; }
 
 /* ── Grade chips ─────────────────────────────────────────────────────────── */
 .grade-chip { font-size: 9px; padding: 3px 8px; border-radius: 5px; letter-spacing: 0.5px; }

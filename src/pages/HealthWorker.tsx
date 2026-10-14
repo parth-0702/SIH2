@@ -7,6 +7,7 @@ import { api, type Case, ApiError } from '../api';
 import ClinicalCaseQueue from '../components/ClinicalCaseQueue';
 import { WorkspaceIcon } from '../components/WorkspaceIcon';
 import CaseResultCard from '../components/CaseResultCard';
+import ForwardCaseModal from '../components/ForwardCaseModal';
 import HealthWorkerProfile from '../components/HealthWorkerProfile';
 
 export default function HealthWorker() {
@@ -22,6 +23,8 @@ export default function HealthWorker() {
   const [downloadingReport, setDownloadingReport] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [selectedCase, setSelectedCase] = useState<Case | null>(null);
+  const [forwardCase, setForwardCase] = useState<Case | null>(null);
+  const [forwardSuccess, setForwardSuccess] = useState('');
 
   // Form state
   const [form, setForm] = useState({
@@ -299,6 +302,11 @@ export default function HealthWorker() {
                 ✓ Case submitted. {submitResult.notification}
               </div>
             )}
+            {forwardSuccess && (
+              <div className="dash-alert dash-alert-success" role="status">
+                {forwardSuccess}
+              </div>
+            )}
 
             <ClinicalCaseQueue error={!hasLoaded ? loadError : ''} onRetry={() => { setLoading(true); refresh(); }} cases={cases} loading={loading} onOpen={openCase} role="health_worker" />
           </div>
@@ -507,7 +515,7 @@ export default function HealthWorker() {
       </main>
 
       {/* Case detail modal */}
-      {selectedCase && (
+      {selectedCase && !forwardCase && (
         <CaseResultCard
           c={selectedCase}
           role="health_worker"
@@ -516,6 +524,21 @@ export default function HealthWorker() {
           photoUrl={api.hw.imageUrl(selectedCase.id, 'photo')}
           heatmapUrl={api.hw.imageUrl(selectedCase.id, 'heatmap')}
           originalPhotoUrl={selectedCase.image_enhanced ? api.hw.imageUrl(selectedCase.id, 'original_photo') : undefined}
+          onForward={selectedCase.status === 'Pending' ? () => setForwardCase(selectedCase) : undefined}
+        />
+      )}
+      {forwardCase && (
+        <ForwardCaseModal
+          caseItem={forwardCase}
+          onClose={() => setForwardCase(null)}
+          onSuccess={(updated, doctorName) => {
+            setForwardCase(null);
+            setSelectedCase(null);
+            setForwardSuccess(
+              `Case forwarded to ${doctorName}.${updated.warning ? ` ${updated.warning}` : ''}`
+            );
+            refresh();
+          }}
         />
       )}
     </div>
