@@ -1,17 +1,15 @@
-# patient_app
+# Netra-Screen patient Android app
 
-A new Flutter project.
+The production review APK is `build/app/outputs/flutter-apk/app-debug.apk`. It connects to the deployed Flask API configured at build time. See `../docs/PATIENT_APP_HANDOFF.md` for deployment and security details.
 
-## Getting Started
+## Local preview account
 
-This project is a starting point for a Flutter application.
+A separate **emulator-only** APK, `build/app/outputs/flutter-apk/app-demo-debug.apk`, connects to a local synthetic backend at `http://10.0.2.2:5001`. It is for browsing the app before the Render API and email invitations are deployed.
 
-A few resources to get you started if this is your first Flutter project:
+1. From the repository root, install `tests/patient_requirements.txt` in the backend Python environment and run `python tests/patient_demo_server.py`. Keep that terminal running while previewing the app.
+2. Start an Android emulator, then install `app-demo-debug.apk` with `adb install -r patient_app/build/app/outputs/flutter-apk/app-demo-debug.apk`.
+3. Sign in with email `try@gmail.com` and password `12345678`.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+Every case, plan, and record in this local preview is synthetic. It is stored only in memory and disappears when the server stops. The demo credentials do not work on Render or in the production review APK. Do not deploy the demo server.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+To rebuild the demo APK from source, run `flutter build apk --debug --dart-define=API_BASE_URL=http://10.0.2.2:5001` from `patient_app`, then copy the output to the `app-demo-debug.apk` name. The Android debug manifest permits this local HTTP connection; production builds require HTTPS.
