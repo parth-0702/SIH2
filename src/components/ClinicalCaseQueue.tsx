@@ -69,6 +69,16 @@ export default function ClinicalCaseQueue({ cases, loading, onOpen, role = 'doct
                 : 'Forwarded by health worker'}
               {c.forward_reason ? ` · ${c.forward_reason}` : ''}
             </span>}
+            {!!c.transferred_at && (
+              <span className="badge badge-forwarded">
+                Transferred from {c.transferred_from_doctor_name || 'doctor'}
+              </span>
+            )}
+            {role === 'health_worker' && c.patient_email && (
+              <span className={`badge ${(c.email_consent || c.patient_email_consent) && !c.email_opt_out ? 'badge-notify-on' : 'badge-notify-off'}`}>
+                {(c.email_consent || c.patient_email_consent) && !c.email_opt_out ? 'Notifications on' : 'Off'}
+              </span>
+            )}
             {!!c.simulated && <span className="badge badge-sim">Simulated</span>}
           </span>
         </div>

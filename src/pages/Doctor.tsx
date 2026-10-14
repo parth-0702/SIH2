@@ -5,10 +5,12 @@ import { Brand } from '../components/Brand';
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth-context';
-import { api, type Case } from '../api';
+import { api, type Case, type TransferRequestSummary } from '../api';
 import ClinicalCaseQueue from '../components/ClinicalCaseQueue';
 import CaseResultCard from '../components/CaseResultCard';
 import DoctorReviewPanel from '../components/DoctorReviewPanel';
+import TransferCaseModal from '../components/TransferCaseModal';
+import TransferRequestsPanel from '../components/TransferRequestsPanel';
 
 export default function Doctor() {
   const { user, logout } = useAuth();
@@ -25,9 +27,55 @@ export default function Doctor() {
   const [signingOut, setSigningOut] = useState(false);
   const [selectedCase, setSelectedCase] = useState<Case | null>(null);
   const [reviewMode, setReviewMode] = useState(false);
+  const [transferCase, setTransferCase] = useState<Case | null>(null);
   const [forwardAlert, setForwardAlert] = useState('');
+  const [transferAlert, setTransferAlert] = useState('');
+  const [outgoingStatus, setOutgoingStatus] = useState('');
+  const [incoming, setIncoming] = useState<TransferRequestSummary[]>([]);
+  const [outgoing, setOutgoing] = useState<TransferRequestSummary[]>([]);
   const seenCaseIdsRef = useRef<Set<string> | null>(null);
   const seenForwardStampRef = useRef<Map<string, string>>(new Map());
+  const seenIncomingIdsRef = useRef<Set<string> | null>(null);
+
+  const refreshTransfers = () =>
+    api.doc.transferRequests()
+      .then((data) => {
+        const pendingIncoming = data.incoming.filter((item) => item.status === 'pending');
+        const previous = seenIncomingIdsRef.current;
+        if (previous !== null) {
+          const arrived = pendingIncoming.filter((item) => !previous.has(item.id));
+          if (arrived.length === 1) {
+            const item = arrived[0];
+            setTransferAlert(
+              `New transfer request from ${item.from_doctor_name} for ${item.patient_name}`
+              + (item.is_urgent ? ' (urgent).' : '.')
+            );
+          } else if (arrived.length > 1) {
+            setTransferAlert(`${arrived.length} new transfer requests arrived.`);
+          }
+        }
+        seenIncomingIdsRef.current = new Set(pendingIncoming.map((item) => item.id));
+
+        const declinedOrExpired = data.outgoing.filter((item) =>
+          item.status === 'declined' || item.status === 'expired'
+        );
+        if (declinedOrExpired.length) {
+          const latest = declinedOrExpired[0];
+          if (latest.status === 'declined') {
+            setOutgoingStatus(
+              `Transfer for ${latest.patient_name} was declined by ${latest.to_doctor_name}`
+              + (latest.decline_reason ? `: ${latest.decline_reason}` : '.')
+            );
+          } else if (latest.status === 'expired') {
+            setOutgoingStatus(
+              `Transfer for ${latest.patient_name} expired. The case remains with you.`
+            );
+          }
+        }
+        setIncoming(data.incoming);
+        setOutgoing(data.outgoing);
+      })
+      .catch(() => { /* queue refresh still primary */ });
 
   const refresh = () => {
     api.doc.cases()
@@ -35,27 +83,31 @@ export default function Doctor() {
         const previousIds = seenCaseIdsRef.current;
         const previousStamps = seenForwardStampRef.current;
         const arrived = data.cases.filter((c) => {
-          if (!c.forwarded_at) return false;
-          const stamp = `${c.forwarded_at}|${c.forward_count ?? 0}`;
+          if (!c.forwarded_at && !c.transferred_at) return false;
+          const stamp = `${c.forwarded_at || ''}|${c.transferred_at || ''}|${c.forward_count ?? 0}`;
           if (previousIds === null) return false;
           if (!previousIds.has(c.id)) return true;
           return previousStamps.get(c.id) !== stamp;
         });
         if (arrived.length === 1) {
           const c = arrived[0];
-          const times = c.forward_count && c.forward_count > 1 ? ` (forwarded ${c.forward_count} times)` : '';
-          const reason = c.forward_reason ? ` Reason: ${c.forward_reason}` : '';
-          setForwardAlert(
-            `New forwarded case: ${c.patient_name}${times}. From ${c.forwarded_by_name || c.health_worker_name || 'health worker'}.${reason}`
-          );
+          if (c.transferred_at) {
+            setForwardAlert(
+              `Transferred case received: ${c.patient_name} from ${c.transferred_from_doctor_name || 'another doctor'}.`
+            );
+          } else {
+            const times = c.forward_count && c.forward_count > 1 ? ` (forwarded ${c.forward_count} times)` : '';
+            const reason = c.forward_reason ? ` Reason: ${c.forward_reason}` : '';
+            setForwardAlert(
+              `New forwarded case: ${c.patient_name}${times}. From ${c.forwarded_by_name || c.health_worker_name || 'health worker'}.${reason}`
+            );
+          }
         } else if (arrived.length > 1) {
-          setForwardAlert(`${arrived.length} new forwarded cases arrived in your queue.`);
+          setForwardAlert(`${arrived.length} new cases arrived in your queue.`);
         }
         seenCaseIdsRef.current = new Set(data.cases.map((c) => c.id));
         seenForwardStampRef.current = new Map(
-          data.cases
-            .filter((c) => c.forwarded_at)
-            .map((c) => [c.id, `${c.forwarded_at}|${c.forward_count ?? 0}`])
+          data.cases.map((c) => [c.id, `${c.forwarded_at || ''}|${c.transferred_at || ''}|${c.forward_count ?? 0}`])
         );
         setHasLoaded(true);
         setCases(data.cases);
@@ -64,6 +116,7 @@ export default function Doctor() {
       })
       .catch(err => setLoadError(err instanceof Error ? err.message : 'Could not load cases'))
       .finally(() => setLoading(false));
+    refreshTransfers();
   };
 
   useEffect(() => { refresh(); const t = setInterval(refresh, 8000); return () => clearInterval(t); }, []);
@@ -116,7 +169,6 @@ export default function Doctor() {
 
   return (
     <div className="dash-root clinical-workspace">
-      {/* Sidebar */}
       <aside className="dash-sidebar">
         <Link to="/" className="brand dash-brand">
           <Brand />
@@ -145,7 +197,6 @@ export default function Doctor() {
       {openingCase && <LogoLoader fullscreen label="Opening case details…" />}
       {downloadingReport && <LogoLoader fullscreen label="Preparing your PDF report…" />}
       {signingOut && <LogoLoader fullscreen label="Signing you out…" />}
-      {/* Main content */}
       <main className="dash-main">
         <p className="dash-alert" role="note">AI screening support · Review model provenance and the original photograph. Record an independent clinical decision for every case.</p>
         {loadError && <p className="dash-error" role="alert">{loadError}</p>}
@@ -155,18 +206,35 @@ export default function Doctor() {
             <button type="button" className="button" onClick={() => setForwardAlert('')}>Dismiss</button>
           </div>
         )}
+        {transferAlert && !isProfile && (
+          <div className="dash-alert dash-alert-success forward-arrival-alert" role="status">
+            <span>{transferAlert}</span>
+            <button type="button" className="button" onClick={() => setTransferAlert('')}>Dismiss</button>
+          </div>
+        )}
+        {outgoingStatus && !isProfile && (
+          <div className="dash-alert forward-arrival-alert" role="status">
+            <span>{outgoingStatus}</span>
+            <button type="button" className="button" onClick={() => setOutgoingStatus('')}>Dismiss</button>
+          </div>
+        )}
         {isProfile ? <DoctorProfile /> : <div className="dash-section">
           <div className="dash-section-header">
             <div><span className="queue-eyebrow">DOCTOR WORKSPACE</span><h1>Case Queue</h1><p className="queue-subtitle">A clear view of the patients who need your review.</p></div>
             <span className="queue-role-tag">Clinical review</span>
           </div>
 
+          <TransferRequestsPanel
+            incoming={incoming}
+            outgoing={outgoing}
+            onChanged={() => { refresh(); if (selectedCase) loadCase(selectedCase.id); }}
+          />
+
           <ClinicalCaseQueue error={!hasLoaded ? loadError : ''} onRetry={() => { setLoading(true); refresh(); }} cases={cases} loading={loading} onOpen={openCase} />
         </div>}
       </main>
 
-      {/* Case detail / review modal */}
-      {!isProfile && selectedCase && !reviewMode && (
+      {!isProfile && selectedCase && !reviewMode && !transferCase && (
         <CaseResultCard
           c={selectedCase}
           role="doctor"
@@ -176,13 +244,45 @@ export default function Doctor() {
           originalPhotoUrl={selectedCase.image_enhanced ? api.doc.imageUrl(selectedCase.id, 'original_photo') : undefined}
           onReview={() => setReviewMode(true)}
           onPdf={() => downloadPdf(selectedCase.id)}
+          onTransfer={selectedCase.status === 'Pending' ? () => setTransferCase(selectedCase) : undefined}
+          onCancelTransfer={
+            selectedCase.open_transfer_request?.status === 'pending'
+              ? async () => {
+                  await api.doc.cancelTransfer(selectedCase.open_transfer_request!.id);
+                  refresh();
+                  loadCase(selectedCase.id);
+                }
+              : undefined
+          }
         />
       )}
-      {!isProfile && selectedCase && reviewMode && (
+      {!isProfile && selectedCase && reviewMode && !transferCase && (
         <DoctorReviewPanel
           c={selectedCase}
           onClose={() => setReviewMode(false)}
           onDone={handleReviewed}
+          onTransfer={() => { setReviewMode(false); setTransferCase(selectedCase); }}
+          onCancelTransfer={
+            selectedCase.open_transfer_request?.status === 'pending'
+              ? async () => {
+                  await api.doc.cancelTransfer(selectedCase.open_transfer_request!.id);
+                  refresh();
+                  loadCase(selectedCase.id);
+                }
+              : undefined
+          }
+        />
+      )}
+      {transferCase && (
+        <TransferCaseModal
+          caseItem={transferCase}
+          onClose={() => setTransferCase(null)}
+          onRequested={(request) => {
+            setTransferCase(null);
+            setOutgoingStatus(`Transfer pending to ${request.to_doctor_name}.`);
+            refresh();
+            if (selectedCase?.id === request.case_id) loadCase(request.case_id);
+          }}
         />
       )}
     </div>

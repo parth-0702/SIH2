@@ -123,6 +123,26 @@ All tunable values are in **`services/backend/config.py`**:
 | `URGENT_CONFIDENCE_THRESHOLD` | `0.60` | Confidence < this → urgent |
 | `OVERFLOW_THRESHOLD` | `10` | Max pending before skipping doctor |
 
+### Patient status email (optional)
+
+When a health worker enters a patient email **and** records consent, Netra-Screen queues status emails (received, reassigned, report ready, referral). Configure SMTP in `.env` (see `.env.example`):
+
+| Variable | Example | Purpose |
+|----------|---------|---------|
+| `SMTP_HOST` | `smtp.gmail.com` | SMTP server |
+| `SMTP_PORT` | `587` | Port |
+| `SMTP_USER` | `navixa55@gmail.com` | Login user |
+| `SMTP_PASSWORD` | *(Gmail App Password)* | Never commit |
+| `SMTP_FROM` | `navixa55@gmail.com` | From address |
+| `SMTP_USE_TLS` | `true` | STARTTLS |
+| `NOTIFICATIONS_ENABLED` | `true` | Master switch |
+| `APP_PUBLIC_URL` | frontend origin | Report + unsubscribe base |
+| `API_PUBLIC_URL` | backend origin | Unsubscribe when `/api` is not proxied |
+
+If SMTP is missing, cases still save; messages are stored as `skipped` and printed to the server log for demos.
+
+**QR codes & patient email report links** use `PUBLIC_REPORT_BASE_URL` (default `https://netrascreen.vercel.app`). Never set that to `127.0.0.1` — phones cannot open loopback. For a link opened on any network to show the case, local `MONGODB_URI` must be the **same MongoDB Atlas database** as Render (not only `mongodb://127.0.0.1`).
+
 ---
 
 ## Model status
@@ -150,7 +170,7 @@ The repository includes the hash-verified EfficientNet-B4 research checkpoint, i
 - All patient, case, image, report, simulation, and grade routes enforce authentication server-side. Login and logout are public session endpoints.
 - Roles are checked with `@role_required(...)` decorators — not just UI hiding.
 - There is **no signup page**. Accounts are seeded only.
-- No SMS, WhatsApp, email or paid APIs used anywhere.
+- No SMS or WhatsApp. Optional patient status email uses SMTP when configured; doctors never receive `patient_email` in API responses.
 
 ---
 

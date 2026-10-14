@@ -47,9 +47,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem('netra_jwt');
       setState({ user: null, token: null, loading: false, error: '' });
     };
+    // Another tab may log in as a different role and overwrite netra_jwt.
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== 'netra_jwt') return;
+      if (!event.newValue) {
+        setState({ user: null, token: null, loading: false, error: '' });
+        return;
+      }
+      setState(s => ({ ...s, token: event.newValue, loading: true, error: '' }));
+      api.me()
+        .then(user => setState({ user, token: event.newValue, loading: false, error: '' }))
+        .catch(() => {
+          localStorage.removeItem('netra_jwt');
+          setState({ user: null, token: null, loading: false, error: '' });
+        });
+    };
     window.addEventListener('netra:session-expired', expireSession);
+    window.addEventListener('storage', onStorage);
     retrySession();
-    return () => window.removeEventListener('netra:session-expired', expireSession);
+    return () => {
+      window.removeEventListener('netra:session-expired', expireSession);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   const login = async (username: string, password: string, role: Role): Promise<Role> => {

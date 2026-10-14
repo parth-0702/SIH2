@@ -35,17 +35,27 @@ from config import (
     URGENT_GRADE_THRESHOLD, URGENT_CONFIDENCE_THRESHOLD,
     GRADE_LABELS, OVERFLOW_THRESHOLD, CORS_ORIGINS,
     ALLOW_DEMO_MUTATIONS, PORT, HOST, IS_PRODUCTION, SECRET_KEY, PUBLIC_APP_URL,
-    MODEL_MIN_CONFIDENCE,
+    PUBLIC_REPORT_BASE_URL, MODEL_MIN_CONFIDENCE, TRANSFER_REASON_TYPES,
 )
 from db import init_db, get_db, ping_db, doc_to_dict
 from auth import make_token, login_required, role_required
 from routing import assign_doctor, build_forward_options, pending_case_count, haversine_km
+from transfers import (
+    compute_expires_at, expire_overdue_transfers, is_transfer_urgent,
+    new_transfer_id, to_iso, transfer_summary, utc_now, validate_reason_type,
+)
 from image_qc import check_quality, enhance_dark_image, ENHANCEMENT_VERSION
 from geocoding import GeocodingError, resolve_place_token, search_place, reverse_geocode_place
 from model_service import ModelUnavailableError, predict as model_predict
 from pdf_report import build_pdf
 from storage import save_image_to_gridfs, get_image_from_gridfs, delete_case_images
 from patient_api import bp as patient_bp, normalize_email, validate_plan, finalize_case
+from notifications import (
+    notify_case_received,
+    notify_doctor_moved,
+    notify_review_completed,
+    resolve_unsubscribe_token,
+)
 
 logger = logging.getLogger("netrascreen.app")
 
@@ -136,6 +146,7 @@ def enrich_case(db, case: dict) -> dict:
     assigned_doc_id = case.get("assigned_doctor_id")
     hw_id = case.get("health_worker_id")
     forwarded_by = case.get("forwarded_by")
+    transferred_from = case.get("transferred_from_doctor_id")
 
     doc = db.users.find_one({"id": assigned_doc_id}, {"name": 1, "place_name": 1, "_id": 0}) if assigned_doc_id else None
     hw = db.users.find_one({"id": hw_id}, {"name": 1, "place_name": 1, "_id": 0}) if hw_id else None
@@ -143,12 +154,31 @@ def enrich_case(db, case: dict) -> dict:
         db.users.find_one({"id": forwarded_by}, {"name": 1, "_id": 0})
         if forwarded_by is not None else None
     )
+    previous_doc = (
+        db.users.find_one({"id": transferred_from}, {"name": 1, "place_name": 1, "_id": 0})
+        if transferred_from is not None else None
+    )
 
     case["doctor_name"] = doc["name"] if doc else "—"
     case["doctor_place"] = doc["place_name"] if doc else "—"
     case["health_worker_name"] = hw["name"] if hw else "—"
     if case.get("forwarded_at"):
         case["forwarded_by_name"] = forwarder["name"] if forwarder else (hw["name"] if hw else "Health worker")
+    if transferred_from is not None:
+        case["transferred_from_doctor_name"] = previous_doc["name"] if previous_doc else "—"
+    return case
+
+
+def redact_patient_contact(case: dict) -> dict:
+    """Doctors and public report payloads must never include patient email fields."""
+    for key in (
+        "patient_email",
+        "email_consent",
+        "email_consent_at",
+        "email_opt_out",
+        "patient_email_consent",
+    ):
+        case.pop(key, None)
     return case
 
 
@@ -160,6 +190,19 @@ def _require_hw_case(db, case_id: str):
     if case.get("health_worker_id") != g.user["id"]:
         return None, (jsonify({"error": "You do not own this case"}), 403)
     return case, None
+
+
+def _require_assigned_doctor_case(db, case_id: str):
+    case = db.cases.find_one({"id": case_id})
+    if not case:
+        return None, (jsonify({"error": "Case not found"}), 404)
+    if case.get("assigned_doctor_id") != g.user["id"]:
+        return None, (jsonify({"error": "Only the assigned doctor can access this case"}), 403)
+    return case, None
+
+
+def _open_transfer_for_case(db, case_id: str):
+    return db.transfer_requests.find_one({"case_id": case_id, "status": "pending"})
 
 
 def make_report_token(case_id: str) -> str:
@@ -193,7 +236,8 @@ def ensure_public_report_token(db, case: dict) -> str:
 
 
 def report_scan_url(db, case: dict) -> str:
-    return f"{PUBLIC_APP_URL}/report/{ensure_public_report_token(db, case)}"
+    """Phone-reachable report URL for PDF QR codes and patient emails (never loopback)."""
+    return f"{PUBLIC_REPORT_BASE_URL}/report/{ensure_public_report_token(db, case)}"
 
 
 def public_report_case(token: str):
@@ -208,6 +252,57 @@ def public_report_case(token: str):
         return db, None
     case = db.cases.find_one({"id": case_id})
     return db, case
+
+
+# ── Patient email unsubscribe (public, signed) ───────────────────────────────
+
+@app.route("/api/notifications/unsubscribe/<token>", methods=["GET"])
+def notifications_unsubscribe(token):
+    """Opt the patient out of further emails for this case. Returns a simple HTML page."""
+    payload = resolve_unsubscribe_token(token)
+    if not payload:
+        return (
+            "<!DOCTYPE html><html><body><h1>Invalid or expired link</h1>"
+            "<p>This unsubscribe link is invalid or has expired. "
+            "Ask your clinic for help if you still receive messages.</p></body></html>",
+            400,
+            {"Content-Type": "text/html; charset=utf-8"},
+        )
+
+    db = get_db()
+    case = db.cases.find_one({"id": payload["case_id"]})
+    if not case:
+        return (
+            "<!DOCTYPE html><html><body><h1>Case not found</h1>"
+            "<p>We could not find this screening case.</p></body></html>",
+            404,
+            {"Content-Type": "text/html; charset=utf-8"},
+        )
+
+    case_email = str(case.get("patient_email") or "").strip().lower()
+    if case_email and case_email != payload["email"]:
+        return (
+            "<!DOCTYPE html><html><body><h1>Invalid link</h1>"
+            "<p>This unsubscribe link does not match the case contact email.</p></body></html>",
+            400,
+            {"Content-Type": "text/html; charset=utf-8"},
+        )
+
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    db.cases.update_one(
+        {"id": payload["case_id"]},
+        {"$set": {"email_opt_out": True, "updated_at": now_iso}},
+    )
+    log_event(db, payload["case_id"], None, "email_opt_out", "Patient unsubscribed via email link")
+    return (
+        "<!DOCTYPE html><html><body style='font-family:sans-serif;max-width:32rem;margin:3rem auto'>"
+        "<h1>You are unsubscribed</h1>"
+        "<p>You will no longer receive status emails for this eye screening case.</p>"
+        "<p>यह केस के लिए ईमेल सूचनाएँ बंद कर दी गई हैं।</p>"
+        "</body></html>",
+        200,
+        {"Content-Type": "text/html; charset=utf-8"},
+    )
 
 
 # ── Signed QR report routes ─────────────────────────────────────────────────
@@ -532,8 +627,72 @@ def hw_case_detail(case_id):
     case = db.cases.find_one({"id": case_id})
     if not case or case.get("health_worker_id") != g.user["id"]:
         return jsonify({"error": "Not found"}), 404
-    cdict = doc_to_dict(case)
-    return jsonify(enrich_case(db, cdict))
+    cdict = enrich_case(db, doc_to_dict(case))
+    events_cursor = db.case_events.find({"case_id": case_id}).sort("created_at", 1)
+    cdict["events"] = [doc_to_dict(e) for e in events_cursor]
+    return jsonify(cdict)
+
+
+@app.route("/api/cases/<case_id>/patient-contact", methods=["PATCH"])
+@role_required("health_worker")
+def case_patient_contact(case_id):
+    """Update or remove the patient email / consent for the owning health worker."""
+    db = get_db()
+    case, error = _require_hw_case(db, case_id)
+    if error:
+        return error
+
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "JSON object required"}), 400
+
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    if "patient_email" not in data and "email_consent" not in data and "patient_email_consent" not in data:
+        return jsonify({"error": "Provide patient_email and/or email_consent"}), 400
+
+    raw_email = data.get("patient_email", case.get("patient_email"))
+    if raw_email is None or raw_email == "":
+        patient_email = ""
+    else:
+        try:
+            patient_email = normalize_email(raw_email)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+
+    if "email_consent" in data or "patient_email_consent" in data:
+        consent_val = data.get("email_consent", data.get("patient_email_consent"))
+        email_consent = bool(consent_val) if not isinstance(consent_val, str) else consent_val.lower() in ("true", "1", "yes")
+    else:
+        email_consent = bool(case.get("email_consent") or case.get("patient_email_consent"))
+
+    if not patient_email:
+        email_consent = False
+        updates = {
+            "patient_email": None,
+            "email_consent": False,
+            "email_consent_at": None,
+            "patient_email_consent": False,
+            "updated_at": now_iso,
+        }
+    else:
+        if not email_consent:
+            return jsonify({
+                "error": "Patient email consent is required when an email address is provided"
+            }), 400
+        updates = {
+            "patient_email": patient_email,
+            "email_consent": True,
+            "email_consent_at": case.get("email_consent_at") or now_iso,
+            "patient_email_consent": True,
+            "email_opt_out": False,
+            "updated_at": now_iso,
+        }
+
+    db.cases.update_one({"id": case_id, "health_worker_id": g.user["id"]}, {"$set": updates})
+    log_event(db, case_id, g.user["id"], "patient_contact_updated",
+              "Email removed" if not patient_email else f"Email updated (consent={email_consent})")
+    updated = db.cases.find_one({"id": case_id})
+    return jsonify(enrich_case(db, doc_to_dict(updated)))
 
 
 @app.route("/api/hw/submit", methods=["POST"])
@@ -561,9 +720,15 @@ def hw_submit():
         patient_email = normalize_email(form.get("patient_email"))
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
-    patient_email_consent = form.get("patient_email_consent", "false") == "true"
-    if patient_email_consent and not patient_email:
-        return jsonify({"error": "Email is required when electronic invitation consent is given"}), 400
+    email_consent = (
+        form.get("email_consent", form.get("patient_email_consent", "false")) == "true"
+    )
+    if patient_email and not email_consent:
+        return jsonify({
+            "error": "Patient email consent is required when an email address is provided"
+        }), 400
+    if email_consent and not patient_email:
+        return jsonify({"error": "Email is required when email notification consent is given"}), 400
 
     if not all([patient_name, patient_mobile, patient_place, patient_age_str]):
         return jsonify({"error": "All required fields must be filled"}), 400
@@ -725,7 +890,10 @@ def hw_submit():
         "routing_details": routing_details,
         "patient_name": patient_name,
         "patient_email": patient_email or None,
-        "patient_email_consent": patient_email_consent,
+        "email_consent": bool(patient_email and email_consent),
+        "email_consent_at": now_iso if (patient_email and email_consent) else None,
+        "email_opt_out": False,
+        "patient_email_consent": bool(patient_email and email_consent),
         "patient_mobile": patient_mobile,
         "patient_place": patient_place,
         "patient_latitude": patient_latitude,
@@ -791,10 +959,20 @@ def hw_submit():
     case_dict = doc_to_dict(case_doc)
     enriched = enrich_case(db, case_dict)
 
+    doctor_row = db.users.find_one({"id": doctor_id}, {"name": 1, "place_name": 1, "_id": 0}) or {}
+    try:
+        notify_case_received(db, {**case_doc, **enriched}, doctor_row)
+    except Exception:
+        logger.exception("Patient email notify failed after create for case %s", case_id)
+
     notification = (
         f"Doctor notified in-app: the case is in {enriched['doctor_name']}'s queue "
-        f"({enriched['doctor_place']}). No SMS, WhatsApp, or email was sent."
+        f"({enriched['doctor_place']})."
     )
+    if patient_email and email_consent:
+        notification += " Patient status email queued when SMTP is configured."
+    else:
+        notification += " No patient email notifications for this case."
     if urgent:
         notification = f"⚠ URGENT — {notification}"
 
@@ -952,11 +1130,323 @@ def case_forward(case_id):
     })
 
     updated = db.cases.find_one({"id": case_id})
+    try:
+        notify_doctor_moved(
+            db, updated, event_type="case_forwarded", doctor=target,
+            unique_part=f"fwd-{doctor_id}-c{next_forward_count}",
+        )
+    except Exception:
+        logger.exception("Patient email notify failed after forward for case %s", case_id)
+
     payload = enrich_case(db, doc_to_dict(updated))
     payload["grade_label"] = GRADE_LABELS.get(payload.get("ai_grade"), "Unknown")
     if warning:
         payload["warning"] = warning
     return jsonify(payload)
+
+
+# ── Doctor-to-doctor transfer ─────────────────────────────────────────────────
+
+@app.route("/api/cases/<case_id>/transfer-options", methods=["GET"])
+@role_required("doctor")
+def case_transfer_options(case_id):
+    """Doctor list for transfer requests; excludes the sender (current assignee)."""
+    db = get_db()
+    expire_overdue_transfers(db)
+    case, error = _require_assigned_doctor_case(db, case_id)
+    if error:
+        return error
+    doctors = list(db.users.find(
+        {"role": "doctor"},
+        {"_id": 0, "id": 1, "name": 1, "place_name": 1, "latitude": 1, "longitude": 1},
+    ))
+    pending_counts = {doc["id"]: pending_case_count(db, doc["id"]) for doc in doctors}
+    payload = build_forward_options(
+        doctors,
+        pending_counts,
+        case.get("patient_latitude"),
+        case.get("patient_longitude"),
+        case.get("assigned_doctor_id"),
+    )
+    # Sender is never a transfer target.
+    payload["doctors"] = [row for row in payload["doctors"] if not row["is_current"]]
+    for row in payload["doctors"]:
+        row["is_recommended"] = False
+    if not payload["location_missing"]:
+        for row in payload["doctors"]:
+            row["is_recommended"] = True
+            break
+    payload["case_id"] = case_id
+    payload["current_doctor_id"] = case.get("assigned_doctor_id")
+    payload["reason_types"] = list(TRANSFER_REASON_TYPES)
+    open_req = _open_transfer_for_case(db, case_id)
+    payload["open_transfer_request"] = transfer_summary(db, open_req) if open_req else None
+    return jsonify(payload)
+
+
+@app.route("/api/cases/<case_id>/transfer-request", methods=["POST"])
+@role_required("doctor")
+def case_transfer_request(case_id):
+    """Create a pending transfer request; case stays with the sender until accepted."""
+    db = get_db()
+    expire_overdue_transfers(db)
+    case, error = _require_assigned_doctor_case(db, case_id)
+    if error:
+        return error
+    if case.get("status") != "Pending":
+        return jsonify({
+            "error": f"Only pending cases can be transferred (current status: {case.get('status')})."
+        }), 409
+    if _open_transfer_for_case(db, case_id):
+        return jsonify({"error": "An open transfer request already exists for this case"}), 409
+
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "JSON object required"}), 400
+    try:
+        to_doctor_id = int(data.get("doctor_id"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "doctor_id must be an integer"}), 400
+    reason_type = validate_reason_type(data.get("reason_type"))
+    if not reason_type:
+        return jsonify({
+            "error": f"reason_type must be one of: {', '.join(TRANSFER_REASON_TYPES)}"
+        }), 400
+    note = str(data.get("note") or "").strip()
+    if len(note) > 300:
+        return jsonify({"error": "note must be at most 300 characters"}), 400
+    if to_doctor_id == g.user["id"]:
+        return jsonify({"error": "Cannot transfer a case to yourself"}), 400
+
+    target = db.users.find_one({"id": to_doctor_id, "role": "doctor"}, {"_id": 0})
+    if not target:
+        return jsonify({"error": "Doctor not found"}), 404
+
+    now = utc_now()
+    now_iso = to_iso(now)
+    urgent = is_transfer_urgent(case)
+    expires = compute_expires_at(urgent, now)
+    request_id = new_transfer_id()
+    doc = {
+        "id": request_id,
+        "case_id": case_id,
+        "from_doctor_id": g.user["id"],
+        "to_doctor_id": to_doctor_id,
+        "reason_type": reason_type,
+        "note": note,
+        "is_urgent": urgent,
+        "status": "pending",
+        "decline_reason": "",
+        "created_at": now_iso,
+        "responded_at": None,
+        "expires_at": to_iso(expires),
+    }
+    db.transfer_requests.insert_one(doc)
+    db.case_events.insert_one({
+        "case_id": case_id,
+        "actor_id": g.user["id"],
+        "event_type": "transfer_requested",
+        "detail": f"Transfer requested to {target.get('name')} ({reason_type}).",
+        "transfer_request_id": request_id,
+        "from_doctor_id": g.user["id"],
+        "to_doctor_id": to_doctor_id,
+        "reason_type": reason_type,
+        "note": note,
+        "created_at": now_iso,
+    })
+    return jsonify(transfer_summary(db, doc)), 201
+
+
+@app.route("/api/doctor/transfer-requests", methods=["GET"])
+@role_required("doctor")
+def doctor_transfer_requests():
+    """Incoming and outgoing transfer summaries for the logged-in doctor."""
+    db = get_db()
+    expire_overdue_transfers(db)
+    doctor_id = g.user["id"]
+    incoming_rows = list(db.transfer_requests.find({"to_doctor_id": doctor_id}))
+    outgoing_rows = list(db.transfer_requests.find({"from_doctor_id": doctor_id}))
+    incoming = [transfer_summary(db, row) for row in incoming_rows]
+    outgoing = [transfer_summary(db, row) for row in outgoing_rows]
+
+    def _sort_key(item):
+        pending_first = 0 if item.get("status") == "pending" else 1
+        urgent_first = 0 if item.get("is_urgent") else 1
+        return (pending_first, urgent_first, item.get("created_at") or "")
+
+    incoming.sort(key=_sort_key)
+    outgoing.sort(key=_sort_key)
+    return jsonify({"incoming": incoming, "outgoing": outgoing})
+
+
+@app.route("/api/transfer-requests/<request_id>/accept", methods=["POST"])
+@role_required("doctor")
+def transfer_accept(request_id):
+    db = get_db()
+    expire_overdue_transfers(db)
+    req_doc = db.transfer_requests.find_one({"id": request_id})
+    if not req_doc:
+        return jsonify({"error": "Transfer request not found"}), 404
+    if req_doc.get("to_doctor_id") != g.user["id"]:
+        return jsonify({"error": "Only the receiving doctor can accept this transfer"}), 403
+    if req_doc.get("status") != "pending":
+        return jsonify({"error": f"Transfer request is {req_doc.get('status')}, not pending"}), 409
+
+    case = db.cases.find_one({"id": req_doc["case_id"]})
+    if not case:
+        return jsonify({"error": "Case not found"}), 404
+
+    now_iso = to_iso(utc_now())
+    next_forward_count = int(case.get("forward_count") or 0) + 1
+    sender_id = req_doc["from_doctor_id"]
+    target = db.users.find_one({"id": g.user["id"]}, {"name": 1, "place_name": 1, "_id": 0}) or {}
+    routing_note = (
+        f"Transferred from doctor to {target.get('name') or 'receiving doctor'} "
+        f"({target.get('place_name') or '—'}). Reason: {req_doc.get('reason_type')}."
+    )
+    if req_doc.get("note"):
+        routing_note += f" Note: {req_doc['note']}"
+
+    case_result = db.cases.update_one(
+        {
+            "id": req_doc["case_id"],
+            "assigned_doctor_id": sender_id,
+            "status": "Pending",
+        },
+        {"$set": {
+            "assigned_doctor_id": g.user["id"],
+            "routing_note": routing_note,
+            "transferred_from_doctor_id": sender_id,
+            "transferred_at": now_iso,
+            "transfer_reason_type": req_doc.get("reason_type"),
+            "transfer_note": req_doc.get("note") or "",
+            "forward_count": next_forward_count,
+            "updated_at": now_iso,
+        }},
+    )
+    if case_result.matched_count == 0:
+        return jsonify({
+            "error": "Case could not be transferred because it changed concurrently "
+                     "(already reviewed, reassigned, or no longer pending)."
+        }), 409
+
+    req_result = db.transfer_requests.update_one(
+        {"id": request_id, "status": "pending", "to_doctor_id": g.user["id"]},
+        {"$set": {"status": "accepted", "responded_at": now_iso}},
+    )
+    if req_result.matched_count == 0:
+        # Extremely unlikely after case move; surface race clearly.
+        return jsonify({"error": "Transfer request changed concurrently before accept"}), 409
+
+    db.case_events.insert_one({
+        "case_id": req_doc["case_id"],
+        "actor_id": g.user["id"],
+        "event_type": "transfer_accepted",
+        "detail": routing_note,
+        "transfer_request_id": request_id,
+        "from_doctor_id": sender_id,
+        "to_doctor_id": g.user["id"],
+        "forward_count": next_forward_count,
+        "created_at": now_iso,
+    })
+    updated = db.cases.find_one({"id": req_doc["case_id"]})
+    try:
+        notify_doctor_moved(
+            db, updated, event_type="doctor_assigned", doctor=target,
+            unique_part=f"xfer-{request_id}",
+        )
+    except Exception:
+        logger.exception("Patient email notify failed after transfer accept %s", request_id)
+
+    payload = redact_patient_contact(enrich_case(db, doc_to_dict(updated)))
+    payload["grade_label"] = GRADE_LABELS.get(payload.get("ai_grade"), "Unknown")
+    payload["transfer_request"] = transfer_summary(db, {**req_doc, "status": "accepted", "responded_at": now_iso})
+    return jsonify(payload)
+
+
+@app.route("/api/transfer-requests/<request_id>/decline", methods=["POST"])
+@role_required("doctor")
+def transfer_decline(request_id):
+    db = get_db()
+    expire_overdue_transfers(db)
+    req_doc = db.transfer_requests.find_one({"id": request_id})
+    if not req_doc:
+        return jsonify({"error": "Transfer request not found"}), 404
+    if req_doc.get("to_doctor_id") != g.user["id"]:
+        return jsonify({"error": "Only the receiving doctor can decline this transfer"}), 403
+    if req_doc.get("status") != "pending":
+        return jsonify({"error": f"Transfer request is {req_doc.get('status')}, not pending"}), 409
+
+    data = request.get_json(silent=True) or {}
+    if data and not isinstance(data, dict):
+        return jsonify({"error": "JSON object required"}), 400
+    decline_reason = str((data or {}).get("decline_reason") or "").strip()
+    if len(decline_reason) > 300:
+        return jsonify({"error": "decline_reason must be at most 300 characters"}), 400
+
+    now_iso = to_iso(utc_now())
+    result = db.transfer_requests.update_one(
+        {"id": request_id, "status": "pending", "to_doctor_id": g.user["id"]},
+        {"$set": {
+            "status": "declined",
+            "decline_reason": decline_reason,
+            "responded_at": now_iso,
+        }},
+    )
+    if result.matched_count == 0:
+        return jsonify({"error": "Transfer request changed concurrently before decline"}), 409
+
+    detail = "Transfer declined by receiving doctor."
+    if decline_reason:
+        detail += f" Reason: {decline_reason}"
+    db.case_events.insert_one({
+        "case_id": req_doc["case_id"],
+        "actor_id": g.user["id"],
+        "event_type": "transfer_declined",
+        "detail": detail,
+        "transfer_request_id": request_id,
+        "from_doctor_id": req_doc.get("from_doctor_id"),
+        "to_doctor_id": g.user["id"],
+        "decline_reason": decline_reason,
+        "created_at": now_iso,
+    })
+    updated = db.transfer_requests.find_one({"id": request_id})
+    return jsonify(transfer_summary(db, updated))
+
+
+@app.route("/api/transfer-requests/<request_id>/cancel", methods=["POST"])
+@role_required("doctor")
+def transfer_cancel(request_id):
+    db = get_db()
+    expire_overdue_transfers(db)
+    req_doc = db.transfer_requests.find_one({"id": request_id})
+    if not req_doc:
+        return jsonify({"error": "Transfer request not found"}), 404
+    if req_doc.get("from_doctor_id") != g.user["id"]:
+        return jsonify({"error": "Only the sending doctor can cancel this transfer"}), 403
+    if req_doc.get("status") != "pending":
+        return jsonify({"error": f"Transfer request is {req_doc.get('status')}, not pending"}), 409
+
+    now_iso = to_iso(utc_now())
+    result = db.transfer_requests.update_one(
+        {"id": request_id, "status": "pending", "from_doctor_id": g.user["id"]},
+        {"$set": {"status": "cancelled", "responded_at": now_iso}},
+    )
+    if result.matched_count == 0:
+        return jsonify({"error": "Transfer request changed concurrently before cancel"}), 409
+
+    db.case_events.insert_one({
+        "case_id": req_doc["case_id"],
+        "actor_id": g.user["id"],
+        "event_type": "transfer_cancelled",
+        "detail": "Transfer request cancelled by sending doctor.",
+        "transfer_request_id": request_id,
+        "from_doctor_id": g.user["id"],
+        "to_doctor_id": req_doc.get("to_doctor_id"),
+        "created_at": now_iso,
+    })
+    updated = db.transfer_requests.find_one({"id": request_id})
+    return jsonify(transfer_summary(db, updated))
 
 
 @app.route("/api/hw/cases/<case_id>/image", methods=["GET"])
@@ -1022,7 +1512,7 @@ def doc_cases():
 
     cases = []
     for c in cursor:
-        cases.append(enrich_case(db, doc_to_dict(c)))
+        cases.append(redact_patient_contact(enrich_case(db, doc_to_dict(c))))
 
     pending_count = db.cases.count_documents({
         "assigned_doctor_id": doc_id,
@@ -1039,17 +1529,20 @@ def doc_cases():
 @role_required("doctor")
 def doc_case_detail(case_id):
     db = get_db()
+    expire_overdue_transfers(db)
     case = db.cases.find_one({"id": case_id})
     if not case or case.get("assigned_doctor_id") != g.user["id"]:
         return jsonify({"error": "Not found"}), 404
 
-    cdict = enrich_case(db, doc_to_dict(case))
+    cdict = redact_patient_contact(enrich_case(db, doc_to_dict(case)))
     events_cursor = db.case_events.find({"case_id": case_id}).sort("created_at", 1)
     cdict["events"] = [doc_to_dict(e) for e in events_cursor]
     cdict["grade_label"] = GRADE_LABELS.get(cdict.get("ai_grade"), "—")
     cdict["doctor_grade_label"] = GRADE_LABELS.get(cdict.get("doctor_grade"), None)
     latest_plan = db.care_plans.find_one({"case_id": case_id}, sort=[("version", -1)])
     cdict["care_plan"] = doc_to_dict(latest_plan) if latest_plan else None
+    open_req = _open_transfer_for_case(db, case_id)
+    cdict["open_transfer_request"] = transfer_summary(db, open_req) if open_req else None
     return jsonify(cdict)
 
 
@@ -1110,7 +1603,22 @@ def doc_review(case_id):
     db.cases.update_one({"id": case_id}, {"$set": {"invitation_status": delivery_status}})
 
     updated_case = db.cases.find_one({"id": case_id})
-    return jsonify(enrich_case(db, doc_to_dict(updated_case)))
+    try:
+        report_url = report_scan_url(db, updated_case)
+        doctor_place = (
+            (db.users.find_one({"id": g.user["id"]}, {"place_name": 1}) or {}).get("place_name")
+            or updated_case.get("doctor_place")
+            or ""
+        )
+        notify_review_completed(
+            db, updated_case, report_url,
+            referred=(action == "refer"),
+            referral_hospital=doctor_place,
+        )
+    except Exception:
+        logger.exception("Patient email notify failed after review for case %s", case_id)
+
+    return jsonify(redact_patient_contact(enrich_case(db, doc_to_dict(updated_case))))
 
 
 @app.route("/api/doc/cases/<case_id>/image", methods=["GET"])

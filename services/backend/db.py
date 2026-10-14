@@ -125,6 +125,28 @@ def init_db(database: Optional[Database] = None):
         name="idx_events_case_time",
     )
 
+    # 4. Doctor-to-doctor transfer requests
+    transfers = db.transfer_requests
+    transfers.create_index("id", unique=True, name="idx_transfer_requests_id_unique")
+    transfers.create_index("case_id", name="idx_transfer_requests_case_id")
+    transfers.create_index("to_doctor_id", name="idx_transfer_requests_to_doctor")
+    transfers.create_index("status", name="idx_transfer_requests_status")
+    transfers.create_index(
+        [("case_id", ASCENDING), ("status", ASCENDING)],
+        name="idx_transfer_requests_case_status",
+    )
+    transfers.create_index(
+        [("to_doctor_id", ASCENDING), ("status", ASCENDING), ("created_at", DESCENDING)],
+        name="idx_transfer_requests_inbox",
+    )
+
+    # 5. Patient email notification outbox
+    notifications = db.notifications
+    notifications.create_index("id", unique=True, name="idx_notifications_id_unique")
+    notifications.create_index("dedupe_key", unique=True, name="idx_notifications_dedupe_unique")
+    notifications.create_index("case_id", name="idx_notifications_case_id")
+    notifications.create_index("status", name="idx_notifications_status")
+
     logger.info("MongoDB index initialization completed.")
 
 

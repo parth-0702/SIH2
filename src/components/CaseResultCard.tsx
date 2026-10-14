@@ -15,9 +15,33 @@ interface Props {
   originalPhotoUrl?: string;
   onReview?: () => void;
   onForward?: () => void;
+  onTransfer?: () => void;
+  onCancelTransfer?: () => void | Promise<void>;
+  onCaseUpdated?: (updated: Case) => void;
 }
 
-export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heatmapUrl, originalPhotoUrl, onReview, onForward }: Props) {
+const TIMELINE_EVENTS = new Set([
+  'forwarded', 'transfer_requested', 'transfer_accepted', 'transfer_declined',
+  'transfer_cancelled', 'transfer_expired', 'doctor_assigned', 'submitted',
+  'email_notification', 'email_opt_out', 'patient_contact_updated',
+]);
+
+function maskEmail(email: string): string {
+  const [local, domain] = email.split('@');
+  if (!domain) return '***';
+  const head = local.slice(0, 1) || '*';
+  return `${head}***@${domain}`;
+}
+
+export default function CaseResultCard({
+  c, role, onClose, onPdf, photoUrl, heatmapUrl, originalPhotoUrl, onReview, onForward, onTransfer, onCancelTransfer, onCaseUpdated,
+}: Props) {
+  const [cancellingTransfer, setCancellingTransfer] = useState(false);
+  const [editingEmail, setEditingEmail] = useState(false);
+  const [emailDraft, setEmailDraft] = useState(c.patient_email || '');
+  const [emailConsentDraft, setEmailConsentDraft] = useState(Boolean(c.email_consent || c.patient_email_consent));
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailError, setEmailError] = useState('');
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [invitationStatus, setInvitationStatus] = useState(c.invitation_status);
   const [retryBusy, setRetryBusy] = useState(false);
@@ -38,6 +62,30 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
     setGradcamOverlayStatus('loading');
   }, [c.id, photoUrl, heatmapUrl]);
   useEffect(() => setInvitationStatus(c.invitation_status), [c.invitation_status]);
+  useEffect(() => {
+    setEmailDraft(c.patient_email || '');
+    setEmailConsentDraft(Boolean(c.email_consent || c.patient_email_consent));
+  }, [c.id, c.patient_email, c.email_consent, c.patient_email_consent]);
+
+  const notificationsOn = Boolean(
+    c.patient_email && (c.email_consent || c.patient_email_consent) && !c.email_opt_out
+  );
+
+  const savePatientEmail = async (remove = false) => {
+    setEmailBusy(true);
+    setEmailError('');
+    try {
+      const updated = await api.hw.updatePatientContact(c.id, remove
+        ? { patient_email: null, email_consent: false }
+        : { patient_email: emailDraft.trim(), email_consent: emailConsentDraft });
+      setEditingEmail(false);
+      onCaseUpdated?.(updated);
+    } catch (err) {
+      setEmailError(err instanceof Error ? err.message : 'Could not update email');
+    } finally {
+      setEmailBusy(false);
+    }
+  };
 
   return (
     <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
@@ -55,6 +103,11 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
             {c.forwarded_at ? (
               <span className="badge badge-forwarded">
                 {(c.forward_count ?? 1) > 1 ? `Forwarded ${c.forward_count} times` : 'Forwarded'}
+              </span>
+            ) : null}
+            {c.transferred_at ? (
+              <span className="badge badge-forwarded">
+                Transferred from {c.transferred_from_doctor_name || 'doctor'}
               </span>
             ) : null}
             {c.simulated ? <span className="badge badge-sim">SIMULATED</span> : null}
@@ -122,6 +175,63 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
                   ? <a href={`tel:${c.patient_mobile}`} className="call-link">📞 {c.patient_mobile}</a>
                   : c.patient_mobile}
               </dd></div>
+              {role === 'health_worker' && (
+                <div className="patient-email-row">
+                  <dt>Patient email</dt>
+                  <dd>
+                    {!editingEmail ? (
+                      <>
+                        <span>{c.patient_email ? maskEmail(c.patient_email) : 'Not set'}</span>
+                        <span className={`badge ${notificationsOn ? 'badge-notify-on' : 'badge-notify-off'}`}>
+                          {notificationsOn ? 'Notifications on' : 'Off'}
+                        </span>
+                        <button type="button" className="button" onClick={() => setEditingEmail(true)}>
+                          {c.patient_email ? 'Edit' : 'Add email'}
+                        </button>
+                        {c.patient_email && (
+                          <button type="button" className="button" disabled={emailBusy} onClick={() => savePatientEmail(true)}>
+                            Remove
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <div className="patient-email-edit">
+                        <input
+                          type="email"
+                          maxLength={254}
+                          value={emailDraft}
+                          onChange={(e) => setEmailDraft(e.target.value)}
+                          placeholder="patient@example.com"
+                        />
+                        {emailDraft.trim() ? (
+                          <label className="consent-label">
+                            <input
+                              type="checkbox"
+                              checked={emailConsentDraft}
+                              onChange={(e) => setEmailConsentDraft(e.target.checked)}
+                            />
+                            Patient agrees to receive updates about this screening by email
+                          </label>
+                        ) : null}
+                        <div className="patient-email-edit-actions">
+                          <button
+                            type="button"
+                            className="button primary"
+                            disabled={emailBusy || (Boolean(emailDraft.trim()) && !emailConsentDraft)}
+                            onClick={() => savePatientEmail(false)}
+                          >
+                            {emailBusy ? 'Saving…' : 'Save'}
+                          </button>
+                          <button type="button" className="button" disabled={emailBusy} onClick={() => setEditingEmail(false)}>
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {emailError && <p className="dash-error" role="alert">{emailError}</p>}
+                  </dd>
+                </div>
+              )}
               {c.diabetes_duration ? <div><dt>Diabetes Duration</dt><dd>{c.diabetes_duration} yrs</dd></div> : null}
               <div><dt>Assigned Doctor</dt><dd>{c.doctor_name} ({c.doctor_place})</dd></div>
               {c.forwarded_at && (
@@ -136,9 +246,60 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
                   </dd>
                 </div>
               )}
+              {c.transferred_at && (
+                <div className="modal-forwarded-note">
+                  <dt>Transferred</dt>
+                  <dd>
+                    Transferred from {c.transferred_from_doctor_name || 'another doctor'}
+                    {c.transfer_reason_type ? ` · ${c.transfer_reason_type.replaceAll('_', ' ')}` : ''}
+                    {c.transfer_note ? ` — ${c.transfer_note}` : ''}
+                  </dd>
+                </div>
+              )}
               {c.routing_note && <div className="modal-routing"><dt>Routing</dt><dd>{c.routing_note}</dd></div>}
               {c.routing_distance_km != null && <div><dt>Assignment distance</dt><dd>{c.routing_distance_km.toFixed(1)} km from patient coordinates</dd></div>}
             </dl>
+
+            {role === 'doctor' && c.status === 'Pending' && c.open_transfer_request?.status === 'pending' && (
+              <div className="transfer-pending-banner" role="status">
+                <span>Transfer pending to {c.open_transfer_request.to_doctor_name}</span>
+                {onCancelTransfer && (
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={cancellingTransfer}
+                    onClick={async () => {
+                      setCancellingTransfer(true);
+                      try { await onCancelTransfer(); }
+                      finally { setCancellingTransfer(false); }
+                    }}
+                  >
+                    {cancellingTransfer ? 'Cancelling…' : 'Cancel'}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {c.events && c.events.some((event) => TIMELINE_EVENTS.has(event.event_type)) && (
+              <div className="case-timeline">
+                <span className="micro">Case history · forwards, transfers & emails</span>
+                <ol>
+                  {c.events
+                    .filter((event) => TIMELINE_EVENTS.has(event.event_type))
+                    .map((event, index) => (
+                      <li key={`${event.event_type}-${event.created_at}-${index}`}>
+                        <strong>
+                          {event.event_type === 'email_notification'
+                            ? (event.detail || 'Email update')
+                            : event.event_type.replaceAll('_', ' ')}
+                        </strong>
+                        <span>{formatDate(event.created_at)}</span>
+                        {event.event_type !== 'email_notification' && event.detail && <p>{event.detail}</p>}
+                      </li>
+                    ))}
+                </ol>
+              </div>
+            )}
 
             {/* QC Info */}
             {!c.simulated && c.qc_blur != null && (
@@ -195,6 +356,11 @@ export default function CaseResultCard({ c, role, onClose, onPdf, photoUrl, heat
               {role === 'health_worker' && onForward && c.status === 'Pending' && (
                 <button className="button primary" onClick={onForward}>
                   Forward case ↗
+                </button>
+              )}
+              {role === 'doctor' && onTransfer && c.status === 'Pending' && !c.open_transfer_request && (
+                <button className="button" onClick={onTransfer}>
+                  Transfer to doctor ↗
                 </button>
               )}
               {role === 'doctor' && onReview && c.status === 'Pending' && (
