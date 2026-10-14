@@ -1,0 +1,571 @@
+import 'dart:math';
+import 'dart:async';
+import 'dart:convert';
+import 'package:app_links/app_links.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'api.dart';
+import 'pose_session.dart';
+import 'health_steps.dart';
+import 'clinical_text.dart';
+import 'reminder_page.dart';
+import 'reminder_service.dart';
+import 'trend_card.dart';
+import 'package:health/health.dart';
+
+void main() => runApp(NetraPatientApp(api: PatientApi()));
+const blue = Color(0xff246be8);
+const navy = Color(0xff102a55);
+
+class NetraPatientApp extends StatelessWidget {
+  const NetraPatientApp({super.key, required this.api});
+  final PatientApi api;
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Netra-Screen', debugShowCheckedModeBanner: false,
+    theme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: blue),
+      scaffoldBackgroundColor: const Color(0xfff5f9ff),
+      inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: Colors.white,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18)),
+      elevatedButtonTheme: ElevatedButtonThemeData(style: ElevatedButton.styleFrom(
+        backgroundColor: blue, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(54),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))))),
+    home: Gate(api: api));
+}
+
+class Gate extends StatefulWidget {
+  const Gate({super.key, required this.api});
+  final PatientApi api;
+  @override State<Gate> createState() => _GateState();
+}
+class _GateState extends State<Gate> {
+  bool? signedIn;
+  String? activationToken, resetToken, claimToken;
+  StreamSubscription<Uri>? links;
+  @override void initState() {
+    super.initState();
+    links = AppLinks().uriLinkStream.listen((uri) async {
+      if (uri.scheme != 'netrascreen' || uri.host != 'patient') { return; }
+      final raw = uri.queryParameters['token'];
+      if (raw == null || raw.isEmpty) { return; }
+      if (uri.path == '/activation') {
+        setState(() { activationToken = raw; signedIn = false; });
+      } else if (uri.path == '/reset') {
+        setState(() { resetToken = raw; signedIn = false; });
+      } else if (uri.path == '/claim') {
+        if (signedIn == true) {
+          try { await widget.api.claim(raw); if (mounted) { ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Screening linked to your account. Refresh Eye health.'))); } }
+          catch (e) { if (mounted) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); } }
+        } else { setState(() => claimToken = raw); }
+      }
+    });
+    widget.api.token.then((x) { if (mounted && signedIn == null) { setState(() => signedIn = x != null); } });
+  }
+  @override void dispose() { links?.cancel(); super.dispose(); }
+  @override Widget build(BuildContext context) => signedIn == null
+      ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+      : signedIn! ? PatientShell(api: widget.api, onSignOut: () => setState(() { signedIn = false; activationToken = null; resetToken = null; }))
+      : AuthScreen(api: widget.api, initialToken: activationToken, resetToken: resetToken, onSignIn: () async {
+          if (claimToken != null) {
+            try { await widget.api.claim(claimToken!); } catch (_) { /* case remains unlinked; clinic can retry */ }
+            claimToken = null;
+          }
+          if (mounted) setState(() { signedIn = true; activationToken = null; resetToken = null; });
+        });
+}
+
+class AuthScreen extends StatefulWidget {
+  const AuthScreen({super.key, required this.api, required this.onSignIn, this.initialToken, this.resetToken});
+  final PatientApi api; final VoidCallback onSignIn; final String? initialToken, resetToken;
+  @override State<AuthScreen> createState() => _AuthScreenState();
+}
+class _AuthScreenState extends State<AuthScreen> {
+  final email = TextEditingController(), password = TextEditingController(), linkToken = TextEditingController();
+  String mode = 'login'; String? message; bool busy = false;
+  @override void initState() { super.initState();
+    if (widget.initialToken != null) { mode = 'activate'; linkToken.text = widget.initialToken!; }
+    if (widget.resetToken != null) { mode = 'reset'; linkToken.text = widget.resetToken!; }
+  }
+  @override void didUpdateWidget(covariant AuthScreen oldWidget) { super.didUpdateWidget(oldWidget);
+    if (widget.initialToken != null && widget.initialToken != oldWidget.initialToken) {
+      mode = 'activate'; linkToken.text = widget.initialToken!;
+    }
+    if (widget.resetToken != null && widget.resetToken != oldWidget.resetToken) {
+      mode = 'reset'; linkToken.text = widget.resetToken!;
+    }
+  }
+  Future<void> submit() async {
+    setState(() { busy = true; message = null; });
+    try {
+      if (mode == 'login') { await widget.api.login(email.text.trim(), password.text); widget.onSignIn(); }
+      else if (mode == 'activate') { await widget.api.activate(linkToken.text.trim(), password.text);
+        setState(() { mode = 'login'; message = 'Account activated. Sign in with your new password.'; }); }
+      else if (mode == 'reset') { await widget.api.resetPassword(linkToken.text.trim(), password.text);
+        setState(() { mode = 'login'; message = 'Password changed. Sign in with your new password.'; }); }
+      else { await widget.api.recovery(email.text.trim());
+        setState(() => message = 'If your account exists, recovery instructions will be emailed.'); }
+    } catch (e) { setState(() => message = e.toString()); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+  @override Widget build(BuildContext context) => Scaffold(body: SafeArea(child: Center(child: SingleChildScrollView(
+    padding: const EdgeInsets.all(24), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Icon(Icons.remove_red_eye_outlined, size: 74, color: blue), const SizedBox(height: 18),
+        Text('Netra-Screen', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineLarge?.copyWith(fontWeight: FontWeight.bold, color: navy)),
+        const SizedBox(height: 8), const Text('Your eye health and doctor approved care in one place.', textAlign: TextAlign.center, style: TextStyle(fontSize: 17, color: navy)),
+        const SizedBox(height: 28), CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(mode == 'login' ? 'Sign in' : mode == 'activate' ? 'Activate account' : mode == 'reset' ? 'Reset password' : 'Recover account',
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 16),
+          if (mode != 'activate' && mode != 'reset') ...[TextField(controller: email, keyboardType: TextInputType.emailAddress,
+            decoration: const InputDecoration(labelText: 'Email address')), const SizedBox(height: 12)],
+          if (mode == 'activate' || mode == 'reset') ...[TextField(controller: linkToken,
+            decoration: InputDecoration(labelText: mode == 'reset' ? 'Reset token from email' : 'Activation token from email')), const SizedBox(height: 12)],
+          if (mode != 'recover') ...[TextField(controller: password, obscureText: true,
+            decoration: InputDecoration(labelText: mode == 'activate' || mode == 'reset' ? 'Choose password (12+ characters)' : 'Password')),
+            const SizedBox(height: 18)],
+          if (message != null) ...[Text(message!, style: const TextStyle(color: navy, fontSize: 16)), const SizedBox(height: 12)],
+          ElevatedButton(onPressed: busy ? null : submit, child: Text(busy ? 'Please wait…' : mode == 'login' ? 'Sign in' : mode == 'activate' ? 'Activate' : mode == 'reset' ? 'Reset password' : 'Send recovery link')),
+        ])), const SizedBox(height: 12),
+        TextButton(onPressed: () => setState(() { mode = mode == 'activate' || mode == 'reset' ? 'login' : 'activate'; message = null; }),
+          child: Text(mode == 'activate' || mode == 'reset' ? 'Back to sign in' : 'Have an invitation? Activate account')),
+        TextButton(onPressed: () => setState(() { mode = mode == 'recover' ? 'login' : 'recover'; message = null; }),
+          child: Text(mode == 'recover' ? 'Back to sign in' : 'Forgot password?')),
+        const Text('Results appear only after a doctor completes the review.', textAlign: TextAlign.center),
+      ]))))));
+}
+
+class PatientShell extends StatefulWidget {
+  const PatientShell({super.key, required this.api, required this.onSignOut});
+  final PatientApi api; final VoidCallback onSignOut;
+  @override State<PatientShell> createState() => _PatientShellState();
+}
+class _PatientShellState extends State<PatientShell> {
+  int tab = 0;
+  @override Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Netra-Screen', style: TextStyle(fontWeight: FontWeight.bold)),
+      backgroundColor: const Color(0xfff5f9ff)),
+    body: IndexedStack(index: tab, children: [HomePage(api: widget.api), EyePage(api: widget.api),
+      RecordsPage(api: widget.api), ActivityPage(api: widget.api),
+      ProfilePage(api: widget.api, onSignOut: widget.onSignOut)]),
+    bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (x) => setState(() => tab = x),
+      destinations: const [NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
+        NavigationDestination(icon: Icon(Icons.remove_red_eye_outlined), label: 'Eyes'),
+        NavigationDestination(icon: Icon(Icons.monitor_heart_outlined), label: 'Records'),
+        NavigationDestination(icon: Icon(Icons.directions_walk_outlined), label: 'Activity'),
+        NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profile')]));
+}
+
+class CardBlock extends StatelessWidget {
+  const CardBlock({super.key, required this.child}); final Widget child;
+  @override Widget build(BuildContext context) => Container(width: double.infinity, padding: const EdgeInsets.all(20),
+    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22),
+      boxShadow: const [BoxShadow(color: Color(0x12002466), blurRadius: 18, offset: Offset(0, 5))]), child: child);
+}
+class PageFrame extends StatelessWidget {
+  const PageFrame({super.key, required this.children}); final List<Widget> children;
+  @override Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(20),
+    children: [...children.expand((x) => [x, const SizedBox(height: 16)]), const SizedBox(height: 72)]);
+}
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key, required this.api}); final PatientApi api;
+  @override State<HomePage> createState() => _HomePageState();
+}
+class _HomePageState extends State<HomePage> {
+  late Future<List<Map<String, dynamic>>> future;
+  @override void initState() { super.initState(); future = widget.api.cases(); }
+  @override Widget build(BuildContext context) => FutureBuilder(future: future, builder: (context, snapshot) {
+    final rows = snapshot.data ?? [];
+    return RefreshIndicator(onRefresh: () async { setState(() => future = widget.api.cases()); await future; },
+      child: PageFrame(children: [CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Icon(Icons.favorite_outline, color: blue, size: 36), const SizedBox(height: 12),
+        Text('Your care, clearly', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: navy, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 6), const Text('Doctor decisions and your own records stay clearly labelled.', style: TextStyle(fontSize: 16))])),
+        if (snapshot.hasError) CardBlock(child: Text('Could not load your care. ${snapshot.error}'))
+        else if (!snapshot.hasData) const Center(child: CircularProgressIndicator())
+        else if (rows.isEmpty) const CardBlock(child: Text('No doctor reviewed screening is linked yet. Ask your clinic about your invitation or case link.'))
+        else CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Latest doctor decision', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8), Text('Final grade: ${rows.first['doctor_grade']} • ${rows.first['status']}',
+            style: const TextStyle(fontSize: 20, color: navy)),
+          Text('AI screening grade: ${rows.first['ai_grade']} (screening only)'),
+          if (rows.first['care_plan'] != null) Text('Plan version: ${rows.first['care_plan']['version']}'),
+        ])),
+        const CardBlock(child: Text('If you have new symptoms or urgent concerns, contact your care team. This app does not diagnose or change treatment.')),
+        OutlinedButton.icon(onPressed: () => Navigator.push(context,
+          MaterialPageRoute(builder: (_) => ReminderPage(api: widget.api))),
+          icon: const Icon(Icons.notifications_outlined), label: const Text('Manage reminders')),
+        ProgressCard(api: widget.api),
+        AssistantCard(api: widget.api)]));
+  });
+}
+
+class EyePage extends StatefulWidget {
+  const EyePage({super.key, required this.api}); final PatientApi api;
+  @override State<EyePage> createState() => _EyePageState();
+}
+class _EyePageState extends State<EyePage> {
+  late Future<List<Map<String, dynamic>>> future;
+  @override void initState() { super.initState(); future = widget.api.cases(); }
+  @override Widget build(BuildContext context) => FutureBuilder(future: future, builder: (context, snapshot) {
+    if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
+    if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+    return PageFrame(children: [Text('Eye health', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: navy, fontWeight: FontWeight.bold)),
+      if (snapshot.data!.isEmpty) const CardBlock(child: Text('Awaiting a doctor reviewed result. No AI result is shown as a diagnosis.')),
+      for (final row in snapshot.data!) CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Screened ${row['submitted_at'].toString().substring(0, 10)}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 10), Text('Doctor final grade: ${row['doctor_grade']}', style: const TextStyle(fontSize: 20, color: navy)),
+        Text('AI screening grade: ${row['ai_grade']}'), Text('Decision: ${row['status']}'),
+        if (row['doctor_name'] != null) Text('Reviewed by: ${row['doctor_name']}'),
+        if ('${row['doctor_note']}'.isNotEmpty) Text('Doctor notes: ${row['doctor_note']}'),
+        if ('${row['referral_note']}'.isNotEmpty) Text('Referral: ${row['referral_note']}'),
+        if (row['care_plan'] case final Map<String, dynamic> versioned) ...[
+          const Divider(height: 28), Text('Doctor plan • version ${versioned['version']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+          if ((row['plan_changes'] as List? ?? []).isNotEmpty)
+            Text('Updated since the previous plan: ${(row['plan_changes'] as List).join(', ')}',
+              style: const TextStyle(color: navy, fontWeight: FontWeight.bold)),
+          for (final item in (versioned['plan'] as Map<String, dynamic>).entries)
+            if (item.value != '' && item.value != null && item.value.toString() != '[]')
+              Padding(padding: const EdgeInsets.only(top: 8), child: Text('${item.key.replaceAll('_', ' ')}: ${item.value}'))],
+        const SizedBox(height: 16),
+        FutureBuilder(future: widget.api.retinaImage(row['id'] as String), builder: (context, image) {
+          if (image.hasData) { return ClipRRect(borderRadius: BorderRadius.circular(16),
+            child: Image.memory(image.data!, fit: BoxFit.contain, cacheWidth: 900)); }
+          if (image.hasError) { return const Text('Retina image unavailable. Try again later.'); }
+          return const Center(child: CircularProgressIndicator());
+        }),
+      ]))]);
+  });
+}
+
+class RecordsPage extends StatefulWidget {
+  const RecordsPage({super.key, required this.api}); final PatientApi api;
+  @override State<RecordsPage> createState() => _RecordsPageState();
+}
+class _RecordsPageState extends State<RecordsPage> {
+  String kind = 'glucose'; int refresh = 0; String? importMessage; bool importing = false;
+  Future<void> edit(Map<String, dynamic> row) async {
+    final changed = await showModalBottomSheet<bool>(context: context, isScrollControlled: true,
+      builder: (_) => EntryForm(api: widget.api, kind: kind, existing: row));
+    if (changed == true) setState(() => refresh++);
+  }
+  Future<void> delete(Map<String, dynamic> row) async {
+    final confirmed = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+      title: const Text('Delete this observation?'),
+      content: const Text('This removes your entry from the patient record.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Keep')),
+        TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Delete'))]));
+    if (confirmed != true) return;
+    try { await widget.api.deleteEntry(kind, '${row['id']}'); if (mounted) setState(() => refresh++); }
+    catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+  }
+  @override Widget build(BuildContext context) => PageFrame(children: [
+    Text('My records', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: navy, fontWeight: FontWeight.bold)),
+    const Text('Patient-entered observations. These do not replace lab tests or doctor decisions.'),
+    Wrap(spacing: 8, children: [for (final value in ['glucose', 'hba1c', 'meal', 'steps'])
+      ChoiceChip(label: Text(value == 'hba1c' ? 'Lab HbA1c' : value[0].toUpperCase() + value.substring(1)),
+        selected: kind == value, onSelected: (_) => setState(() => kind = value))]),
+    ElevatedButton.icon(onPressed: () async {
+      final added = await showModalBottomSheet<bool>(context: context, isScrollControlled: true,
+        builder: (_) => EntryForm(api: widget.api, kind: kind));
+      if (added == true) setState(() => refresh++);
+    }, icon: const Icon(Icons.add), label: Text('Add ${kind == 'hba1c' ? 'lab HbA1c' : kind}')),
+    if (kind == 'steps') ...[
+      OutlinedButton.icon(onPressed: importing ? null : () async {
+        setState(() { importing = true; importMessage = null; });
+        try { final result = await HealthSteps(widget.api).importToday();
+          setState(() { importMessage = result.synced
+            ? '${result.count} steps imported from Health Connect today.'
+            : '${result.count} steps saved on this phone. Sync when online.'; refresh++; }); }
+        catch (e) { setState(() => importMessage = '$e'); }
+        finally { if (mounted) setState(() => importing = false); }
+      }, icon: const Icon(Icons.sync), label: Text(importing ? 'Importing…' : 'Import today from Health Connect')),
+      if (importMessage != null) CardBlock(child: Text(importMessage!)),
+    ],
+    PendingCard(api: widget.api, refresh: refresh, onChanged: () => setState(() => refresh++)),
+    FutureBuilder(key: ValueKey('$kind:$refresh'), future: widget.api.entries(kind), builder: (context, snapshot) {
+      if (snapshot.hasError) return CardBlock(child: Text('Could not load entries: ${snapshot.error}'));
+      if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+      if (snapshot.data!.isEmpty) return const CardBlock(child: Text('No entries yet. Missing data is not a normal result.'));
+      return Column(children: [
+        if (kind == 'glucose' || kind == 'hba1c' || kind == 'steps')
+          TrendCard(kind: kind, rows: snapshot.data!),
+        for (final row in snapshot.data!) Padding(padding: const EdgeInsets.only(bottom: 12),
+        child: CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(row['recorded_at'].toString().replaceFirst('T', ' ').substring(0, min(16, row['recorded_at'].toString().length)),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(kind == 'steps' ? '${row['count']} steps • ${row['source']}' : kind == 'meal' ? '${row['items']}'
+            : '${row['value']} ${row['unit']} ${row['context'] ?? ''}', style: const TextStyle(fontSize: 18)),
+          if (kind == 'steps' && row['sync_at'] != null) Text('Synced: ${row['sync_at']}'),
+          if (kind == 'glucose' && row['value'] is num &&
+              glucoseSafety((row['value'] as num).toDouble(), '${row['unit']}') != null)
+            Text(glucoseSafety((row['value'] as num).toDouble(), '${row['unit']}')!,
+              style: const TextStyle(color: Color(0xffa52525), fontWeight: FontWeight.bold)),
+          if (row['source'] != 'health_connect') Row(children: [
+            TextButton.icon(onPressed: () => edit(row), icon: const Icon(Icons.edit_outlined), label: const Text('Correct')),
+            TextButton.icon(onPressed: () => delete(row), icon: const Icon(Icons.delete_outline), label: const Text('Delete')),
+          ]),
+        ])))]);
+    }),
+  ]);
+}
+
+class PendingCard extends StatelessWidget {
+  const PendingCard({super.key, required this.api, required this.refresh, required this.onChanged});
+  final PatientApi api;
+  final int refresh;
+  final VoidCallback onChanged;
+  @override Widget build(BuildContext context) => FutureBuilder(key: ValueKey('pending:$refresh'),
+    future: api.pendingEntries(), builder: (context, snapshot) {
+      if (!snapshot.hasData || snapshot.data!.isEmpty) return const SizedBox.shrink();
+      final items = snapshot.data!;
+      return CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${items.length} entry/entries saved on this phone',
+          style: const TextStyle(fontSize: 18, color: navy, fontWeight: FontWeight.bold)),
+        const Text('Not synced yet. The app keeps these entries in encrypted Android storage.'),
+        const SizedBox(height: 8),
+        ElevatedButton(onPressed: () async {
+          final remaining = await api.syncPending();
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+              remaining == 0 ? 'All saved entries synced.' : '$remaining entry/entries still need sync.')));
+          }
+          onChanged();
+        }, child: const Text('Retry sync')),
+        for (var index = 0; index < items.length; index++)
+          ListTile(contentPadding: EdgeInsets.zero,
+            title: Text('${items[index]['kind']} • ${(items[index]['body'] as Map)['recorded_at']}'),
+            subtitle: const Text('Saved locally, not visible to your clinic'),
+            trailing: IconButton(tooltip: 'Discard unsynced entry', icon: const Icon(Icons.delete_outline),
+              onPressed: () async {
+                final discard = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+                  title: const Text('Discard this unsynced entry?'),
+                  content: const Text('This action cannot be undone.'),
+                  actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Keep')),
+                    TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Discard'))]));
+                if (discard == true) { await api.discardPending(index); onChanged(); }
+              })),
+      ]));
+    });
+}
+
+class EntryForm extends StatefulWidget {
+  const EntryForm({super.key, required this.api, required this.kind, this.existing});
+  final PatientApi api; final String kind; final Map<String, dynamic>? existing;
+  @override State<EntryForm> createState() => _EntryFormState();
+}
+class _EntryFormState extends State<EntryForm> {
+  final value = TextEditingController(), source = TextEditingController(), notes = TextEditingController();
+  static const indianFoods = ['1 roti', '1 bowl dal', '1 cup rice', '1 idli', '1 dosa', '1 bowl sabzi', '1 cup curd'];
+  String unit = 'mg/dL', readingContext = 'fasting'; bool busy = false; String? error;
+  @override void initState() {
+    super.initState();
+    if (widget.kind == 'meal') readingContext = 'breakfast';
+    final row = widget.existing;
+    if (row != null) {
+      value.text = widget.kind == 'meal' ? (row['items'] as List).join(', ') :
+        '${widget.kind == 'steps' ? row['count'] : row['value']}';
+      notes.text = '${row['notes'] ?? ''}'; source.text = '${row['lab'] ?? ''}';
+      unit = '${row['unit'] ?? 'mg/dL'}';
+      readingContext = '${row[widget.kind == 'meal' ? 'meal_type' : 'context'] ?? readingContext}';
+    }
+  }
+  Future<void> save() async {
+    setState(() { busy = true; error = null; });
+    try {
+      final data = <String, dynamic>{'client_id': widget.existing?['client_id'] ??
+          '${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 30)}',
+        'recorded_at': widget.existing?['recorded_at'] ?? DateTime.now().toUtc().toIso8601String(),
+        'notes': notes.text.trim()};
+      if (widget.kind == 'glucose') { data.addAll({'value': double.parse(value.text), 'unit': unit, 'context': readingContext}); }
+      else if (widget.kind == 'hba1c') { data.addAll({'value': double.parse(value.text), 'unit': '%', 'lab': source.text.trim()}); }
+      else if (widget.kind == 'steps') { data.addAll({'count': int.parse(value.text), 'source': 'manual'}); }
+      else { data.addAll({'items': value.text.split(',').map((x) => x.trim()).where((x) => x.isNotEmpty).toList(), 'meal_type': readingContext}); }
+      final synced = widget.existing == null ? await widget.api.addEntry(widget.kind, data) :
+        await (() async { await widget.api.updateEntry(widget.kind, '${widget.existing!['id']}', data); return true; })();
+      if (!synced && mounted) { await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text('Saved on this phone'),
+        content: const Text('This entry is not synced yet. Open Records to retry when online.'),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('OK'))])); }
+      if (mounted && widget.kind == 'glucose') {
+        final warning = glucoseSafety(data['value'] as double, unit);
+        if (warning != null) { await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+          title: const Text('Glucose safety'), content: Text(warning),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('I understand'))])); }
+      }
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) { setState(() => error = e.toString()); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+  @override Widget build(BuildContext context) => Padding(padding: EdgeInsets.fromLTRB(20, 24, 20, MediaQuery.viewInsetsOf(context).bottom + 24),
+    child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('${widget.existing == null ? 'Add' : 'Correct'} ${widget.kind == 'hba1c' ? 'laboratory HbA1c' : widget.kind}', style: Theme.of(context).textTheme.headlineSmall),
+      const SizedBox(height: 16), TextField(controller: value,
+        keyboardType: widget.kind == 'meal' ? TextInputType.text : TextInputType.number,
+        onChanged: widget.kind == 'meal' ? (_) => setState(() {}) : null,
+        decoration: InputDecoration(labelText: widget.kind == 'steps' ? 'Actual step count' : widget.kind == 'meal' ? 'Foods and portions, comma separated' : 'Measured value')),
+      if (widget.kind == 'meal') Wrap(spacing: 6, children: [for (final food in indianFoods)
+        if (value.text.split(',').last.trim().isEmpty || food.contains(value.text.split(',').last.trim().toLowerCase()))
+          ActionChip(label: Text(food), onPressed: () { final parts = value.text.split(',');
+            parts[parts.length - 1] = food; setState(() => value.text = '${parts.join(', ')}, '); })]),
+      const SizedBox(height: 12),
+      if (widget.kind == 'glucose') ...[
+        DropdownButtonFormField<String>(initialValue: unit,
+          items: ['mg/dL', 'mmol/L'].map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(),
+          onChanged: (x) => setState(() => unit = x!), decoration: const InputDecoration(labelText: 'Unit')),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(initialValue: readingContext,
+          items: ['fasting', 'pre-meal', 'post-meal', 'bedtime', 'other'].map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(),
+          onChanged: (x) => setState(() => readingContext = x!), decoration: const InputDecoration(labelText: 'Context'))],
+      if (widget.kind == 'meal') DropdownButtonFormField<String>(initialValue: readingContext,
+        items: ['breakfast', 'lunch', 'dinner', 'snack', 'other'].map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(),
+        onChanged: (x) => setState(() => readingContext = x!), decoration: const InputDecoration(labelText: 'Meal type')),
+      if (widget.kind == 'hba1c') TextField(controller: source, decoration: const InputDecoration(labelText: 'Lab or source (required)')),
+      const SizedBox(height: 12), TextField(controller: notes, decoration: const InputDecoration(labelText: 'Notes (optional)')),
+      if (error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(error!, style: const TextStyle(color: Colors.red))),
+      const SizedBox(height: 18), ElevatedButton(onPressed: busy ? null : save, child: Text(busy ? 'Saving…' : 'Save entry')),
+    ])));
+}
+
+class ActivityPage extends StatefulWidget {
+  const ActivityPage({super.key, required this.api}); final PatientApi api;
+  @override State<ActivityPage> createState() => _ActivityPageState();
+}
+class _ActivityPageState extends State<ActivityPage> {
+  late Future<List<Map<String, dynamic>>> future;
+  @override void initState() { super.initState(); future = widget.api.cases(); }
+  @override Widget build(BuildContext context) => FutureBuilder(future: future, builder: (context, snapshot) {
+    final rows = snapshot.data ?? [];
+    final plan = rows.isNotEmpty && rows.first['care_plan'] != null
+      ? rows.first['care_plan']['plan'] as Map<String, dynamic> : <String, dynamic>{};
+    final allowed = plan['activity_clearance'] == 'approved' && (plan['approved_activities'] as List? ?? []).isNotEmpty;
+    return PageFrame(children: [
+      Text('Activity', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: navy, fontWeight: FontWeight.bold)),
+      if (snapshot.hasError) CardBlock(child: Text('Care plan unavailable: ${snapshot.error}'))
+      else if (!snapshot.hasData) const Center(child: CircularProgressIndicator())
+      else if (!allowed) const CardBlock(child: Text('Ask your doctor which activity is safe. No exercise clearance is recorded in your current plan.'))
+      else CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Doctor approved activities', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+        for (final item in plan['approved_activities'] as List)
+          Padding(padding: const EdgeInsets.only(top: 10), child: Text('• $item', style: const TextStyle(fontSize: 18))),
+        if (plan['step_goal'] != null) Text('Doctor set step goal: ${plan['step_goal']}'),
+        if ('${plan['activity_restrictions'] ?? ''}'.isNotEmpty) Text('Restrictions: ${plan['activity_restrictions']}'),
+        if ((plan['approved_activities'] as List).any((x) => x.toString().toLowerCase().contains('chair stand'))) ...[
+          const SizedBox(height: 16), ElevatedButton(onPressed: () => Navigator.push(context,
+            MaterialPageRoute(builder: (_) => PoseSession(api: widget.api))),
+            child: const Text('Start approved chair rise session'))],
+      ])),
+      const CardBlock(child: Text('Activity records are your observations. Step counts are not medical safety clearance.')),
+      FutureBuilder(future: widget.api.entries('exercise'), builder: (context, records) {
+        if (records.hasError) return CardBlock(child: Text('Exercise history unavailable: ${records.error}'));
+        if (!records.hasData) return const Center(child: CircularProgressIndicator());
+        if (records.data!.isEmpty) return const CardBlock(child: Text('No exercise sessions recorded yet.'));
+        return CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Completed sessions', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+          for (final record in records.data!) ListTile(contentPadding: EdgeInsets.zero,
+            title: Text('${record['movement'] ?? 'Activity'} • ${record['repetitions'] ?? 0} repetitions'),
+            subtitle: Text('${record['recorded_at']?.toString().split('T').first ?? ''} • ${record['duration_seconds'] ?? 0} seconds')),
+        ]));
+      }),
+    ]);
+  });
+}
+
+class ProgressCard extends StatelessWidget {
+  const ProgressCard({super.key, required this.api});
+  final PatientApi api;
+  @override Widget build(BuildContext context) => FutureBuilder(future: api.summary(), builder: (context, snapshot) {
+    if (snapshot.hasError) return CardBlock(child: Text('Progress unavailable: ${snapshot.error}'));
+    if (!snapshot.hasData) return const CardBlock(child: LinearProgressIndicator());
+    final data = snapshot.data!;
+    final observed = data['patient_entered_observations'] as Map<String, dynamic>;
+    final decision = data['doctor_decisions'] as Map<String, dynamic>?;
+    return CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Progress summary', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8), const Text('Patient-entered observations', style: TextStyle(color: navy, fontWeight: FontWeight.bold)),
+      for (final kind in ['glucose', 'hba1c', 'meal', 'steps', 'exercise'])
+        Text('${kind == 'hba1c' ? 'Lab HbA1c' : kind}: ${(observed[kind] as List).length} recent entries'),
+      const SizedBox(height: 8), const Text('Doctor decisions', style: TextStyle(color: navy, fontWeight: FontWeight.bold)),
+      Text(decision == null ? 'No reviewed decision linked' :
+        'Final grade ${decision['final_grade']}; plan version ${decision['plan_version'] ?? 'unavailable'}'),
+      const SizedBox(height: 8), const Text('Automated summary', style: TextStyle(color: navy, fontWeight: FontWeight.bold)),
+      Text('${data['automated_summary']}'),
+    ]));
+  });
+}
+
+class AssistantCard extends StatefulWidget {
+  const AssistantCard({super.key, required this.api}); final PatientApi api;
+  @override State<AssistantCard> createState() => _AssistantCardState();
+}
+class _AssistantCardState extends State<AssistantCard> {
+  String? answer, source; bool busy = false;
+  Future<void> ask(String q) async {
+    setState(() => busy = true);
+    try { final result = await widget.api.assistant(q);
+      setState(() { answer = result['answer'] as String; source = (result['sources'] as List).join(', '); }); }
+    catch (e) { setState(() => answer = '$e'); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+  @override Widget build(BuildContext context) => CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    const Text('Care assistant', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+    const Text('Summaries from your doctor plan and your own records.'),
+    for (final q in ['What did my doctor ask me to do?', 'When is my next follow-up?', 'How are my fasting glucose readings?'])
+      TextButton(onPressed: busy ? null : () => ask(q), child: Text(q)),
+    if (busy) const LinearProgressIndicator(),
+    if (answer != null) ...[const Divider(), Text(answer!, style: const TextStyle(fontSize: 16)),
+      if (source != null) Text('Source: $source', style: const TextStyle(color: navy))],
+  ]));
+}
+
+class ProfilePage extends StatelessWidget {
+  const ProfilePage({super.key, required this.api, required this.onSignOut});
+  final PatientApi api; final VoidCallback onSignOut;
+  @override Widget build(BuildContext context) => FutureBuilder(future: api.me(), builder: (context, snapshot) => PageFrame(children: [
+    Text('Profile & privacy', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: navy, fontWeight: FontWeight.bold)),
+    CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (snapshot.hasData) ...[Text('${snapshot.data!['name']}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        Text('${snapshot.data!['email']}')]
+      else if (snapshot.hasError) Text('Could not load profile: ${snapshot.error}')
+      else const CircularProgressIndicator(),
+      const SizedBox(height: 12), const Text('Your clinical screening stays with your clinic after you uninstall this app. Ask the clinic about records or account requests.'),
+    ])),
+    OutlinedButton(onPressed: () async {
+      try { await Health().revokePermissions(); if (context.mounted) { ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Health Connect access revoked. Manual steps remain available.'))); } }
+      catch (_) { if (context.mounted) { ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Open Health Connect settings to revoke access.'))); } }
+    }, child: const Text('Revoke Health Connect access')),
+    OutlinedButton(onPressed: () async {
+      try {
+        final data = await api.exportData();
+        if (!context.mounted) return;
+        final formatted = const JsonEncoder.withIndent('  ').convert(data);
+        await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+          title: const Text('Your data export'),
+          content: SizedBox(width: double.maxFinite, height: 320, child: SingleChildScrollView(child: SelectableText(formatted))),
+          actions: [TextButton(onPressed: () async { await Clipboard.setData(ClipboardData(text: formatted));
+            if (dialogContext.mounted) Navigator.pop(dialogContext); }, child: const Text('Copy by choice')),
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close'))]));
+      } catch (e) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+    }, child: const Text('View and copy my data export')),
+    OutlinedButton(onPressed: () async {
+      final approved = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text('Request account deletion?'),
+        content: const Text('The clinic will review retention obligations. Deleting this app does not remove clinical cases.'),
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Send request'))]));
+      if (approved != true) return;
+      try { final result = await api.requestDeletion();
+        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${result['message'] ?? 'Request recorded.'}'))); }
+      catch (e) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
+    }, child: const Text('Request account deletion')),
+    ElevatedButton(onPressed: () async {
+      try { await ReminderService.instance.cancelAll(); } catch (_) { /* settings may be unavailable */ }
+      for (var id = 1; id <= 5; id++) { await api.storage.delete(key: 'reminder_$id'); }
+      await api.signOut(); onSignOut();
+    }, child: const Text('Sign out'))]));
+}

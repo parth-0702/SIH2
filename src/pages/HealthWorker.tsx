@@ -29,7 +29,7 @@ export default function HealthWorker() {
   // Form state
   const [form, setForm] = useState({
     patient_name: '', patient_mobile: '', patient_place: '',
-    patient_age: '', diabetes_duration: '', place_token: '', consent: false,
+    patient_age: '', diabetes_duration: '', place_token: '', consent: false, patient_email: '', patient_email_consent: false,
   });
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string>('');
@@ -180,7 +180,7 @@ export default function HealthWorker() {
       setTab('cases');
       refresh();
       // Reset form
-      setForm({ patient_name: '', patient_mobile: '', patient_place: '', patient_age: '', diabetes_duration: '', place_token: '', consent: false });
+      setForm({ patient_name: '', patient_mobile: '', patient_place: '', patient_age: '', diabetes_duration: '', place_token: '', consent: false, patient_email: '', patient_email_consent: false });
       setLocationMatches([]);
       setPhoto(null); setPhotoPreview(''); setEnhancedPhoto(null); setEnhancedPreview(''); setImageVariant('original'); setEnhancementEligible(false); setQcIssues([]); setQcState('idle'); setQcMsg('');
       if (fileRef.current) fileRef.current.value = '';
@@ -331,6 +331,16 @@ export default function HealthWorker() {
                   Mobile Number * (10 digits)
                   <input type="tel" required pattern="[0-9]{10}" value={form.patient_mobile}
                     onChange={e => setForm(f => ({ ...f, patient_mobile: e.target.value }))} />
+                </label>
+                <label className="dash-label">
+                  Email for patient app invitation (optional)
+                  <input type="email" value={form.patient_email} maxLength={254}
+                    onChange={e => setForm(f => ({ ...f, patient_email: e.target.value }))} />
+                </label>
+                <label className="consent-label">
+                  <input type="checkbox" checked={form.patient_email_consent}
+                    onChange={e => setForm(f => ({ ...f, patient_email_consent: e.target.checked }))} />
+                  Patient separately agrees to receive an app invitation and personal health information electronically at this address.
                 </label>
                 <label className="dash-label">
                   Place / Village *
