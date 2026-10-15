@@ -16,6 +16,7 @@ class PatientApi {
       : client = client ?? http.Client(), storage = storage ?? const FlutterSecureStorage();
   final http.Client client;
   final FlutterSecureStorage storage;
+  Future<void> Function()? onCasesRefreshed;
   static const configuredUrl = String.fromEnvironment('API_BASE_URL');
   String get baseUrl {
     final url = configuredUrl.isNotEmpty ? configuredUrl : (kDebugMode ? 'http://10.0.2.2:5001' : '');
@@ -75,8 +76,11 @@ class PatientApi {
           body: {'token': linkToken, 'password': password});
   Future<void> claim(String linkToken) async =>
       request('POST', '/patient/claim', body: {'token': linkToken});
-  Future<List<Map<String, dynamic>>> cases() async =>
-      ((await request('GET', '/patient/cases'))['cases'] as List).cast<Map<String, dynamic>>();
+  Future<List<Map<String, dynamic>>> cases() async {
+    final rows = ((await request('GET', '/patient/cases'))['cases'] as List).cast<Map<String, dynamic>>();
+    await onCasesRefreshed?.call();
+    return rows;
+  }
   Future<List<Map<String, dynamic>>> entries(String kind) async =>
       ((await request('GET', '/patient/entries/$kind'))['entries'] as List).cast<Map<String, dynamic>>();
   Future<bool> addEntry(String kind, Map<String, dynamic> entry) async {

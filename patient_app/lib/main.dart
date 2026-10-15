@@ -10,6 +10,9 @@ import 'health_steps.dart';
 import 'clinical_text.dart';
 import 'reminder_page.dart';
 import 'reminder_service.dart';
+import 'config_repository.dart';
+import 'config_reminders.dart';
+import 'netra_brand.dart';
 import 'trend_card.dart';
 import 'package:health/health.dart';
 
@@ -17,11 +20,21 @@ void main() => runApp(NetraPatientApp(api: PatientApi()));
 const blue = Color(0xff246be8);
 const navy = Color(0xff102a55);
 
-class NetraPatientApp extends StatelessWidget {
+class NetraPatientApp extends StatefulWidget {
   const NetraPatientApp({super.key, required this.api});
   final PatientApi api;
+  @override State<NetraPatientApp> createState() => _NetraPatientAppState();
+}
+class _NetraPatientAppState extends State<NetraPatientApp> {
+  late final ConfigRepository configRepo;
+  @override void initState() {
+    super.initState();
+    configRepo = ConfigRepository(widget.api, onVersionChanged: rescheduleConfigReminders);
+    widget.api.onCasesRefreshed = configRepo.refresh;
+  }
+  @override void dispose() {widget.api.onCasesRefreshed = null; configRepo.dispose(); super.dispose();}
   @override
-  Widget build(BuildContext context) => MaterialApp(
+  Widget build(BuildContext context) => AnimatedBuilder(animation: configRepo, builder: (context, _) => MaterialApp(
     title: 'Netra-Screen', debugShowCheckedModeBanner: false,
     theme: ThemeData(useMaterial3: true, colorScheme: ColorScheme.fromSeed(seedColor: blue),
       scaffoldBackgroundColor: const Color(0xfff5f9ff),
@@ -31,12 +44,14 @@ class NetraPatientApp extends StatelessWidget {
       elevatedButtonTheme: ElevatedButtonThemeData(style: ElevatedButton.styleFrom(
         backgroundColor: blue, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(54),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))))),
-    home: Gate(api: api));
+    builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(
+      textScaler: TextScaler.linear(configRepo.textScale)), child: child!),
+    home: Gate(api: widget.api, configRepo: configRepo)));
 }
 
 class Gate extends StatefulWidget {
-  const Gate({super.key, required this.api});
-  final PatientApi api;
+  const Gate({super.key, required this.api, required this.configRepo});
+  final PatientApi api; final ConfigRepository configRepo;
   @override State<Gate> createState() => _GateState();
 }
 class _GateState extends State<Gate> {
@@ -65,8 +80,8 @@ class _GateState extends State<Gate> {
   }
   @override void dispose() { links?.cancel(); super.dispose(); }
   @override Widget build(BuildContext context) => signedIn == null
-      ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-      : signedIn! ? PatientShell(api: widget.api, onSignOut: () => setState(() { signedIn = false; activationToken = null; resetToken = null; }))
+      ? const Scaffold(body: Center(child: NetraLoader(label: 'Opening Netra-Screen…')))
+      : signedIn! ? PatientShell(api: widget.api, configRepo: widget.configRepo, onSignOut: () { widget.configRepo.reset(); setState(() { signedIn = false; activationToken = null; resetToken = null; }); })
       : AuthScreen(api: widget.api, initialToken: activationToken, resetToken: resetToken, onSignIn: () async {
           if (claimToken != null) {
             try { await widget.api.claim(claimToken!); } catch (_) { /* case remains unlinked; clinic can retry */ }
@@ -112,8 +127,7 @@ class _AuthScreenState extends State<AuthScreen> {
   @override Widget build(BuildContext context) => Scaffold(body: SafeArea(child: Center(child: SingleChildScrollView(
     padding: const EdgeInsets.all(24), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Icon(Icons.remove_red_eye_outlined, size: 74, color: blue), const SizedBox(height: 18),
-        Text('Netra-Screen', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineLarge?.copyWith(fontWeight: FontWeight.bold, color: navy)),
+        const NetraBrand(symbolSize: 74, fontSize: 34), const SizedBox(height: 18),
         const SizedBox(height: 8), const Text('Your eye health and doctor approved care in one place.', textAlign: TextAlign.center, style: TextStyle(fontSize: 17, color: navy)),
         const SizedBox(height: 28), CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(mode == 'login' ? 'Sign in' : mode == 'activate' ? 'Activate account' : mode == 'reset' ? 'Reset password' : 'Recover account',
@@ -127,6 +141,7 @@ class _AuthScreenState extends State<AuthScreen> {
             decoration: InputDecoration(labelText: mode == 'activate' || mode == 'reset' ? 'Choose password (12+ characters)' : 'Password')),
             const SizedBox(height: 18)],
           if (message != null) ...[Text(message!, style: const TextStyle(color: navy, fontSize: 16)), const SizedBox(height: 12)],
+          if (busy) const NetraLoader(label: 'Signing in…', compact: true),
           ElevatedButton(onPressed: busy ? null : submit, child: Text(busy ? 'Please wait…' : mode == 'login' ? 'Sign in' : mode == 'activate' ? 'Activate' : mode == 'reset' ? 'Reset password' : 'Send recovery link')),
         ])), const SizedBox(height: 12),
         TextButton(onPressed: () => setState(() { mode = mode == 'activate' || mode == 'reset' ? 'login' : 'activate'; message = null; }),
@@ -138,24 +153,38 @@ class _AuthScreenState extends State<AuthScreen> {
 }
 
 class PatientShell extends StatefulWidget {
-  const PatientShell({super.key, required this.api, required this.onSignOut});
-  final PatientApi api; final VoidCallback onSignOut;
+  const PatientShell({super.key, required this.api, required this.configRepo, required this.onSignOut});
+  final PatientApi api; final ConfigRepository configRepo; final VoidCallback onSignOut;
   @override State<PatientShell> createState() => _PatientShellState();
 }
-class _PatientShellState extends State<PatientShell> {
+class _PatientShellState extends State<PatientShell> with WidgetsBindingObserver {
   int tab = 0;
-  @override Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Netra-Screen', style: TextStyle(fontWeight: FontWeight.bold)),
+  @override void initState() { super.initState(); WidgetsBinding.instance.addObserver(this);
+    widget.configRepo.loadCached().then((_) => widget.configRepo.refresh()); }
+  @override void dispose() { WidgetsBinding.instance.removeObserver(this); super.dispose(); }
+  @override void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) widget.configRepo.refresh();
+  }
+  @override Widget build(BuildContext context) {
+    final repo = widget.configRepo;
+    final tabs = repo.tabs;
+    if (tab >= tabs.length) tab = 0;
+    final pages = <String, Widget>{'home': HomePage(api: widget.api, configRepo: repo),
+      'eyes': EyePage(api: widget.api), 'records': RecordsPage(api: widget.api, configRepo: repo),
+      'activity': ActivityPage(api: widget.api, configRepo: repo),
+      'profile': ProfilePage(api: widget.api, configRepo: repo, onSignOut: widget.onSignOut)};
+    final icons = <String, IconData>{'home': Icons.home_outlined, 'eyes': Icons.remove_red_eye_outlined,
+      'records': Icons.monitor_heart_outlined, 'activity': Icons.directions_walk_outlined,
+      'profile': Icons.person_outline};
+    return Scaffold(
+    appBar: AppBar(title: const NetraBrand(symbolSize: 30, fontSize: 21),
       backgroundColor: const Color(0xfff5f9ff)),
-    body: IndexedStack(index: tab, children: [HomePage(api: widget.api), EyePage(api: widget.api),
-      RecordsPage(api: widget.api), ActivityPage(api: widget.api),
-      ProfilePage(api: widget.api, onSignOut: widget.onSignOut)]),
+    body: Column(children: [if (repo.updatedNotice) Semantics(label: 'Your plan was updated', child: MaterialBanner(
+      content: const Text('Your plan was updated'), actions: [TextButton(onPressed: repo.dismissNotice, child: const Text('Dismiss'))])),
+      Expanded(child: IndexedStack(index: tab, children: [for (final key in tabs) pages[key]!]))]),
     bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (x) => setState(() => tab = x),
-      destinations: const [NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
-        NavigationDestination(icon: Icon(Icons.remove_red_eye_outlined), label: 'Eyes'),
-        NavigationDestination(icon: Icon(Icons.monitor_heart_outlined), label: 'Records'),
-        NavigationDestination(icon: Icon(Icons.directions_walk_outlined), label: 'Activity'),
-        NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profile')]));
+      destinations: [for (final key in tabs) NavigationDestination(icon: Icon(icons[key]), label: key[0].toUpperCase() + key.substring(1))]));
+  }
 }
 
 class CardBlock extends StatelessWidget {
@@ -171,7 +200,7 @@ class PageFrame extends StatelessWidget {
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.api}); final PatientApi api;
+  const HomePage({super.key, required this.api, required this.configRepo}); final PatientApi api; final ConfigRepository configRepo;
   @override State<HomePage> createState() => _HomePageState();
 }
 class _HomePageState extends State<HomePage> {
@@ -185,7 +214,7 @@ class _HomePageState extends State<HomePage> {
         Text('Your care, clearly', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: navy, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6), const Text('Doctor decisions and your own records stay clearly labelled.', style: TextStyle(fontSize: 16))])),
         if (snapshot.hasError) CardBlock(child: Text('Could not load your care. ${snapshot.error}'))
-        else if (!snapshot.hasData) const Center(child: CircularProgressIndicator())
+        else if (!snapshot.hasData) const Center(child: NetraLoader(label: 'Loading your care…', compact: true))
         else if (rows.isEmpty) const CardBlock(child: Text('No doctor reviewed screening is linked yet. Ask your clinic about your invitation or case link.'))
         else CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Latest doctor decision', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
@@ -194,12 +223,37 @@ class _HomePageState extends State<HomePage> {
           Text('AI screening grade: ${rows.first['ai_grade']} (screening only)'),
           if (rows.first['care_plan'] != null) Text('Plan version: ${rows.first['care_plan']['version']}'),
         ])),
+        if (widget.configRepo.section('profile')['literacy_support'] == true)
+          Semantics(label: 'Care at a glance', child: CardBlock(child: Column(children: [
+            const ListTile(leading: Icon(Icons.remove_red_eye_outlined, color: blue), title: Text('Eye health'),
+              subtitle: Text('Read the doctor’s decision in Eyes')),
+            if (widget.configRepo.enabled('glucose_logging'))
+              const ListTile(leading: Icon(Icons.monitor_heart_outlined, color: blue), title: Text('Records'),
+                subtitle: Text('Your readings are your observations')),
+            if (widget.configRepo.section('doctor_plan')['follow_up_date'] != null)
+              ListTile(leading: const Icon(Icons.event_available_outlined, color: blue),
+                title: const Text('Follow-up'),
+                subtitle: Text('${widget.configRepo.section('doctor_plan')['follow_up_date']}')),
+          ]))),
         const CardBlock(child: Text('If you have new symptoms or urgent concerns, contact your care team. This app does not diagnose or change treatment.')),
-        OutlinedButton.icon(onPressed: () => Navigator.push(context,
-          MaterialPageRoute(builder: (_) => ReminderPage(api: widget.api))),
+        if (widget.configRepo.section('alerts')['banner_key'] case final String bannerKey when bannerKey.isNotEmpty)
+          Semantics(label: 'Care notice', child: CardBlock(child: Text(widget.configRepo.label(bannerKey,
+            'Contact your care team for advice.'), style: TextStyle(fontWeight: FontWeight.bold,
+            color: widget.configRepo.section('alerts')['urgency_level'] == 'urgent' ? Colors.red.shade800 : navy)))),
+        for (final key in (widget.configRepo.section('alerts')['warning_sign_keys'] as List? ?? []).whereType<String>())
+          if (widget.configRepo.messages.containsKey(key))
+            Semantics(label: 'Warning sign', child: CardBlock(child: Row(children: [const Icon(Icons.warning_amber_outlined),
+              const SizedBox(width: 10), Expanded(child: Text(widget.configRepo.messages[key]!))]))),
+        for (final key in (widget.configRepo.section('content')['message_keys'] as List? ?? []).whereType<String>())
+          if (widget.configRepo.messages.containsKey(key))
+            Semantics(label: 'Care information', child: CardBlock(child: Text(widget.configRepo.messages[key]!))),
+        if (widget.configRepo.glucoseCount > 0)
+          CardBlock(child: Text('Doctor-confirmed glucose logging frequency: ${widget.configRepo.glucoseCount} per day')),
+        if (widget.configRepo.enabled('reminders')) OutlinedButton.icon(onPressed: () => Navigator.push(context,
+          MaterialPageRoute(builder: (_) => ReminderPage(api: widget.api, configRepo: widget.configRepo))),
           icon: const Icon(Icons.notifications_outlined), label: const Text('Manage reminders')),
-        ProgressCard(api: widget.api),
-        AssistantCard(api: widget.api)]));
+        if (!widget.configRepo.simplified) ProgressCard(api: widget.api),
+        if (widget.configRepo.enabled('assistant') && !widget.configRepo.simplified) AssistantCard(api: widget.api)]));
   });
 }
 
@@ -212,7 +266,7 @@ class _EyePageState extends State<EyePage> {
   @override void initState() { super.initState(); future = widget.api.cases(); }
   @override Widget build(BuildContext context) => FutureBuilder(future: future, builder: (context, snapshot) {
     if (snapshot.hasError) return Center(child: Text('${snapshot.error}'));
-    if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+    if (!snapshot.hasData) return const Center(child: NetraLoader(label: 'Loading eye health…'));
     return PageFrame(children: [Text('Eye health', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: navy, fontWeight: FontWeight.bold)),
       if (snapshot.data!.isEmpty) const CardBlock(child: Text('Awaiting a doctor reviewed result. No AI result is shown as a diagnosis.')),
       for (final row in snapshot.data!) CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -235,14 +289,14 @@ class _EyePageState extends State<EyePage> {
           if (image.hasData) { return ClipRRect(borderRadius: BorderRadius.circular(16),
             child: Image.memory(image.data!, fit: BoxFit.contain, cacheWidth: 900)); }
           if (image.hasError) { return const Text('Retina image unavailable. Try again later.'); }
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: NetraLoader(label: 'Loading retina image…', compact: true));
         }),
       ]))]);
   });
 }
 
 class RecordsPage extends StatefulWidget {
-  const RecordsPage({super.key, required this.api}); final PatientApi api;
+  const RecordsPage({super.key, required this.api, required this.configRepo}); final PatientApi api; final ConfigRepository configRepo;
   @override State<RecordsPage> createState() => _RecordsPageState();
 }
 class _RecordsPageState extends State<RecordsPage> {
@@ -262,18 +316,24 @@ class _RecordsPageState extends State<RecordsPage> {
     try { await widget.api.deleteEntry(kind, '${row['id']}'); if (mounted) setState(() => refresh++); }
     catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e'))); }
   }
-  @override Widget build(BuildContext context) => PageFrame(children: [
+  @override Widget build(BuildContext context) {
+    final kinds = <String, String>{'glucose': 'glucose_logging', 'hba1c': 'hba1c_logging',
+      'meal': 'meal_logging', 'steps': 'steps'};
+    final visible = kinds.keys.where((key) => widget.configRepo.enabled(kinds[key]!)).toList();
+    if (visible.isNotEmpty && !visible.contains(kind)) kind = visible.first;
+    return PageFrame(children: [
     Text('My records', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: navy, fontWeight: FontWeight.bold)),
     const Text('Patient-entered observations. These do not replace lab tests or doctor decisions.'),
-    Wrap(spacing: 8, children: [for (final value in ['glucose', 'hba1c', 'meal', 'steps'])
+    if (visible.isEmpty) const CardBlock(child: Text('No record forms are available in your current plan.')),
+    Wrap(spacing: 8, children: [for (final value in visible)
       ChoiceChip(label: Text(value == 'hba1c' ? 'Lab HbA1c' : value[0].toUpperCase() + value.substring(1)),
         selected: kind == value, onSelected: (_) => setState(() => kind = value))]),
-    ElevatedButton.icon(onPressed: () async {
+    if (visible.isNotEmpty) ElevatedButton.icon(onPressed: () async {
       final added = await showModalBottomSheet<bool>(context: context, isScrollControlled: true,
         builder: (_) => EntryForm(api: widget.api, kind: kind));
       if (added == true) setState(() => refresh++);
     }, icon: const Icon(Icons.add), label: Text('Add ${kind == 'hba1c' ? 'lab HbA1c' : kind}')),
-    if (kind == 'steps') ...[
+    if (visible.contains('steps') && kind == 'steps') ...[
       OutlinedButton.icon(onPressed: importing ? null : () async {
         setState(() { importing = true; importMessage = null; });
         try { final result = await HealthSteps(widget.api).importToday();
@@ -286,9 +346,9 @@ class _RecordsPageState extends State<RecordsPage> {
       if (importMessage != null) CardBlock(child: Text(importMessage!)),
     ],
     PendingCard(api: widget.api, refresh: refresh, onChanged: () => setState(() => refresh++)),
-    FutureBuilder(key: ValueKey('$kind:$refresh'), future: widget.api.entries(kind), builder: (context, snapshot) {
+    if (visible.isNotEmpty) FutureBuilder(key: ValueKey('$kind:$refresh'), future: widget.api.entries(kind), builder: (context, snapshot) {
       if (snapshot.hasError) return CardBlock(child: Text('Could not load entries: ${snapshot.error}'));
-      if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+      if (!snapshot.hasData) return const Center(child: NetraLoader(label: 'Loading records…', compact: true));
       if (snapshot.data!.isEmpty) return const CardBlock(child: Text('No entries yet. Missing data is not a normal result.'));
       return Column(children: [
         if (kind == 'glucose' || kind == 'hba1c' || kind == 'steps')
@@ -311,6 +371,7 @@ class _RecordsPageState extends State<RecordsPage> {
         ])))]);
     }),
   ]);
+  }
 }
 
 class PendingCard extends StatelessWidget {
@@ -426,12 +487,13 @@ class _EntryFormState extends State<EntryForm> {
       if (widget.kind == 'hba1c') TextField(controller: source, decoration: const InputDecoration(labelText: 'Lab or source (required)')),
       const SizedBox(height: 12), TextField(controller: notes, decoration: const InputDecoration(labelText: 'Notes (optional)')),
       if (error != null) Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(error!, style: const TextStyle(color: Colors.red))),
+      if (busy) const NetraLoader(label: 'Saving entry…', compact: true),
       const SizedBox(height: 18), ElevatedButton(onPressed: busy ? null : save, child: Text(busy ? 'Saving…' : 'Save entry')),
     ])));
 }
 
 class ActivityPage extends StatefulWidget {
-  const ActivityPage({super.key, required this.api}); final PatientApi api;
+  const ActivityPage({super.key, required this.api, required this.configRepo}); final PatientApi api; final ConfigRepository configRepo;
   @override State<ActivityPage> createState() => _ActivityPageState();
 }
 class _ActivityPageState extends State<ActivityPage> {
@@ -441,27 +503,31 @@ class _ActivityPageState extends State<ActivityPage> {
     final rows = snapshot.data ?? [];
     final plan = rows.isNotEmpty && rows.first['care_plan'] != null
       ? rows.first['care_plan']['plan'] as Map<String, dynamic> : <String, dynamic>{};
-    final allowed = plan['activity_clearance'] == 'approved' && (plan['approved_activities'] as List? ?? []).isNotEmpty;
+    final allowed = widget.configRepo.enabled('exercise');
+    final activities = (widget.configRepo.section('exercise')['allowed_activities'] as List? ?? []).whereType<String>();
     return PageFrame(children: [
       Text('Activity', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: navy, fontWeight: FontWeight.bold)),
       if (snapshot.hasError) CardBlock(child: Text('Care plan unavailable: ${snapshot.error}'))
-      else if (!snapshot.hasData) const Center(child: CircularProgressIndicator())
+      else if (!snapshot.hasData) const Center(child: NetraLoader(label: 'Loading your activity…', compact: true))
       else if (!allowed) const CardBlock(child: Text('Ask your doctor which activity is safe. No exercise clearance is recorded in your current plan.'))
       else CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('Doctor approved activities', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-        for (final item in plan['approved_activities'] as List)
+        for (final item in activities)
           Padding(padding: const EdgeInsets.only(top: 10), child: Text('• $item', style: const TextStyle(fontSize: 18))),
-        if (plan['step_goal'] != null) Text('Doctor set step goal: ${plan['step_goal']}'),
+        if (widget.configRepo.section('doctor_plan')['step_goal'] != null)
+          Text('Doctor set step goal: ${widget.configRepo.section('doctor_plan')['step_goal']}')
+        else if (widget.configRepo.section('monitoring')['steps_goal_source'] == 'template' && widget.configRepo.section('monitoring')['steps_goal_default'] != null)
+          Text('Step goal: ${widget.configRepo.section('monitoring')['steps_goal_default']}'),
         if ('${plan['activity_restrictions'] ?? ''}'.isNotEmpty) Text('Restrictions: ${plan['activity_restrictions']}'),
-        if ((plan['approved_activities'] as List).any((x) => x.toString().toLowerCase().contains('chair stand'))) ...[
+        if (activities.any((x) => x.toLowerCase().contains('chair stand'))) ...[
           const SizedBox(height: 16), ElevatedButton(onPressed: () => Navigator.push(context,
             MaterialPageRoute(builder: (_) => PoseSession(api: widget.api))),
             child: const Text('Start approved chair rise session'))],
       ])),
       const CardBlock(child: Text('Activity records are your observations. Step counts are not medical safety clearance.')),
-      FutureBuilder(future: widget.api.entries('exercise'), builder: (context, records) {
+      if (allowed) FutureBuilder(future: widget.api.entries('exercise'), builder: (context, records) {
         if (records.hasError) return CardBlock(child: Text('Exercise history unavailable: ${records.error}'));
-        if (!records.hasData) return const Center(child: CircularProgressIndicator());
+        if (!records.hasData) return const Center(child: NetraLoader(label: 'Loading sessions…', compact: true));
         if (records.data!.isEmpty) return const CardBlock(child: Text('No exercise sessions recorded yet.'));
         return CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Completed sessions', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
@@ -479,7 +545,7 @@ class ProgressCard extends StatelessWidget {
   final PatientApi api;
   @override Widget build(BuildContext context) => FutureBuilder(future: api.summary(), builder: (context, snapshot) {
     if (snapshot.hasError) return CardBlock(child: Text('Progress unavailable: ${snapshot.error}'));
-    if (!snapshot.hasData) return const CardBlock(child: LinearProgressIndicator());
+    if (!snapshot.hasData) return const CardBlock(child: NetraLoader(label: 'Loading progress…', compact: true));
     final data = snapshot.data!;
     final observed = data['patient_entered_observations'] as Map<String, dynamic>;
     final decision = data['doctor_decisions'] as Map<String, dynamic>?;
@@ -515,23 +581,42 @@ class _AssistantCardState extends State<AssistantCard> {
     const Text('Summaries from your doctor plan and your own records.'),
     for (final q in ['What did my doctor ask me to do?', 'When is my next follow-up?', 'How are my fasting glucose readings?'])
       TextButton(onPressed: busy ? null : () => ask(q), child: Text(q)),
-    if (busy) const LinearProgressIndicator(),
+    if (busy) const NetraLoader(label: 'Finding your answer…', compact: true),
     if (answer != null) ...[const Divider(), Text(answer!, style: const TextStyle(fontSize: 16)),
       if (source != null) Text('Source: $source', style: const TextStyle(color: navy))],
   ]));
 }
 
 class ProfilePage extends StatelessWidget {
-  const ProfilePage({super.key, required this.api, required this.onSignOut});
-  final PatientApi api; final VoidCallback onSignOut;
+  const ProfilePage({super.key, required this.api, required this.configRepo, required this.onSignOut});
+  final PatientApi api; final ConfigRepository configRepo; final VoidCallback onSignOut;
   @override Widget build(BuildContext context) => FutureBuilder(future: api.me(), builder: (context, snapshot) => PageFrame(children: [
     Text('Profile & privacy', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: navy, fontWeight: FontWeight.bold)),
     CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (snapshot.hasData) ...[Text('${snapshot.data!['name']}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
         Text('${snapshot.data!['email']}')]
       else if (snapshot.hasError) Text('Could not load profile: ${snapshot.error}')
-      else const CircularProgressIndicator(),
+      else const NetraLoader(label: 'Loading profile…', compact: true),
       const SizedBox(height: 12), const Text('Your clinical screening stays with your clinic after you uninstall this app. Ask the clinic about records or account requests.'),
+    ])),
+    CardBlock(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Display preferences', style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+      DropdownButtonFormField<String>(initialValue: configRepo.section('profile')['preferred_language'] as String? ?? 'en',
+        decoration: const InputDecoration(labelText: 'Language'),
+        items: const [DropdownMenuItem(value: 'en', child: Text('English')),
+          DropdownMenuItem(value: 'hi', child: Text('Hindi')), DropdownMenuItem(value: 'gu', child: Text('Gujarati'))],
+        onChanged: (value) { if (value != null) configRepo.savePreferences(language: value); }),
+      const SizedBox(height: 12),
+      DropdownButtonFormField<double>(initialValue: configRepo.textScale,
+        decoration: const InputDecoration(labelText: 'Text size'),
+        items: [if (![1.0, 1.2, 1.4].contains(configRepo.textScale))
+            DropdownMenuItem(value: configRepo.textScale, child: Text('${configRepo.textScale}×')),
+          const DropdownMenuItem(value: 1.0, child: Text('Standard')),
+          const DropdownMenuItem(value: 1.2, child: Text('Large')),
+          const DropdownMenuItem(value: 1.4, child: Text('Extra large'))],
+        onChanged: (value) { if (value != null) configRepo.savePreferences(textScale: value); }),
+      SwitchListTile(title: const Text('Simpler screens'), value: configRepo.simplified,
+        onChanged: (value) => configRepo.savePreferences(simplified: value)),
     ])),
     OutlinedButton(onPressed: () async {
       try { await Health().revokePermissions(); if (context.mounted) { ScaffoldMessenger.of(context).showSnackBar(

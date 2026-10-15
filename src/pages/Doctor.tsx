@@ -2,19 +2,21 @@ import { LogoLoader } from '../components/LogoLoader';
 import DoctorProfile from '../components/DoctorProfile';
 import { WorkspaceIcon } from '../components/WorkspaceIcon';
 import { Brand } from '../components/Brand';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate, Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth-context';
 import { api, type Case } from '../api';
 import ClinicalCaseQueue from '../components/ClinicalCaseQueue';
 import CaseResultCard from '../components/CaseResultCard';
 import DoctorReviewPanel from '../components/DoctorReviewPanel';
+import PatientAdherence from '../components/PatientAdherence';
 
 export default function Doctor() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const isProfile = location.pathname === '/doctor/profile';
+  const isAdherence = location.pathname === '/doctor/adherence';
   const [cases, setCases] = useState<Case[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
   const [loadError, setLoadError] = useState('');
@@ -25,48 +27,15 @@ export default function Doctor() {
   const [signingOut, setSigningOut] = useState(false);
   const [selectedCase, setSelectedCase] = useState<Case | null>(null);
   const [reviewMode, setReviewMode] = useState(false);
-  const [forwardAlert, setForwardAlert] = useState('');
-  const seenCaseIdsRef = useRef<Set<string> | null>(null);
-  const seenForwardStampRef = useRef<Map<string, string>>(new Map());
 
   const refresh = () => {
     api.doc.cases()
-      .then(data => {
-        const previousIds = seenCaseIdsRef.current;
-        const previousStamps = seenForwardStampRef.current;
-        const arrived = data.cases.filter((c) => {
-          if (!c.forwarded_at) return false;
-          const stamp = `${c.forwarded_at}|${c.forward_count ?? 0}`;
-          if (previousIds === null) return false;
-          if (!previousIds.has(c.id)) return true;
-          return previousStamps.get(c.id) !== stamp;
-        });
-        if (arrived.length === 1) {
-          const c = arrived[0];
-          const times = c.forward_count && c.forward_count > 1 ? ` (forwarded ${c.forward_count} times)` : '';
-          const reason = c.forward_reason ? ` Reason: ${c.forward_reason}` : '';
-          setForwardAlert(
-            `New forwarded case: ${c.patient_name}${times}. From ${c.forwarded_by_name || c.health_worker_name || 'health worker'}.${reason}`
-          );
-        } else if (arrived.length > 1) {
-          setForwardAlert(`${arrived.length} new forwarded cases arrived in your queue.`);
-        }
-        seenCaseIdsRef.current = new Set(data.cases.map((c) => c.id));
-        seenForwardStampRef.current = new Map(
-          data.cases
-            .filter((c) => c.forwarded_at)
-            .map((c) => [c.id, `${c.forwarded_at}|${c.forward_count ?? 0}`])
-        );
-        setHasLoaded(true);
-        setCases(data.cases);
-        setPendingCount(data.pending_count);
-        setLoadError('');
-      })
+      .then(data => { setHasLoaded(true); setCases(data.cases); setPendingCount(data.pending_count); setLoadError(''); })
       .catch(err => setLoadError(err instanceof Error ? err.message : 'Could not load cases'))
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { refresh(); const t = setInterval(refresh, 8000); return () => clearInterval(t); }, []);
+  useEffect(() => { refresh(); const t = setInterval(refresh, 15000); return () => clearInterval(t); }, []);
 
   const loadCase = async (id: string) => {
     setOpeningCase(true);
@@ -81,7 +50,7 @@ export default function Doctor() {
   const openCase = (id: string) => navigate(`/doctor?case=${encodeURIComponent(id)}`);
 
   useEffect(() => {
-    if (isProfile) return;
+    if (isProfile || isAdherence) return;
     const caseId = new URLSearchParams(location.search).get('case');
     if (!caseId) {
       setSelectedCase(null);
@@ -89,7 +58,7 @@ export default function Doctor() {
       return;
     }
     if (selectedCase?.id !== caseId) loadCase(caseId);
-  }, [isProfile, location.search]);
+  }, [isProfile, isAdherence, location.search]);
 
   const handleReviewed = (updated: Case) => {
     setSelectedCase(updated);
@@ -131,6 +100,7 @@ export default function Doctor() {
         <nav className="dash-nav" aria-label="Doctor navigation">
           <NavLink to="/doctor" end><WorkspaceIcon name="cases" /> Case queue</NavLink>
           <NavLink to="/doctor/profile"><WorkspaceIcon name="patient" /> My profile</NavLink>
+          <NavLink to="/doctor/adherence"><WorkspaceIcon name="patient" /> Patient adherence</NavLink>
         </nav>
         <div className="dash-pending-count">
           <span className="dash-pending-num">{hasLoaded ? pendingCount : '—'}</span>
@@ -149,13 +119,7 @@ export default function Doctor() {
       <main className="dash-main">
         <p className="dash-alert" role="note">AI screening support · Review model provenance and the original photograph. Record an independent clinical decision for every case.</p>
         {loadError && <p className="dash-error" role="alert">{loadError}</p>}
-        {forwardAlert && !isProfile && (
-          <div className="dash-alert dash-alert-success forward-arrival-alert" role="status">
-            <span>{forwardAlert}</span>
-            <button type="button" className="button" onClick={() => setForwardAlert('')}>Dismiss</button>
-          </div>
-        )}
-        {isProfile ? <DoctorProfile /> : <div className="dash-section">
+        {isProfile ? <DoctorProfile /> : isAdherence ? <PatientAdherence cases={cases} /> : <div className="dash-section">
           <div className="dash-section-header">
             <div><span className="queue-eyebrow">DOCTOR WORKSPACE</span><h1>Case Queue</h1><p className="queue-subtitle">A clear view of the patients who need your review.</p></div>
             <span className="queue-role-tag">Clinical review</span>
@@ -166,7 +130,7 @@ export default function Doctor() {
       </main>
 
       {/* Case detail / review modal */}
-      {!isProfile && selectedCase && !reviewMode && (
+      {!isProfile && !isAdherence && selectedCase && !reviewMode && (
         <CaseResultCard
           c={selectedCase}
           role="doctor"
@@ -178,7 +142,7 @@ export default function Doctor() {
           onPdf={() => downloadPdf(selectedCase.id)}
         />
       )}
-      {!isProfile && selectedCase && reviewMode && (
+      {!isProfile && !isAdherence && selectedCase && reviewMode && (
         <DoctorReviewPanel
           c={selectedCase}
           onClose={() => setReviewMode(false)}

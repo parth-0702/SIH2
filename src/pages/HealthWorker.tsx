@@ -7,13 +7,14 @@ import { api, type Case, ApiError } from '../api';
 import ClinicalCaseQueue from '../components/ClinicalCaseQueue';
 import { WorkspaceIcon } from '../components/WorkspaceIcon';
 import CaseResultCard from '../components/CaseResultCard';
-import ForwardCaseModal from '../components/ForwardCaseModal';
 import HealthWorkerProfile from '../components/HealthWorkerProfile';
+import PatientAdherence from '../components/PatientAdherence';
 
 export default function HealthWorker() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const isProfile = useLocation().pathname === '/health-worker/profile';
+  const isAdherence = useLocation().pathname === '/health-worker/adherence';
   const [tab, setTab] = useState<'new' | 'cases'>('cases');
   const [cases, setCases] = useState<Case[]>([]);
   const [loadError, setLoadError] = useState('');
@@ -23,8 +24,6 @@ export default function HealthWorker() {
   const [downloadingReport, setDownloadingReport] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [selectedCase, setSelectedCase] = useState<Case | null>(null);
-  const [forwardCase, setForwardCase] = useState<Case | null>(null);
-  const [forwardSuccess, setForwardSuccess] = useState('');
 
   // Form state
   const [form, setForm] = useState({
@@ -244,14 +243,14 @@ export default function HealthWorker() {
           <button
             aria-current={!isProfile && tab === 'cases' ? 'page' : undefined}
             className={!isProfile && tab === 'cases' ? 'active' : ''}
-            onClick={() => { setTab('cases'); if (isProfile) navigate('/health-worker'); }}
+            onClick={() => { setTab('cases'); if (isProfile || isAdherence) navigate('/health-worker'); }}
           >
             <WorkspaceIcon name="cases" /> My Cases
           </button>
           <button
             aria-current={!isProfile && tab === 'new' ? 'page' : undefined}
             className={!isProfile && tab === 'new' ? 'active' : ''}
-            onClick={() => { setTab('new'); setSubmitResult(null); if (isProfile) navigate('/health-worker'); }}
+            onClick={() => { setTab('new'); setSubmitResult(null); if (isProfile || isAdherence) navigate('/health-worker'); }}
           >
             <WorkspaceIcon name="plus" /> New Screening
           </button>
@@ -261,6 +260,10 @@ export default function HealthWorker() {
             onClick={() => navigate('/health-worker/profile')}
           >
             <WorkspaceIcon name="patient" /> My profile
+          </button>
+          <button aria-current={isAdherence ? 'page' : undefined} className={isAdherence ? 'active' : ''}
+            onClick={() => navigate('/health-worker/adherence')}>
+            <WorkspaceIcon name="patient" /> Patient adherence
           </button>
         </nav>
         <div className="dash-sidebar-footer">
@@ -285,7 +288,7 @@ export default function HealthWorker() {
       <main className="dash-main">
         <p className="dash-alert" role="note">AI screening support · Model provenance is shown per case. Outputs require doctor review and are not a diagnosis.</p>
         {loadError && <p className="dash-error" role="alert">{loadError}</p>}
-        {isProfile ? (
+        {isAdherence ? <PatientAdherence cases={cases} role="health_worker" /> : isProfile ? (
           <HealthWorkerProfile />
         ) : (
           <>
@@ -300,11 +303,6 @@ export default function HealthWorker() {
             {submitResult && (
               <div className="dash-alert dash-alert-success" role="status">
                 ✓ Case submitted. {submitResult.notification}
-              </div>
-            )}
-            {forwardSuccess && (
-              <div className="dash-alert dash-alert-success" role="status">
-                {forwardSuccess}
               </div>
             )}
 
@@ -515,7 +513,7 @@ export default function HealthWorker() {
       </main>
 
       {/* Case detail modal */}
-      {selectedCase && !forwardCase && (
+      {selectedCase && (
         <CaseResultCard
           c={selectedCase}
           role="health_worker"
@@ -524,21 +522,6 @@ export default function HealthWorker() {
           photoUrl={api.hw.imageUrl(selectedCase.id, 'photo')}
           heatmapUrl={api.hw.imageUrl(selectedCase.id, 'heatmap')}
           originalPhotoUrl={selectedCase.image_enhanced ? api.hw.imageUrl(selectedCase.id, 'original_photo') : undefined}
-          onForward={selectedCase.status === 'Pending' ? () => setForwardCase(selectedCase) : undefined}
-        />
-      )}
-      {forwardCase && (
-        <ForwardCaseModal
-          caseItem={forwardCase}
-          onClose={() => setForwardCase(null)}
-          onSuccess={(updated, doctorName) => {
-            setForwardCase(null);
-            setSelectedCase(null);
-            setForwardSuccess(
-              `Case forwarded to ${doctorName}.${updated.warning ? ` ${updated.warning}` : ''}`
-            );
-            refresh();
-          }}
         />
       )}
     </div>

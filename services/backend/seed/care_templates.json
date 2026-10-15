@@ -1,0 +1,20 @@
+[
+  {"key": "global_default", "scope": "global", "grade": null, "profile_tag": null,
+   "version": 1, "status": "draft", "clinically_validated": false, "source": "",
+   "config": {"schema_version": 1}},
+  {"key": "grade_0_default", "scope": "grade", "grade": 0, "profile_tag": null,
+   "version": 1, "status": "draft", "clinically_validated": false, "source": "",
+   "config": {"schema_version": 1}},
+  {"key": "grade_1_default", "scope": "grade", "grade": 1, "profile_tag": null,
+   "version": 1, "status": "draft", "clinically_validated": false, "source": "",
+   "config": {"schema_version": 1}},
+  {"key": "grade_2_default", "scope": "grade", "grade": 2, "profile_tag": null,
+   "version": 1, "status": "draft", "clinically_validated": false, "source": "",
+   "config": {"schema_version": 1}},
+  {"key": "grade_3_default", "scope": "grade", "grade": 3, "profile_tag": null,
+   "version": 1, "status": "draft", "clinically_validated": false, "source": "",
+   "config": {"schema_version": 1}},
+  {"key": "grade_4_default", "scope": "grade", "grade": 4, "profile_tag": null,
+   "version": 1, "status": "draft", "clinically_validated": false, "source": "",
+   "config": {"schema_version": 1}}
+]

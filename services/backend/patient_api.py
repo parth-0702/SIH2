@@ -1,6 +1,7 @@
 """Clinician-led patient handoff and narrowly scoped patient API."""
 import datetime as dt
 import hashlib
+import logging
 import os
 import re
 import secrets
@@ -14,8 +15,11 @@ from pymongo import ReturnDocument
 
 from auth import make_token, role_required
 from db import doc_to_dict, get_db
+from config_schema import validate_config
+from config_resolver import resolve_patient_config
 
 bp = Blueprint("patient", __name__, url_prefix="/api/v1")
+logger = logging.getLogger("netrascreen.patient")
 UTC = dt.timezone.utc
 EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 PLAN_TEXT = ("clinical_findings", "follow_up_date", "follow_up_interval", "referral_instructions",
@@ -63,7 +67,7 @@ def validate_plan(value):
         value = {}
     if not isinstance(value, dict):
         raise ValueError("care_plan must be an object")
-    unknown = set(value) - set(PLAN_TEXT) - {"approved_activities", "step_goal", "glucose_targets"}
+    unknown = set(value) - set(PLAN_TEXT) - {"approved_activities", "step_goal", "glucose_targets", "config"}
     if unknown:
         raise ValueError("Unsupported care plan field")
     plan = {}
@@ -96,6 +100,11 @@ def validate_plan(value):
         plan["glucose_targets"] = targets
     if plan.get("medication_schedule") and not plan.get("prescription"):
         raise ValueError("Medication schedule needs an entered prescription")
+    if "config" in value:
+        errors = validate_config(value["config"])
+        if errors:
+            raise ValueError("Invalid doctor-confirmed configuration")
+        plan["config"] = value["config"]
     return plan
 
 
@@ -108,9 +117,18 @@ def _token(db, patient_id, kind, case_id=None):
 
 
 def _send_mail(email, raw, kind):
-    host = os.getenv("SMTP_HOST", "")
-    sender = os.getenv("SMTP_FROM", "")
-    app_url = os.getenv("PATIENT_APP_LINK", "")
+    host = os.getenv("SMTP_HOST", "").strip()
+    sender = (os.getenv("SMTP_FROM", "") or os.getenv("SENDGRID_FROM", "")).strip()
+    app_url = (os.getenv("PATIENT_APP_LINK", "") or "netrascreen://patient").strip()
+    username = os.getenv("SMTP_USERNAME", "").strip()
+    password = os.getenv("SMTP_PASSWORD", "").strip()
+    port = int(os.getenv("SMTP_PORT", "587"))
+
+    if not host and os.getenv("SENDGRID_API_KEY"):
+        host = "smtp.sendgrid.net"
+        username = "apikey"
+        password = os.getenv("SENDGRID_API_KEY", "").strip()
+
     if not host or not sender or not app_url:
         return "delivery_not_configured"
     msg = EmailMessage()
@@ -120,14 +138,14 @@ def _send_mail(email, raw, kind):
     link = f"{app_url.rstrip('/')}/{kind}?token={raw}"
     msg.set_content(f"Open this single-use link within {'24 hours' if kind == 'activation' else '1 hour'}: {link}\nIf unexpected, contact your clinic. No clinical report is included.")
     try:
-        with smtplib.SMTP(host, int(os.getenv("SMTP_PORT", "587")), timeout=10) as smtp:
+        with smtplib.SMTP(host, port, timeout=10) as smtp:
             smtp.starttls()
-            username = os.getenv("SMTP_USERNAME", "")
             if username:
-                smtp.login(username, os.getenv("SMTP_PASSWORD", ""))
+                smtp.login(username, password)
             smtp.send_message(msg)
         return "sent"
-    except Exception:
+    except Exception as exc:
+        logger.error("Invitation delivery failed (%s)", type(exc).__name__)
         return "failed"
 
 
@@ -365,12 +383,7 @@ def patient_summary():
     """Observed totals only; never claims a retinal change from lifestyle metrics."""
     db = get_db()
     patient_id = g.user["patient_id"]
-    kinds = ("glucose", "hba1c", "meal", "steps", "exercise", "note")
-    observations = {}
-    for kind in kinds:
-        rows = [doc_to_dict(x) for x in db.patient_entries.find({"patient_id": patient_id, "kind": kind})
-                .sort("recorded_at", -1).limit(7)]
-        observations[kind] = rows
+    observations = patient_entry_summary(db, patient_id)
     case = db.cases.find_one({"patient_id": patient_id, "status": {"$in": ["Reviewed", "Referred"]}},
                              sort=[("submitted_at", -1)])
     plan = db.care_plans.find_one({"case_id": case["id"]}, sort=[("version", -1)]) if case else None
@@ -380,6 +393,18 @@ def patient_summary():
                                          "plan_version": plan["version"] if plan else None,
                                          "follow_up_date": plan["plan"].get("follow_up_date") if plan else None} if case else None,
                     "automated_summary": "Recent logged observations are shown without interpreting retinal healing."})
+
+
+def patient_entry_summary(db, patient_id, since=None, limit=7):
+    """Shared observed-entry listing for patient and assigned clinician views."""
+    observations = {}
+    for kind in ("glucose", "hba1c", "meal", "steps", "exercise", "note"):
+        query = {"patient_id": patient_id, "kind": kind}
+        if since:
+            query["recorded_at"] = {"$gte": since}
+        observations[kind] = [doc_to_dict(x) for x in db.patient_entries.find(query)
+                              .sort("recorded_at", -1).limit(limit)]
+    return observations
 
 
 @bp.get("/patient/export")
@@ -485,6 +510,23 @@ def _validate_entry(kind, data):
     return {k: v for k, v in data.items() if k not in ("patient_id", "_id")}
 
 
+def entry_write_allowed(patient_id, kind, body, db):
+    """The server enforces the same resolved flags shown by the patient app."""
+    config = resolve_patient_config(patient_id, db=db)["config"]
+    feature = {"glucose": "glucose_logging", "hba1c": "hba1c_logging",
+               "meal": "meal_logging", "steps": "steps", "exercise": "exercise"}.get(kind)
+    if feature and config["features"].get(feature) is False:
+        return False
+    if kind == "exercise":
+        activities = config["exercise"].get("allowed_activities", [])
+        if not any("chair stand" in activity.lower() for activity in activities):
+            return False
+        maximum = config["exercise"].get("max_session_seconds")
+        if maximum is not None and body.get("duration_seconds", 0) > maximum:
+            return False
+    return True
+
+
 @bp.route("/patient/entries/<kind>", methods=["GET", "POST"])
 @role_required("patient")
 def entries(kind):
@@ -505,14 +547,8 @@ def entries(kind):
         body = _validate_entry(kind, data)
     except ValueError as exc:
         return error(str(exc))
-    if kind == "exercise":
-        case = db.cases.find_one({"patient_id": patient_id, "status": {"$in": ["Reviewed", "Referred"]}},
-                                 sort=[("submitted_at", -1)])
-        plan = db.care_plans.find_one({"case_id": case["id"]}, sort=[("version", -1)]) if case else None
-        care = plan.get("plan", {}) if plan else {}
-        if care.get("activity_clearance") != "approved" or not any(
-                "chair stand" in x.lower() for x in care.get("approved_activities", [])):
-            return error("Chair rise session is not approved in the current doctor plan", 403)
+    if not entry_write_allowed(patient_id, kind, body, db):
+        return error("This entry is not available under the current doctor-approved configuration", 403)
     client_id = body.get("client_id")
     if not isinstance(client_id, str) or not 1 <= len(client_id) <= 100:
         return error("client_id is required for safe retry")
@@ -547,6 +583,8 @@ def entry_detail(kind, entry_id):
         body = _validate_entry(kind, request.get_json(silent=True))
     except ValueError as exc:
         return error(str(exc))
+    if not entry_write_allowed(g.user["patient_id"], kind, body, db):
+        return error("This entry is not available under the current doctor-approved configuration", 403)
     body.pop("client_id", None)
     db.patient_entries.update_one(query, {"$set": {**body, "updated_at": stamp()},
                                           "$push": {"history": {"changed_at": stamp(), "previous": {k: v for k, v in doc_to_dict(old).items() if k not in ("history",)}}}})
@@ -558,6 +596,8 @@ def entry_detail(kind, entry_id):
 @role_required("patient")
 def assistant():
     db = get_db()
+    if not resolve_patient_config(g.user["patient_id"], db=db)["config"]["features"].get("assistant", False):
+        return error("Assistant is unavailable under the current care configuration", 403)
     case = db.cases.find_one({"patient_id": g.user["patient_id"], "status": {"$in": ["Reviewed", "Referred"]}}, sort=[("submitted_at", -1)])
     question = request.args.get("q", "").lower()[:200]
     if not case:
@@ -572,7 +612,7 @@ def assistant():
         answer = "Recent fasting readings: " + ", ".join(f"{x['value']} {x['unit']} ({x['recorded_at'][:10]})" for x in rows) if rows else "No fasting readings were logged."
         source = "patient-entered fasting readings"
     else:
-        answer = "; ".join(f"{k.replace('_', ' ')}: {v}" for k, v in care.items() if v) or "No detailed doctor instructions are recorded yet."
+        answer = "; ".join(f"{k.replace('_', ' ')}: {v}" for k, v in care.items() if v and k != "config") or "No detailed doctor instructions are recorded yet."
         source = f"doctor plan version {plan['version']}" if plan else "doctor review"
     _audit(db, "assistant", case["id"])
     return jsonify({"answer": answer, "sources": [source], "type": "deterministic_summary"})

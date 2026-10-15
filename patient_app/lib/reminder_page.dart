@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'api.dart';
 import 'reminder_service.dart';
+import 'config_repository.dart';
+import 'netra_brand.dart';
 
 class ReminderPage extends StatefulWidget {
-  const ReminderPage({super.key, required this.api});
-  final PatientApi api;
+  const ReminderPage({super.key, required this.api, required this.configRepo});
+  final PatientApi api; final ConfigRepository configRepo;
   @override State<ReminderPage> createState() => _ReminderPageState();
 }
 
@@ -70,7 +72,7 @@ class _ReminderPageState extends State<ReminderPage> {
   @override Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Reminders')),
     body: FutureBuilder(future: cases, builder: (context, snapshot) {
       if (snapshot.hasError) return Center(child: Text('Could not load plan: ${snapshot.error}'));
-      if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+      if (!snapshot.hasData) return const Center(child: NetraLoader(label: 'Loading reminders…'));
       final rows = snapshot.data!;
       final plan = rows.isNotEmpty && rows.first['care_plan'] != null
         ? rows.first['care_plan']['plan'] as Map<String, dynamic> : <String, dynamic>{};
@@ -81,7 +83,9 @@ class _ReminderPageState extends State<ReminderPage> {
         if (message != null) Padding(padding: const EdgeInsets.all(8), child: Text(message!, style: const TextStyle(color: Color(0xff102a55)))),
         if (followUp != null) row(1, 'Eye follow-up', 'Doctor entered: ${plan['follow_up_date']}. Reminder one day before or on that date.', fixedDate: followUp)
         else const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('No dated eye follow-up is recorded by your doctor.'))),
-        row(2, 'Glucose check', 'Choose your own daily check time. Follow your doctor’s monitoring instructions.', daily: true),
+        row(2, 'Glucose check', widget.configRepo.glucoseCount > 0
+          ? 'Doctor-confirmed logging suggestion: ${widget.configRepo.glucoseCount} per day. Choose your own check time and follow your doctor’s instructions.'
+          : 'Choose your own daily check time. Follow your doctor’s monitoring instructions.', daily: true),
         row(3, 'Lab test', 'Choose a laboratory test reminder date. This is not an HbA1c result.'),
         if (plan['activity_clearance'] == 'approved' && (plan['approved_activities'] as List? ?? []).isNotEmpty)
           row(4, 'Approved activity', 'Only activities listed in your current doctor plan.', daily: true),

@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / ".test_deps"))
 sys.path.insert(0, str(ROOT / "services" / "backend"))
 os.environ["ENVIRONMENT"] = "development"
 os.environ["SECRET_KEY"] = "test-only-secret-key-32-bytes-long"
+os.environ["MONGODB_URI"] = ""
 
 import mongomock
 from app import app

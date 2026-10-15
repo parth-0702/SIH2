@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Netra-Screen care template configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "features": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "exercise": {"type": "boolean"}, "meal_logging": {"type": "boolean"},
+        "glucose_logging": {"type": "boolean"}, "hba1c_logging": {"type": "boolean"},
+        "steps": {"type": "boolean"}, "assistant": {"type": "boolean"},
+        "reminders": {"type": "boolean"}
+      }
+    },
+    "exercise": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "allowed_activities": {"type": "array", "maxItems": 20, "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1, "maxLength": 100}},
+        "requires_doctor_clearance": {"const": true},
+        "max_session_seconds": {"type": ["integer", "null"], "minimum": 1, "maximum": 7200}
+      }
+    },
+    "monitoring": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "glucose_frequency": {"type": "object", "additionalProperties": false,
+          "properties": {"per_day": {"type": "integer", "minimum": 0, "maximum": 12},
+            "contexts": {"type": "array", "uniqueItems": true,
+              "items": {"enum": ["fasting", "pre-meal", "post-meal", "bedtime", "other"]}}}},
+        "hba1c_interval_days": {"type": ["integer", "null"], "minimum": 1, "maximum": 730},
+        "steps_goal_source": {"enum": ["care_plan", "template"]},
+        "steps_goal_default": {"type": ["integer", "null"], "minimum": 1, "maximum": 50000}
+      }
+    },
+    "follow_up": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "interval_days": {"type": ["integer", "null"], "minimum": 1, "maximum": 730},
+        "reminder_lead_days": {"type": "array", "uniqueItems": true, "maxItems": 10,
+          "items": {"type": "integer", "minimum": 0, "maximum": 365}},
+        "overdue_escalation_days": {"type": ["integer", "null"], "minimum": 1, "maximum": 365}
+      }
+    },
+    "alerts": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "urgency_level": {"enum": ["routine", "elevated", "urgent"]},
+        "banner_key": {"type": "string", "maxLength": 100},
+        "warning_sign_keys": {"type": "array", "maxItems": 20,
+          "items": {"type": "string", "minLength": 1, "maxLength": 100}}
+      }
+    },
+    "content": {"type": "object", "additionalProperties": false,
+      "properties": {"message_keys": {"type": "array", "maxItems": 50,
+        "items": {"type": "string", "minLength": 1, "maxLength": 100}}}},
+    "ui": {"type": "object", "additionalProperties": false,
+      "properties": {
+        "tab_order": {"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 5,
+          "items": {"enum": ["home", "eyes", "records", "activity", "profile"]}},
+        "hidden_tabs": {"type": "array", "uniqueItems": true, "maxItems": 3,
+          "items": {"enum": ["eyes", "records", "activity"]}}
+      }}
+  }
+}

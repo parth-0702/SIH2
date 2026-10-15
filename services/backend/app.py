@@ -46,11 +46,13 @@ from model_service import ModelUnavailableError, predict as model_predict
 from pdf_report import build_pdf
 from storage import save_image_to_gridfs, get_image_from_gridfs, delete_case_images
 from patient_api import bp as patient_bp, normalize_email, validate_plan, finalize_case
+from config_api import bp as config_bp
 
 logger = logging.getLogger("netrascreen.app")
 
 app = Flask(__name__)
 app.register_blueprint(patient_bp)
+app.register_blueprint(config_bp)
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES + 1024 * 1024
 report_signer = URLSafeSerializer(SECRET_KEY, salt="netrascreen-public-report-v1")
 
@@ -312,8 +314,8 @@ def login():
     password = str(data.get("password", ""))
     role = data.get("role")
 
-    if role not in ("health_worker", "doctor"):
-        return jsonify({"error": "Select health_worker or doctor role"}), 400
+    if role not in ("health_worker", "doctor", "admin"):
+        return jsonify({"error": "Select health_worker, doctor, or admin role"}), 400
     if len(password.encode("utf-8")) > 72:
         return jsonify({"error": "Invalid credentials"}), 401
     if not username or not password:

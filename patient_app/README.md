@@ -12,4 +12,6 @@ A separate **emulator-only** APK, `build/app/outputs/flutter-apk/app-demo-debug.
 
 Every case, plan, and record in this local preview is synthetic. It is stored only in memory and disappears when the server stops. The demo credentials do not work on Render or in the production review APK. Do not deploy the demo server.
 
+The launcher icon, startup splash, sign-in page, app header, and in-app loading states use the same Netra-Screen eye symbol as the web app. The symbol is kept in `assets/brand/netra-symbol.svg`; `tool/generate_brand_icons.py` regenerates the Android icon sizes and Flutter bitmap from that geometry. The current `app-demo-debug.apk` includes the updated branding and still requires the local demo server on an Android emulator.
+
 To rebuild the demo APK from source, run `flutter build apk --debug --dart-define=API_BASE_URL=http://10.0.2.2:5001` from `patient_app`, then copy the output to the `app-demo-debug.apk` name. The Android debug manifest permits this local HTTP connection; production builds require HTTPS.

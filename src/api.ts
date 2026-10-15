@@ -17,7 +17,19 @@ function handleExpiredSession(status: number, path = ''): void {
   window.dispatchEvent(new CustomEvent('netra:session-expired'));
 }
 
-export type Role = "health_worker" | "doctor";
+export type Role = "health_worker" | "doctor" | "admin";
+
+export interface CareTemplate {
+  id: string; key: string; scope: string; grade: number | null; profile_tag: string | null;
+  version: number; status: 'draft' | 'active' | 'retired'; clinically_validated: boolean;
+  source: string; config: Record<string, unknown>;
+}
+
+export interface PatientAdherence {
+  patient_id: string; case_id: string; activation_state: string; last_sync_at: string | null;
+  doctor_decision: {final_grade: number | null; reviewed_at: string | null; plan_version: number | null; follow_up_date: string | null};
+  patient_entered_observations: Record<string, Array<Record<string, unknown>>>;
+}
 
 export interface User {
   id: number;
@@ -35,6 +47,7 @@ export interface User {
 
 export interface Case {
   id: string;
+  patient_id?: string;
   health_worker_id: number;
   health_worker_name?: string;
   assigned_doctor_id: number;
@@ -304,6 +317,7 @@ export const api = {
     saveProfile: (profile: Pick<User, 'name' | 'place_name' | 'city' | 'region' | 'specialty' | 'contact_phone' | 'latitude' | 'longitude'>) =>
       req<User>("/hw/profile", { method: "PUT", body: JSON.stringify(profile) }),
     cases: () => req<Case[]>("/hw/cases"),
+    patientSummary: (patientId: string) => req<PatientAdherence>(`/v1/health-worker/patients/${encodeURIComponent(patientId)}/summary`),
     caseDetail: (id: string) => req<Case>(`/hw/cases/${id}`),
     geocode: (query: string) => req<{ results: { display_name: string; token: string; latitude: number; longitude: number }[]; attribution: string; usage: string }>(`/hw/geocode?q=${encodeURIComponent(query)}`),
     reverseGeocode: (lat: number, lon: number) =>
@@ -336,13 +350,29 @@ export const api = {
       doctor_grade?: number;
       doctor_note?: string;
       referral_note?: string;
-      care_plan?: Record<string, string | number | string[] | Record<string, string>>;
+      care_plan?: Record<string, unknown>;
     }) => req<Case>(`/doc/cases/${id}/review`, { method: "POST", body: JSON.stringify(body) }),
     retryInvitation: (id: string) => req<{ delivery_status: string }>(`/v1/doctor/cases/${id}/retry-invitation`, { method: 'POST' }),
+    templatePreview: (grade: number) => req<{template: CareTemplate | null; clinically_validated: boolean; notice: string | null}>(`/v1/doctor/templates/preview?grade=${grade}`),
+    setPatientProfile: (patientId: string, values: {treatment_type?: string; literacy_support?: boolean}) => req(`/v1/doctor/patients/${encodeURIComponent(patientId)}/profile`, {method: 'PUT', body: JSON.stringify(values)}),
+    patientSummary: (patientId: string) => req<PatientAdherence>(`/v1/doctor/patients/${encodeURIComponent(patientId)}/summary`),
     pdfUrl: (id: string) => `${BASE}/doc/cases/${id}/pdf`,
     imageUrl: (id: string, type: "photo" | "original_photo" | "heatmap") =>
       `${BASE}/doc/cases/${id}/image?type=${type}`,
     downloadPdf: (id: string) => downloadAuthenticatedBlob(`${BASE}/doc/cases/${id}/pdf`, `netra_report_${id.slice(0, 8)}.pdf`),
+  },
+
+  admin: {
+    templates: () => req<{templates: CareTemplate[]}>("/v1/admin/templates?limit=100"),
+    create: (body: {key: string; scope: string; grade: number | null; profile_tag: string | null; config: Record<string, unknown>}) => req<CareTemplate>("/v1/admin/templates", {method: 'POST', body: JSON.stringify(body)}),
+    validateDraft: (body: {key: string; scope: string; grade: number | null; profile_tag: string | null; config: Record<string, unknown>}) => req<{valid: boolean; fields: Record<string, string[]>}>("/v1/admin/templates/validate-draft", {method: 'POST', body: JSON.stringify(body)}),
+    revise: (key: string, config: Record<string, unknown>) => req<CareTemplate>(`/v1/admin/templates/${encodeURIComponent(key)}`, {method: 'PUT', body: JSON.stringify({config})}),
+    validate: (key: string, version: number, source: string) => req<CareTemplate>(`/v1/admin/templates/${encodeURIComponent(key)}/${version}/validate`, {method: 'POST', body: JSON.stringify({source})}),
+    activate: (key: string, version: number) => req<CareTemplate>(`/v1/admin/templates/${encodeURIComponent(key)}/${version}/activate`, {method: 'POST'}),
+    audit: () => req<{events: Record<string, unknown>[]}>("/v1/admin/config-audit"),
+    preview: (grade: number, treatment: string) => req<Record<string, unknown>>(`/v1/admin/templates/preview-resolved?grade=${grade}&treatment_type=${encodeURIComponent(treatment)}`),
+    catalog: () => req<{messages: Array<{language: string; key: string; version: number; text: string; needs_review: boolean}>}>("/v1/admin/catalog"),
+    saveMessage: (language: string, key: string, body: {text: string; needs_review: boolean; source: string}) => req(`/v1/admin/catalog/${language}/${encodeURIComponent(key)}`, {method: 'PUT', body: JSON.stringify(body)}),
   },
 
   simulate: () => req<SimulationResult>("/simulate", { method: "POST" }),

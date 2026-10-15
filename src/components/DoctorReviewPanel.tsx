@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { api, type Case } from '../api';
 import { GRADE_LABELS } from '../dash-utils';
 import { LogoLoader } from './LogoLoader';
+import { applyTemplateDefaults, templatePlanDefaults } from '../template-prefill';
 
 interface Props {
   c: Case;
@@ -12,17 +13,39 @@ interface Props {
 export default function DoctorReviewPanel({ c, onClose, onDone }: Props) {
   const hasRealModelOutput = c.model_mode === 'trained';
   const [action, setAction] = useState<'review' | 'refer'>(c.status === 'Referred' ? 'refer' : 'review');
-  const [doctorGrade, setDoctorGrade] = useState<number | ''>(c.doctor_grade ?? c.ai_grade ?? '');
+  const [doctorGrade, setDoctorGrade] = useState<number | ''>(c.doctor_grade ?? '');
   const [note, setNote] = useState(c.doctor_note ?? '');
   const [referralNote, setReferralNote] = useState(c.referral_note ?? '');
   const [plan, setPlan] = useState({ clinical_findings: '', follow_up_date: '', follow_up_interval: '',
     referral_instructions: '', activity_clearance: '', activity_restrictions: '', glucose_instructions: '',
     nutrition_guidance: '', precautions: '', prescription: '', medication_schedule: '',
     approved_activities: '', step_goal: '',
-    ...Object.fromEntries(Object.entries(c.care_plan?.plan ?? {}).map(([key, value]) =>
+    ...Object.fromEntries(Object.entries(c.care_plan?.plan ?? {}).filter(([key]) => key !== 'config').map(([key, value]) =>
       [key, Array.isArray(value) ? value.join(', ') : String(value ?? '')])) });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [touched, setTouched] = useState<Set<string>>(new Set());
+  const [templateFields, setTemplateFields] = useState<Set<string>>(new Set());
+  const [templateNotice, setTemplateNotice] = useState('');
+  const [configDraft, setConfigDraft] = useState(c.care_plan?.plan?.config ? JSON.stringify(c.care_plan.plan.config, null, 2) : '');
+  const [treatmentType, setTreatmentType] = useState('unspecified');
+  const [literacySupport, setLiteracySupport] = useState(false);
+  const [treatmentTouched, setTreatmentTouched] = useState(false);
+  const [literacyTouched, setLiteracyTouched] = useState(false);
+
+  useEffect(() => {
+    if (doctorGrade === '') return;
+    let cancelled = false;
+    api.doc.templatePreview(doctorGrade).then(({template, notice}) => {
+      if (cancelled) return;
+      const defaults = templatePlanDefaults(template);
+      setPlan(current => applyTemplateDefaults(current, defaults, touched, Boolean(c.care_plan)));
+      setTemplateFields(new Set(Object.keys(defaults).filter(key => defaults[key] !== '' && !touched.has(key) && !c.care_plan)));
+      setTemplateNotice(notice ?? '');
+      if (!touched.has('config') && !c.care_plan && template?.config) setConfigDraft(JSON.stringify(template.config, null, 2));
+    }).catch(() => { if (!cancelled) setTemplateNotice('Template unavailable. Review and enter the plan manually.'); });
+    return () => { cancelled = true; };
+  }, [doctorGrade]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -32,15 +55,22 @@ export default function DoctorReviewPanel({ c, onClose, onDone }: Props) {
     }
     setBusy(true);
     try {
+      const config = configDraft.trim() ? JSON.parse(configDraft) as Record<string, unknown> : undefined;
       const { step_goal, approved_activities, ...planFields } = plan;
       const updated = await api.doc.review(c.id, {
         action,
-        doctor_grade: doctorGrade === '' ? c.ai_grade : doctorGrade,
+        doctor_grade: doctorGrade === '' ? undefined : doctorGrade,
         doctor_note: note,
         referral_note: referralNote,
         care_plan: { ...planFields, approved_activities: approved_activities.split(',').map(x => x.trim()).filter(Boolean),
-          ...(step_goal ? { step_goal: Number(step_goal) } : {}) },
+          ...(step_goal ? { step_goal: Number(step_goal) } : {}), ...(config ? {config} : {}) },
       });
+      if (updated.patient_id && (treatmentTouched || literacyTouched)) {
+        await api.doc.setPatientProfile(updated.patient_id, {
+          ...(treatmentTouched ? {treatment_type: treatmentType} : {}),
+          ...(literacyTouched ? {literacy_support: literacySupport} : {}),
+        });
+      }
       onDone(updated);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Review failed');
@@ -66,12 +96,13 @@ export default function DoctorReviewPanel({ c, onClose, onDone }: Props) {
           <label className="dash-label">
             Doctor grade (independently assess, then confirm or override)
             <select required value={doctorGrade} onChange={e => setDoctorGrade(e.target.value === '' ? '' : Number(e.target.value))}>
-              
+              <option value="">Select your grade</option>
               {[0,1,2,3,4].map(g => (
                 <option key={g} value={g}>Grade {g} — {GRADE_LABELS[g]}</option>
               ))}
             </select>
           </label>
+          {templateNotice && <p className="dash-alert" role="note">{templateNotice}</p>}
 
           {/* Clinical note */}
           <label className="dash-label">
@@ -114,9 +145,9 @@ export default function DoctorReviewPanel({ c, onClose, onDone }: Props) {
               ['step_goal', 'Patient-specific step goal'], ['glucose_instructions', 'Glucose monitoring instructions'],
               ['nutrition_guidance', 'Nutrition guidance'], ['precautions', 'Precautions'],
               ['prescription', 'Entered prescription'], ['medication_schedule', 'Medication reminder schedule'],
-            ] as const).map(([key, label]) => <label className="dash-label" key={key}>{label}
+            ] as const).map(([key, label]) => <label className="dash-label" key={key}>{label} {templateFields.has(key) && <small>Template suggestion</small>}
               <input type={key === 'step_goal' ? 'number' : key === 'follow_up_date' ? 'date' : 'text'} value={plan[key]}
-                onChange={e => setPlan(p => ({ ...p, [key]: e.target.value }))} />
+                onChange={e => { setTouched(x => new Set(x).add(key)); setTemplateFields(x => { const next = new Set(x); next.delete(key); return next; }); setPlan(p => ({ ...p, [key]: e.target.value })); }} />
             </label>)}
             <label className="dash-label">Activity clearance
               <select value={plan.activity_clearance} onChange={e => setPlan(p => ({ ...p, activity_clearance: e.target.value }))}>
@@ -125,6 +156,17 @@ export default function DoctorReviewPanel({ c, onClose, onDone }: Props) {
               </select>
             </label>
           </fieldset>
+          <label className="dash-label">Patient treatment type
+            <select value={treatmentType} onChange={e => { setTreatmentTouched(true); setTreatmentType(e.target.value); }}>
+              <option value="unspecified">Unspecified</option><option value="insulin">Insulin</option>
+              <option value="oral">Oral medicine</option><option value="diet_only">Diet only</option>
+            </select>
+          </label>
+          <label className="dash-label"><input type="checkbox" checked={literacySupport}
+            onChange={e => { setLiteracyTouched(true); setLiteracySupport(e.target.checked); }} /> Show icon-led summaries in the patient app</label>
+          <label className="dash-label">Patient app settings for this care plan (review before saving)
+            <textarea rows={7} value={configDraft} onChange={e => { setTouched(x => new Set(x).add('config')); setConfigDraft(e.target.value); }} />
+          </label>
 
           {/* Call patient */}
           {c.urgent && (

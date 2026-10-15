@@ -109,6 +109,16 @@ def init_db(database: Optional[Database] = None):
     cases.create_index("patient_id", name="idx_cases_patient_id")
 
     db.care_plans.create_index([("case_id", ASCENDING), ("version", DESCENDING)], unique=True)
+    db.care_templates.create_index([("key", ASCENDING), ("version", ASCENDING)], unique=True,
+                                   name="idx_template_key_version")
+    db.care_templates.create_index("key", unique=True, name="idx_template_single_active",
+                                   partialFilterExpression={"status": "active"})
+    db.care_templates.create_index([("scope", ASCENDING), ("grade", ASCENDING), ("profile_tag", ASCENDING),
+                                    ("status", ASCENDING)])
+    db.patient_profiles.create_index("patient_id", unique=True)
+    db.config_audit.create_index([("created_at", DESCENDING), ("target_id", ASCENDING)])
+    db.message_catalog.create_index([("language", ASCENDING), ("key", ASCENDING), ("version", DESCENDING)],
+                                    unique=True)
     db.patient_tokens.create_index("token_hash", unique=True)
     db.patient_tokens.create_index("expires_at", expireAfterSeconds=0)
     db.patient_entries.create_index([("patient_id", ASCENDING), ("kind", ASCENDING), ("recorded_at", DESCENDING)])

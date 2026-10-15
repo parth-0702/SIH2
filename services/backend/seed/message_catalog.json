@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "locales": {
+    "en": {"needs_review": false, "messages": {
+      "plan_updated": "Your doctor-approved plan was updated.",
+      "activity_locked": "Ask your doctor which activity is safe for you.",
+      "no_follow_up": "No follow-up date is recorded in your doctor-approved plan.",
+      "contact_care_team": "Contact your care team if you have new symptoms or concerns."
+    }},
+    "hi": {"needs_review": true, "messages": {}},
+    "gu": {"needs_review": true, "messages": {}}
+  }
+}

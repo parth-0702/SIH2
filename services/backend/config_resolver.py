@@ -1,0 +1,146 @@
+"""Resolve patient UI configuration without deriving clinical care from AI output.
+
+Pure ``resolve_documents`` is the test seam. ``resolve_patient_config`` only loads
+the latest finalized case and related documents before calling it.
+"""
+import copy
+import datetime as dt
+import hashlib
+import json
+
+from config_schema import validate_config
+from db import get_db
+
+SAFE_FALLBACK = {
+    "schema_version": 1,
+    "features": {"exercise": False, "meal_logging": True, "glucose_logging": True,
+                 "hba1c_logging": True, "steps": True, "assistant": False, "reminders": False},
+    "exercise": {"allowed_activities": [], "requires_doctor_clearance": True,
+                 "max_session_seconds": None},
+    "monitoring": {"glucose_frequency": {"per_day": 0, "contexts": []},
+                   "hba1c_interval_days": None, "steps_goal_source": "care_plan",
+                   "steps_goal_default": None},
+    "follow_up": {"interval_days": None, "reminder_lead_days": [],
+                  "overdue_escalation_days": None},
+    "alerts": {"urgency_level": "routine", "banner_key": "", "warning_sign_keys": []},
+    "content": {"message_keys": []},
+    "ui": {"tab_order": ["home", "eyes", "records", "activity", "profile"],
+           "hidden_tabs": []},
+}
+
+PROFILE_DEFAULT = {"preferred_language": "en", "text_scale": 1.0,
+                   "simplified_mode": False, "literacy_support": False,
+                   "treatment_type": "unspecified"}
+
+
+def _merge(target, overlay):
+    for key, value in overlay.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            _merge(target[key], value)
+        else:
+            target[key] = copy.deepcopy(value)
+
+
+def _usable(template):
+    return bool(template and template.get("status") == "active" and
+                template.get("clinically_validated") is True and
+                not validate_config(template.get("config")))
+
+
+def resolve_documents(case=None, profile=None, global_template=None, grade_template=None,
+                      profile_template=None, care_plan=None):
+    """Resolve fetched documents. Explicit false safety flags veto permissive flags.
+
+    Fallback is a default, not a veto: otherwise its locked exercise flag would
+    make doctor-confirmed clearance impossible. An explicit template denial does
+    veto approval. Unvalidated and invalid templates never reach the patient.
+    """
+    config = copy.deepcopy(SAFE_FALLBACK)
+    provenance = {key: {"layer": "safe_fallback", "id": None, "version": 1}
+                  for key in config if key != "schema_version"}
+    explicit_denials = set()
+    layers = (("global_template", global_template), ("grade_template", grade_template),
+              ("profile_template", profile_template))
+    for name, template in layers:
+        if not _usable(template):
+            continue
+        # Templates may shape navigation and deny features, but clinical advice
+        # is only published after a doctor confirms it in the care plan.
+        incoming = {key: value for key, value in template["config"].items()
+                    if key in ("schema_version", "features", "ui")}
+        explicit_denials.update(key for key, value in incoming.get("features", {}).items() if value is False)
+        _merge(config, incoming)
+        for key in incoming:
+            if key != "schema_version":
+                provenance[key] = {"layer": name, "id": template.get("id"),
+                                   "version": template.get("version")}
+
+    safe_profile = copy.deepcopy(PROFILE_DEFAULT)
+    if profile:
+        for key in PROFILE_DEFAULT:
+            if key in profile:
+                safe_profile[key] = profile[key]
+    config["profile"] = safe_profile
+    provenance["profile"] = {"layer": "patient_profile" if profile else "safe_fallback",
+                             "id": profile.get("patient_id") if profile else None,
+                             "version": profile.get("version") if profile else 1}
+
+    plan = care_plan.get("plan", {}) if care_plan else {}
+    confirmed = plan.get("config", {})
+    if confirmed and not validate_config(confirmed):
+        explicit_denials.update(key for key, value in confirmed.get("features", {}).items() if value is False)
+        _merge(config, confirmed)
+        for key in confirmed:
+            if key != "schema_version":
+                provenance[key] = {"layer": "doctor_plan", "id": care_plan.get("case_id"),
+                                   "version": care_plan.get("version")}
+
+    doctor_approved = plan.get("activity_clearance") == "approved"
+    doctor_activities = [item for item in plan.get("approved_activities", []) if isinstance(item, str)]
+    template_activities = config["exercise"].get("allowed_activities", [])
+    if template_activities:
+        allowed = [item for item in doctor_activities if item in template_activities]
+    else:
+        allowed = doctor_activities
+    config["exercise"]["allowed_activities"] = allowed if doctor_approved else []
+    config["features"]["exercise"] = bool(doctor_approved and allowed and "exercise" not in explicit_denials)
+    if not doctor_approved or "exercise" in explicit_denials:
+        provenance["exercise"] = {"layer": "doctor_plan" if not doctor_approved else "template_denial",
+                                  "id": care_plan.get("case_id") if care_plan else None,
+                                  "version": care_plan.get("version") if care_plan else None}
+    for key in explicit_denials:
+        config["features"][key] = False
+
+    # These values are clinician-authored and remain separate from template UI hints.
+    config["doctor_plan"] = {key: copy.deepcopy(plan.get(key)) for key in (
+        "activity_clearance", "activity_restrictions", "step_goal", "follow_up_date",
+        "follow_up_interval", "glucose_instructions", "glucose_targets",
+        "nutrition_guidance", "prescription", "medication_schedule") if key in plan}
+    provenance["doctor_plan"] = {"layer": "doctor_plan" if care_plan else "none",
+                                  "id": care_plan.get("case_id") if care_plan else None,
+                                  "version": care_plan.get("version") if care_plan else None}
+    canonical = json.dumps({"config": config, "provenance": provenance,
+                            "case_id": case.get("id") if case else None},
+                           sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return {"config": config, "provenance": provenance,
+            "config_version": hashlib.sha256(canonical.encode()).hexdigest()[:24],
+            "generated_at": dt.datetime.now(dt.timezone.utc).isoformat()}
+
+
+def resolve_patient_config(patient_id, case=None, db=None):
+    database = db if db is not None else get_db()
+    if case is None:
+        case = database.cases.find_one({"patient_id": patient_id,
+             "status": {"$in": ["Reviewed", "Referred"]}}, sort=[("submitted_at", -1)])
+    elif case.get("patient_id") != patient_id or case.get("status") not in ("Reviewed", "Referred"):
+        case = None
+    profile = database.patient_profiles.find_one({"patient_id": patient_id})
+    plan = database.care_plans.find_one({"case_id": case["id"]}, sort=[("version", -1)]) if case else None
+    grade = case.get("doctor_grade") if case else None
+    grade_template = database.care_templates.find_one({"scope": "grade", "grade": grade,
+        "status": "active"}) if type(grade) is int and 0 <= grade <= 4 else None
+    global_template = database.care_templates.find_one({"scope": "global", "status": "active"})
+    tag = profile.get("treatment_type") if profile else None
+    profile_template = database.care_templates.find_one({"scope": "profile", "profile_tag": tag,
+        "status": "active"}) if tag and tag != "unspecified" else None
+    return resolve_documents(case, profile, global_template, grade_template, profile_template, plan)

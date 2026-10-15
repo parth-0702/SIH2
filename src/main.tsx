@@ -16,6 +16,7 @@ import './scan-report.css';
 const HealthWorker = lazy(() => import('./pages/HealthWorker'));
 const RetinaViewer = lazy(() => import('./pages/RetinaViewer'));
 const Doctor = lazy(() => import('./pages/Doctor'));
+const Admin = lazy(() => import('./pages/Admin'));
 const ScanReport = lazy(() => import('./pages/ScanReport'));
 
 function RequireRole({ role, children }: { role: string; children: React.ReactNode }) {
@@ -23,7 +24,7 @@ function RequireRole({ role, children }: { role: string; children: React.ReactNo
   if (loading) return <LogoLoader fullscreen label="Loading your workspace…" />;
   if (error) return <div className="clinical-workspace session-error"><h1>Unable to load your workspace</h1><p role="alert">{error}</p><button className="button primary" onClick={retrySession}>Retry connection</button></div>;
   if (!user) return <Navigate to="/login" replace />;
-  if (user.role !== role) return <Navigate to={user.role === 'health_worker' ? '/health-worker' : '/doctor'} replace />;
+  if (user.role !== role) return <Navigate to={user.role === 'health_worker' ? '/health-worker' : user.role === 'admin' ? '/admin' : '/doctor'} replace />;
   return <>{children}</>;
 }
 
@@ -53,7 +54,10 @@ const router = createBrowserRouter([
     ),
   },
   { path: '/health-worker/profile', element: <RequireRole role="health_worker"><Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}><HealthWorker /></Suspense></RequireRole> },
+  { path: '/health-worker/adherence', element: <RequireRole role="health_worker"><Suspense fallback={<LogoLoader fullscreen label="Loading patient adherence…" />}><HealthWorker /></Suspense></RequireRole> },
   { path: '/doctor/profile', element: <RequireRole role="doctor"><Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}><Doctor /></Suspense></RequireRole> },
+  { path: '/doctor/adherence', element: <RequireRole role="doctor"><Suspense fallback={<LogoLoader fullscreen label="Loading patient adherence…" />}><Doctor /></Suspense></RequireRole> },
+  { path: '/admin', element: <RequireRole role="admin"><Suspense fallback={<LogoLoader fullscreen label="Loading configuration…" />}><Admin /></Suspense></RequireRole> },
   { path: '/doctor/cases/:caseId/retina', element: <RequireRole role="doctor"><Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}><RetinaViewer /></Suspense></RequireRole> },
   { path: '*', element: <Navigate to="/" replace /> },
 ]);
