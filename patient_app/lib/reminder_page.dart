@@ -43,7 +43,7 @@ class _ReminderPageState extends State<ReminderPage> {
       selected = DateTime(date.year, date.month, date.day, time.hour, time.minute);
     }
     try {
-      await ReminderService.instance.schedule(id, selected, daily: daily);
+      await ReminderService.instance.schedule(id, selected, daily: daily, language: widget.configRepo.language);
       final text = '${selected.toLocal()}';
       await widget.api.storage.write(key: 'reminder_$id', value: text);
       if (mounted) setState(() { scheduled[id] = text; message = '$label reminder scheduled on this device.'; });

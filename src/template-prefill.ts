@@ -2,12 +2,10 @@ import type { CareTemplate } from './api';
 
 export function templatePlanDefaults(template: CareTemplate | null): Record<string, string> {
   const config = template?.config ?? {};
-  const exercise = (config.exercise ?? {}) as Record<string, unknown>;
-  const monitoring = (config.monitoring ?? {}) as Record<string, unknown>;
   const followUp = (config.follow_up ?? {}) as Record<string, unknown>;
   return {
-    approved_activities: Array.isArray(exercise.allowed_activities) ? exercise.allowed_activities.join(', ') : '',
-    step_goal: monitoring.steps_goal_default == null ? '' : String(monitoring.steps_goal_default),
+    approved_activities: '',
+    step_goal: '',
     follow_up_interval: followUp.interval_days == null ? '' : String(followUp.interval_days),
   };
 }

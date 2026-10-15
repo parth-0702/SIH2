@@ -155,14 +155,16 @@ def _send_mail(email, raw, kind):
         return "failed"
 
 
-def finalize_case(db, case, doctor_id, plan):
+def finalize_case(db, case, doctor_id, plan, suggestion=None):
     """Called only after a successful doctor decision. Idempotent patient account handoff."""
     case_id = case["id"]
     latest = db.care_plans.find_one({"case_id": case_id}, sort=[("version", -1)])
-    if not latest or latest["plan"] != plan:
+    if not latest or latest["plan"] != plan or suggestion is not None:
         version = (latest["version"] + 1) if latest else 1
+        approved_at = stamp()
         db.care_plans.insert_one({"case_id": case_id, "version": version, "plan": plan,
-                                  "author_id": doctor_id, "created_at": stamp()})
+                                  "author_id": doctor_id, "created_at": approved_at,
+                                  "approved_at": approved_at, "suggestion": suggestion})
         db.cases.update_one({"id": case_id}, {"$set": {"care_plan_version": version}})
     consent = bool(case.get("email_consent") or case.get("patient_email_consent"))
     if not consent or not case.get("patient_email") or case.get("email_opt_out"):
@@ -464,7 +466,7 @@ def image(case_id):
     db = get_db()
     case = db.cases.find_one({"id": case_id, "patient_id": g.user["patient_id"],
                               "status": {"$in": ["Reviewed", "Referred"]}})
-    if not case:
+    if not case or not case.get("image_file_id"):
         return error("Not found", 404)
     found = get_image_from_gridfs(db, file_id=case.get("image_file_id"), case_id=case_id, image_type="photo")
     if not found:

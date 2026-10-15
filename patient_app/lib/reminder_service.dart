@@ -19,7 +19,7 @@ class ReminderService {
     ready = true;
   }
 
-  Future<void> schedule(int id, DateTime localTime, {bool daily = false}) async {
+  Future<void> schedule(int id, DateTime localTime, {bool daily = false, String language = 'en'}) async {
     await initialize();
     final android = plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     if (await android?.requestNotificationsPermission() == false) {
@@ -29,8 +29,12 @@ class ReminderService {
     if (!scheduled.isAfter(tz.TZDateTime.now(tz.local))) {
       throw StateError('Choose a future reminder time.');
     }
-    await plugin.zonedSchedule(id: id, title: 'Netra-Screen reminder',
-      body: 'Open Netra-Screen to review your care reminder.',
+    final title = {'hi': 'Netra-Screen अनुस्मारक', 'gu': 'Netra-Screen રિમાઇન્ડર'}[language] ?? 'Netra-Screen reminder';
+    final body = {'hi': 'अपना देखभाल अनुस्मारक देखने के लिए Netra-Screen खोलें।',
+      'gu': 'સંભાળનું રિમાઇન્ડર જોવા Netra-Screen ખોલો.'}[language] ??
+      'Open Netra-Screen to review your care reminder.';
+    await plugin.zonedSchedule(id: id, title: title,
+      body: body,
       scheduledDate: scheduled,
       notificationDetails: const NotificationDetails(android: AndroidNotificationDetails(
         'patient_care', 'Patient care reminders',

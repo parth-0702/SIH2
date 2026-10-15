@@ -34,4 +34,18 @@ void main() {
     (config['features'] as Map)['reminders'] = true;
     expect(configReminderTimes(config, now), [DateTime(2026, 1, 19, 9), DateTime(2026, 1, 17, 9)]);
   });
+
+  test('each supported language translates navigation and falls back to English', () {
+    for (final language in ['en', 'hi', 'gu']) {
+      final repo = ConfigRepository(PatientApi());
+      (repo.config['profile'] as Map)['preferred_language'] = language;
+      expect(repo.tr('records'), isNotEmpty);
+      expect(repo.tr('home_title'), isNotEmpty);
+      expect(repo.tr('unknown_key'), 'unknown_key');
+    }
+    final repo = ConfigRepository(PatientApi());
+    (repo.config['profile'] as Map)['preferred_language'] = 'xx';
+    expect(repo.language, 'en');
+    expect(repo.tr('records'), 'Records');
+  });
 }

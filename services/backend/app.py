@@ -50,6 +50,7 @@ from model_service import ModelUnavailableError, predict as model_predict
 from pdf_report import build_pdf
 from storage import save_image_to_gridfs, get_image_from_gridfs, delete_case_images
 from patient_api import bp as patient_bp, normalize_email, validate_plan, finalize_case
+from care_suggestions import options_for, selection_record, COLLECTION_VERSION, REVIEW_DUE
 from config_api import bp as config_bp
 from notifications import (
     notify_case_received,
@@ -1548,6 +1549,31 @@ def doc_case_detail(case_id):
     return jsonify(cdict)
 
 
+@app.route("/api/doc/cases/<case_id>/care-plan-options", methods=["GET"])
+@role_required("doctor")
+def doc_care_plan_options(case_id):
+    db = get_db()
+    case = db.cases.find_one({"id": case_id, "assigned_doctor_id": g.user["id"]})
+    if not case:
+        return jsonify({"error": "Not found"}), 404
+    context = care_suggestion_context(db, case)
+    return jsonify({"options": options_for(case, context), "collection_version": COLLECTION_VERSION,
+                    "review_due": REVIEW_DUE, "draft_only": True})
+
+
+def care_suggestion_context(db, case):
+    context = {}
+    latest = db.care_plans.find_one({"case_id": case["id"]}, sort=[("version", -1)])
+    if latest:
+        context["previous_approved_plan_version"] = latest["version"]
+    if case.get("patient_id"):
+        rows = db.patient_entries.find({"patient_id": case["patient_id"],
+            "kind": {"$in": ["glucose", "hba1c"]}}).sort("recorded_at", -1).limit(5)
+        context["recent_measurements"] = [{"kind": row["kind"], "value": row.get("value"),
+            "unit": row.get("unit"), "recorded_at": row.get("recorded_at")} for row in rows]
+    return context
+
+
 @app.route("/api/doc/cases/<case_id>/review", methods=["POST"])
 @role_required("doctor")
 def doc_review(case_id):
@@ -1567,6 +1593,10 @@ def doc_review(case_id):
     try:
         existing_plan = db.care_plans.find_one({"case_id": case_id}, sort=[("version", -1)])
         care_plan = validate_plan(data.get("care_plan", existing_plan["plan"] if existing_plan else {}))
+        if data.get("suggestion_option_id") and data.get("approve_care_plan") is not True:
+            raise ValueError("Doctor approval is required for a suggested care plan")
+        suggestion = selection_record(case, data["suggestion_option_id"], care_plan,
+                                      care_suggestion_context(db, case)) if data.get("suggestion_option_id") else None
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
@@ -1601,7 +1631,7 @@ def doc_review(case_id):
         f"Status={new_status}, Grade={doctor_grade}, Note={doctor_note[:50]}",
     )
 
-    delivery_status = finalize_case(db, case, g.user["id"], care_plan)
+    delivery_status = finalize_case(db, case, g.user["id"], care_plan, suggestion=suggestion)
     db.cases.update_one({"id": case_id}, {"$set": {"invitation_status": delivery_status}})
 
     updated_case = db.cases.find_one({"id": case_id})

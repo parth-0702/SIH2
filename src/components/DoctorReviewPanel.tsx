@@ -35,6 +35,16 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
   const [literacySupport, setLiteracySupport] = useState(false);
   const [treatmentTouched, setTreatmentTouched] = useState(false);
   const [literacyTouched, setLiteracyTouched] = useState(false);
+  const [suggestions, setSuggestions] = useState<Awaited<ReturnType<typeof api.doc.carePlanOptions>> | null>(null);
+  const [selectedOption, setSelectedOption] = useState('');
+  const [approved, setApproved] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api.doc.carePlanOptions(c.id).then(value => { if (active) setSuggestions(value); })
+      .catch(() => { if (active) setSuggestions(null); });
+    return () => { active = false; };
+  }, [c.id]);
 
   useEffect(() => {
     if (doctorGrade === '') return;
@@ -53,6 +63,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    if (selectedOption && !approved) { setError('Review every field and approve the selected draft before saving.'); return; }
     if (action === 'refer' && !referralNote.trim()) {
       setError('Referral note is required when referring a case.'); return;
     }
@@ -67,6 +78,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
         referral_note: referralNote,
         care_plan: { ...planFields, approved_activities: approved_activities.split(',').map(x => x.trim()).filter(Boolean),
           ...(step_goal ? { step_goal: Number(step_goal) } : {}), ...(config ? {config} : {}) },
+        ...(selectedOption ? {suggestion_option_id: selectedOption, approve_care_plan: approved} : {}),
       });
       if (updated.patient_id && (treatmentTouched || literacyTouched)) {
         await api.doc.setPatientProfile(updated.patient_id, {
@@ -141,6 +153,21 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
 
           <fieldset className="action-fieldset">
             <legend>Patient care plan (doctor authored; leave unused fields blank)</legend>
+            <div className="care-options" aria-label="Care-plan draft options">
+              <strong>Assisted drafts · clinician review required</strong>
+              <p>These are educational starting points. No exercise clearance, step target, glucose target or prescription is inferred from the retinal grade.</p>
+              {suggestions?.options.map(option => <div className="care-option" key={option.id}>
+                <label><input type="radio" name="care-option" checked={selectedOption === option.id}
+                  onChange={() => { setSelectedOption(option.id); setApproved(false);
+                    setPlan(current => ({...current, ...Object.fromEntries(Object.entries(option.plan).map(([key, value]) =>
+                      [key, Array.isArray(value) ? value.join(', ') : String(value ?? '')]))})); }} /> {option.title}</label>
+                <p>{option.safety_status}. Missing: {option.missing_information.length ? option.missing_information.join(', ').replaceAll('_', ' ') : 'none recorded'}</p>
+                <small>Available context: {Object.keys(option.available_context).length ? Object.entries(option.available_context)
+                  .map(([key, value]) => `${key.replaceAll('_', ' ')}: ${Array.isArray(value) ? JSON.stringify(value) : String(value)}`).join('; ') : 'none recorded'}</small>
+                <small>Sources: {option.sources.map(source => <span key={source.id}><a href={source.url} target="_blank" rel="noreferrer">{source.title}</a> ({source.version_date}) · </span>)}</small>
+              </div>)}
+              {suggestions && <small>Collection {suggestions.collection_version}; review due {suggestions.review_due}.</small>}
+            </div>
             {([
               ['clinical_findings', 'Clinical findings'], ['follow_up_date', 'Follow-up date (YYYY-MM-DD)'],
               ['follow_up_interval', 'Follow-up interval'], ['referral_instructions', 'Referral instructions'],
@@ -150,15 +177,17 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
               ['prescription', 'Entered prescription'], ['medication_schedule', 'Medication reminder schedule'],
             ] as const).map(([key, label]) => <label className="dash-label" key={key}>{label} {templateFields.has(key) && <small>Template suggestion</small>}
               <input type={key === 'step_goal' ? 'number' : key === 'follow_up_date' ? 'date' : 'text'} value={plan[key]}
-                onChange={e => { setTouched(x => new Set(x).add(key)); setTemplateFields(x => { const next = new Set(x); next.delete(key); return next; }); setPlan(p => ({ ...p, [key]: e.target.value })); }} />
+                onChange={e => { setApproved(false); setTouched(x => new Set(x).add(key)); setTemplateFields(x => { const next = new Set(x); next.delete(key); return next; }); setPlan(p => ({ ...p, [key]: e.target.value })); }} />
             </label>)}
             <label className="dash-label">Activity clearance
-              <select value={plan.activity_clearance} onChange={e => setPlan(p => ({ ...p, activity_clearance: e.target.value }))}>
+              <select value={plan.activity_clearance} onChange={e => { setApproved(false); setPlan(p => ({ ...p, activity_clearance: e.target.value })); }}>
                 <option value="">Not assessed</option><option value="none">No exercise clearance</option>
                 <option value="limited">Limited activity</option><option value="approved">Approved as specified</option>
               </select>
             </label>
           </fieldset>
+          {selectedOption && <label className="dash-label"><input type="checkbox" checked={approved}
+            onChange={e => setApproved(e.target.checked)} /> I reviewed and approve this edited care plan for the patient</label>}
           <label className="dash-label">Patient treatment type
             <select value={treatmentType} onChange={e => { setTreatmentTouched(true); setTreatmentType(e.target.value); }}>
               <option value="unspecified">Unspecified</option><option value="insulin">Insulin</option>
@@ -168,7 +197,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
           <label className="dash-label"><input type="checkbox" checked={literacySupport}
             onChange={e => { setLiteracyTouched(true); setLiteracySupport(e.target.checked); }} /> Show icon-led summaries in the patient app</label>
           <label className="dash-label">Patient app settings for this care plan (review before saving)
-            <textarea rows={7} value={configDraft} onChange={e => { setTouched(x => new Set(x).add('config')); setConfigDraft(e.target.value); }} />
+            <textarea rows={7} value={configDraft} onChange={e => { setApproved(false); setTouched(x => new Set(x).add('config')); setConfigDraft(e.target.value); }} />
           </label>
 
           {/* Call patient */}

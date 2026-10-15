@@ -21,7 +21,10 @@ Future<void> rescheduleConfigReminders(Map<String, dynamic> config) async {
     try { await ReminderService.instance.cancel(id); } catch (_) { /* platform unavailable */ }
   }
   final times = configReminderTimes(config, DateTime.now());
+  final profile = config['profile'];
+  final language = profile is Map && profile['preferred_language'] is String
+      ? profile['preferred_language'] as String : 'en';
   for (var i = 0; i < times.length; i++) {
-    try { await ReminderService.instance.schedule(100 + i, times[i]); } catch (_) { /* permission denied */ }
+    try { await ReminderService.instance.schedule(100 + i, times[i], language: language); } catch (_) { /* permission denied */ }
   }
 }

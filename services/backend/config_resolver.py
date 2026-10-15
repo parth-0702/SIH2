@@ -96,6 +96,9 @@ def resolve_documents(case=None, profile=None, global_template=None, grade_templ
                                    "version": care_plan.get("version")}
 
     doctor_approved = plan.get("activity_clearance") == "approved"
+    # A grade template never establishes a patient-specific step target.
+    config["monitoring"]["steps_goal_source"] = "care_plan"
+    config["monitoring"]["steps_goal_default"] = None
     doctor_activities = [item for item in plan.get("approved_activities", []) if isinstance(item, str)]
     template_activities = config["exercise"].get("allowed_activities", [])
     if template_activities:

@@ -2,6 +2,102 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'api.dart';
 
+const patientWords = <String, Map<String, String>>{
+  'en': {'home':'Home','eyes':'Eye health','records':'Records','activity':'Activity','profile':'Profile',
+    'home_title':'Your care, clearly','home_subtitle':'Doctor decisions and your own records stay clearly labelled.',
+    'eyes_subtitle':'Read your doctor’s eye decision','records_subtitle':'View and add observations',
+    'activity_subtitle':'View activity and step records','profile_subtitle':'Language, privacy and account',
+    'plan_updated':'Your plan was updated','dismiss':'Dismiss','language':'Language',
+    'my_records':'My records','profile_title':'Profile & privacy','display_preferences':'Display preferences',
+    'import_steps':'Import today from Health Connect','steps_explanation':'To import steps, allow Activity Recognition and Health Connect read access to steps. Only today’s step total is read. Manual entries remain available.',
+    'insufficient_information':'Insufficient information. Ask your doctor to decide.',
+    'sign_in':'Sign in','activate':'Activate','reset_password':'Reset password','recover':'Recover account',
+    'email':'Email address','password':'Password','please_wait':'Please wait…','send_recovery':'Send recovery link',
+    'invitation':'Have an invitation? Activate account','forgot_password':'Forgot password?',
+    'back_to_sign_in':'Back to sign in','review_boundary':'Results appear only after a doctor completes the review.',
+    'activation_token':'Activation token from email','reset_token':'Reset token from email',
+    'choose_password':'Choose password (12+ characters)',
+    'account_activated':'Account activated. Sign in with your new password.',
+    'password_changed':'Password changed. Sign in with your new password.',
+    'recovery_sent':'If your account exists, recovery instructions will be emailed.',
+    'welcome':'Your eye health and doctor approved care in one place.',
+    'records_notice':'Patient-entered observations do not replace lab tests or doctor decisions.',
+    'activity_locked':'Ask your doctor which activity is safe. No exercise clearance is recorded.',
+    'last_sync':'Last sync','never_synced':'Never synced from Health Connect','save_entry':'Save entry',
+    'unit':'Unit','context':'Context','meal_type':'Meal type','notes':'Notes (optional)','source':'Lab or source (required)',
+    'text_size':'Text size','simple_screens':'Simpler screens','sign_out':'Sign out',
+    'latest_decision':'Latest doctor decision','no_review':'No doctor reviewed screening is linked yet. Ask your clinic about your invitation or case link.',
+    'urgent_notice':'If you have new symptoms or urgent concerns, contact your care team. This app does not diagnose or change treatment.',
+    'manage_reminders':'Manage reminders','doctor_plan':'Doctor-approved plan','screening_only':'AI screening only',
+    'eye_waiting':'Awaiting a doctor reviewed result. No AI result is shown as a diagnosis.',
+    'doctor_activities':'Doctor approved activities','activity_notice':'Activity records are your observations. Step counts are not medical safety clearance.',
+    'glucose':'Glucose','hba1c':'Lab HbA1c','meal':'Meal','steps':'Steps','add':'Add','correct':'Correct','delete':'Delete',
+    'importing':'Importing…','step_count':'Actual step count','foods_portions':'Foods and portions, comma separated','measured_value':'Measured value',
+    'no_entries':'No entries yet. Missing data is not a normal result.','loading_records':'Loading records…','no_forms':'No record forms are available in your current plan.'},
+  'hi': {'home':'होम','eyes':'आँखों का स्वास्थ्य','records':'रिकॉर्ड','activity':'गतिविधि','profile':'प्रोफ़ाइल',
+    'home_title':'आपकी देखभाल, स्पष्ट रूप से','home_subtitle':'डॉक्टर के निर्णय और आपके रिकॉर्ड अलग दिखते हैं।',
+    'eyes_subtitle':'डॉक्टर का आँखों संबंधी निर्णय पढ़ें','records_subtitle':'अपने माप देखें और दर्ज करें',
+    'activity_subtitle':'गतिविधि और कदम देखें','profile_subtitle':'भाषा, गोपनीयता और खाता',
+    'plan_updated':'आपकी योजना अपडेट हुई है','dismiss':'बंद करें','language':'भाषा',
+    'my_records':'मेरे रिकॉर्ड','profile_title':'प्रोफ़ाइल और गोपनीयता','display_preferences':'दिखाने की पसंद',
+    'import_steps':'Health Connect से आज के कदम लें','steps_explanation':'कदम लेने के लिए गतिविधि पहचान और Health Connect में कदम पढ़ने की अनुमति दें। केवल आज का कुल पढ़ा जाता है। आप खुद भी दर्ज कर सकते हैं।',
+    'insufficient_information':'पर्याप्त जानकारी नहीं है। अपने डॉक्टर से निर्णय लेने को कहें।',
+    'sign_in':'साइन इन','activate':'सक्रिय करें','reset_password':'पासवर्ड रीसेट','recover':'खाता वापस पाएँ',
+    'email':'ईमेल पता','password':'पासवर्ड','please_wait':'कृपया प्रतीक्षा करें…','send_recovery':'रिकवरी लिंक भेजें',
+    'invitation':'निमंत्रण मिला है? खाता सक्रिय करें','forgot_password':'पासवर्ड भूल गए?',
+    'back_to_sign_in':'साइन इन पर वापस जाएँ','review_boundary':'डॉक्टर की समीक्षा पूरी होने के बाद ही परिणाम दिखते हैं।',
+    'activation_token':'ईमेल से सक्रियण कोड','reset_token':'ईमेल से रीसेट कोड',
+    'choose_password':'पासवर्ड चुनें (कम से कम 12 अक्षर)',
+    'account_activated':'खाता सक्रिय है। नए पासवर्ड से साइन इन करें।',
+    'password_changed':'पासवर्ड बदल गया। नए पासवर्ड से साइन इन करें।',
+    'recovery_sent':'खाता मौजूद होने पर रिकवरी निर्देश ईमेल किए जाएँगे।',
+    'welcome':'आपकी आँखों का स्वास्थ्य और डॉक्टर द्वारा स्वीकृत देखभाल एक जगह।',
+    'records_notice':'आपके दर्ज किए माप लैब जाँच या डॉक्टर के निर्णय का विकल्प नहीं हैं।',
+    'activity_locked':'सुरक्षित गतिविधि के बारे में डॉक्टर से पूछें। गतिविधि की अनुमति दर्ज नहीं है।',
+    'last_sync':'पिछला सिंक','never_synced':'Health Connect से अभी सिंक नहीं हुआ','save_entry':'प्रविष्टि सहेजें',
+    'unit':'इकाई','context':'संदर्भ','meal_type':'भोजन का प्रकार','notes':'नोट (वैकल्पिक)','source':'लैब या स्रोत (आवश्यक)',
+    'text_size':'अक्षर आकार','simple_screens':'सरल स्क्रीन','sign_out':'साइन आउट',
+    'latest_decision':'डॉक्टर का नवीनतम निर्णय','no_review':'डॉक्टर द्वारा समीक्षा की गई जाँच अभी नहीं जुड़ी है। निमंत्रण या केस लिंक के लिए क्लिनिक से पूछें।',
+    'urgent_notice':'नए लक्षण या चिंता होने पर देखभाल टीम से संपर्क करें। यह ऐप निदान या उपचार नहीं बदलता।',
+    'manage_reminders':'अनुस्मारक प्रबंधित करें','doctor_plan':'डॉक्टर द्वारा स्वीकृत योजना','screening_only':'केवल AI जाँच',
+    'eye_waiting':'डॉक्टर द्वारा समीक्षा किए गए परिणाम की प्रतीक्षा है। AI परिणाम निदान के रूप में नहीं दिखता।',
+    'doctor_activities':'डॉक्टर द्वारा स्वीकृत गतिविधियाँ','activity_notice':'गतिविधि रिकॉर्ड आपके अवलोकन हैं। कदमों की संख्या चिकित्सा अनुमति नहीं है।',
+    'glucose':'ग्लूकोज़','hba1c':'लैब HbA1c','meal':'भोजन','steps':'कदम','add':'जोड़ें','correct':'सुधारें','delete':'हटाएँ',
+    'importing':'लिया जा रहा है…','step_count':'वास्तविक कदमों की संख्या','foods_portions':'खाद्य पदार्थ और मात्रा, अल्पविराम से अलग','measured_value':'मापा गया मान',
+    'no_entries':'अभी कोई रिकॉर्ड नहीं है। जानकारी का न होना सामान्य परिणाम नहीं है।','loading_records':'रिकॉर्ड लोड हो रहे हैं…','no_forms':'मौजूदा योजना में रिकॉर्ड फॉर्म उपलब्ध नहीं हैं।'},
+  'gu': {'home':'હોમ','eyes':'આંખનું આરોગ્ય','records':'રેકોર્ડ','activity':'પ્રવૃત્તિ','profile':'પ્રોફાઇલ',
+    'home_title':'તમારી સંભાળ, સ્પષ્ટ રીતે','home_subtitle':'ડૉક્ટરના નિર્ણયો અને તમારા રેકોર્ડ અલગ દર્શાવાય છે.',
+    'eyes_subtitle':'ડૉક્ટરનો આંખનો નિર્ણય વાંચો','records_subtitle':'તમારા માપ જુઓ અને ઉમેરો',
+    'activity_subtitle':'પ્રવૃત્તિ અને પગલાં જુઓ','profile_subtitle':'ભાષા, ગોપનીયતા અને ખાતું',
+    'plan_updated':'તમારી યોજના અપડેટ થઈ છે','dismiss':'બંધ કરો','language':'ભાષા',
+    'my_records':'મારા રેકોર્ડ','profile_title':'પ્રોફાઇલ અને ગોપનીયતા','display_preferences':'ડિસ્પ્લે પસંદગીઓ',
+    'import_steps':'Health Connect માંથી આજનાં પગલાં લો','steps_explanation':'પગલાં લેવા પ્રવૃત્તિ ઓળખ અને Health Connect માં પગલાં વાંચવાની મંજૂરી આપો. માત્ર આજનો કુલ આંક વાંચાય છે. જાતે પણ નોંધ કરી શકો છો.',
+    'insufficient_information':'પૂરતી માહિતી નથી. ડૉક્ટરને નિર્ણય લેવા કહો.',
+    'sign_in':'સાઇન ઇન','activate':'સક્રિય કરો','reset_password':'પાસવર્ડ રીસેટ','recover':'ખાતું પાછું મેળવો',
+    'email':'ઈમેલ સરનામું','password':'પાસવર્ડ','please_wait':'કૃપા કરીને રાહ જુઓ…','send_recovery':'રિકવરી લિંક મોકલો',
+    'invitation':'આમંત્રણ મળ્યું છે? ખાતું સક્રિય કરો','forgot_password':'પાસવર્ડ ભૂલી ગયા?',
+    'back_to_sign_in':'સાઇન ઇન પર પાછા જાઓ','review_boundary':'ડૉક્ટરની સમીક્ષા પછી જ પરિણામ બતાવવામાં આવે છે.',
+    'activation_token':'ઈમેલનો સક્રિયકરણ કોડ','reset_token':'ઈમેલનો રીસેટ કોડ',
+    'choose_password':'પાસવર્ડ પસંદ કરો (ઓછામાં ઓછા 12 અક્ષર)',
+    'account_activated':'ખાતું સક્રિય થયું. નવા પાસવર્ડથી સાઇન ઇન કરો.',
+    'password_changed':'પાસવર્ડ બદલાયો. નવા પાસવર્ડથી સાઇન ઇન કરો.',
+    'recovery_sent':'ખાતું હશે તો રિકવરી સૂચનાઓ ઈમેલ થશે.',
+    'welcome':'તમારી આંખનું આરોગ્ય અને ડૉક્ટરે મંજૂર કરેલી સંભાળ એક જગ્યાએ.',
+    'records_notice':'તમારી નોંધો લેબ તપાસ અથવા ડૉક્ટરના નિર્ણયનો વિકલ્પ નથી.',
+    'activity_locked':'કઈ પ્રવૃત્તિ સુરક્ષિત છે તે ડૉક્ટરને પૂછો. મંજૂરી નોંધાઈ નથી.',
+    'last_sync':'છેલ્લું સિંક','never_synced':'Health Connect સાથે હજી સિંક નથી','save_entry':'નોંધ સાચવો',
+    'unit':'એકમ','context':'સંદર્ભ','meal_type':'ભોજનનો પ્રકાર','notes':'નોંધ (વૈકલ્પિક)','source':'લેબ અથવા સ્ત્રોત (જરૂરી)',
+    'text_size':'લખાણનું કદ','simple_screens':'સરળ સ્ક્રીન','sign_out':'સાઇન આઉટ',
+    'latest_decision':'ડૉક્ટરનો તાજેતરનો નિર્ણય','no_review':'ડૉક્ટરે સમીક્ષા કરેલી તપાસ હજી જોડાઈ નથી. આમંત્રણ અથવા કેસ લિંક માટે ક્લિનિકને પૂછો.',
+    'urgent_notice':'નવા લક્ષણો અથવા ચિંતા હોય તો સંભાળ ટીમનો સંપર્ક કરો. આ એપ નિદાન કે સારવાર બદલે નથી.',
+    'manage_reminders':'રિમાઇન્ડર સંચાલિત કરો','doctor_plan':'ડૉક્ટરે મંજૂર કરેલી યોજના','screening_only':'માત્ર AI તપાસ',
+    'eye_waiting':'ડૉક્ટરે સમીક્ષા કરેલા પરિણામની રાહ છે. AI પરિણામ નિદાન તરીકે દર્શાવાતું નથી.',
+    'doctor_activities':'ડૉક્ટરે મંજૂર કરેલી પ્રવૃત્તિઓ','activity_notice':'પ્રવૃત્તિ રેકોર્ડ તમારા અવલોકન છે. પગલાંની સંખ્યા તબીબી મંજૂરી નથી.',
+    'glucose':'ગ્લુકોઝ','hba1c':'લેબ HbA1c','meal':'ભોજન','steps':'પગલાં','add':'ઉમેરો','correct':'સુધારો','delete':'કાઢો',
+    'importing':'મેળવાઈ રહ્યું છે…','step_count':'વાસ્તવિક પગલાંની સંખ્યા','foods_portions':'ખોરાક અને માત્રા, અલ્પવિરામથી અલગ','measured_value':'માપેલું મૂલ્ય',
+    'no_entries':'હજી કોઈ નોંધ નથી. માહિતી ન હોવી સામાન્ય પરિણામ નથી.','loading_records':'રેકોર્ડ લોડ થઈ રહ્યા છે…','no_forms':'હાલની યોજનામાં નોંધના ફોર્મ ઉપલબ્ધ નથી.'},
+};
+
 const safePatientConfig = <String, dynamic>{
   'schema_version': 1,
   'features': {'exercise': false, 'meal_logging': true, 'glucose_logging': true,
@@ -27,6 +123,12 @@ class ConfigRepository extends ChangeNotifier {
   Map<String, String> messages = {};
   String? version;
   bool updatedNotice = false;
+  String? _localLanguage;
+  String get language {
+    final value = _localLanguage ?? section('profile')['preferred_language'];
+    return patientWords.containsKey(value) ? value as String : 'en';
+  }
+  String tr(String key) => patientWords[language]?[key] ?? messages[key] ?? patientWords['en']?[key] ?? key;
 
   Map<String, dynamic> section(String key) => (config[key] is Map)
       ? Map<String, dynamic>.from(config[key] as Map) : {};
@@ -91,6 +193,8 @@ class ConfigRepository extends ChangeNotifier {
 
   Future<String> _prefix() async => 'patient_config_${await api.patientId ?? 'anonymous'}';
   Future<void> loadCached() async {
+    final savedLanguage = await api.storage.read(key: 'patient_ui_language');
+    if (patientWords.containsKey(savedLanguage)) _localLanguage = savedLanguage;
     final prefix = await _prefix();
     final cached = parse(await api.storage.read(key: '${prefix}_data'));
     if (cached != null) {
@@ -144,11 +248,18 @@ class ConfigRepository extends ChangeNotifier {
 
   Future<void> savePreferences({String? language, double? textScale, bool? simplified}) async {
     final body = <String, dynamic>{};
-    if (language != null) { body['preferred_language'] = language; }
+    if (language != null) { await chooseLanguage(language); body['preferred_language'] = language; }
     if (textScale != null) { body['text_scale'] = textScale; }
     if (simplified != null) { body['simplified_mode'] = simplified; }
     await api.request('PUT', '/patient/profile', body: body);
     await refresh();
+  }
+
+  Future<void> chooseLanguage(String value) async {
+    if (!patientWords.containsKey(value)) return;
+    _localLanguage = value;
+    await api.storage.write(key: 'patient_ui_language', value: value);
+    notifyListeners();
   }
 
   void dismissNotice() { updatedNotice = false; notifyListeners(); }

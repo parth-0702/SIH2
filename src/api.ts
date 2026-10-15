@@ -407,7 +407,10 @@ export const api = {
       doctor_note?: string;
       referral_note?: string;
       care_plan?: Record<string, unknown>;
+      suggestion_option_id?: string;
+      approve_care_plan?: boolean;
     }) => req<Case>(`/doc/cases/${id}/review`, { method: "POST", body: JSON.stringify(body) }),
+    carePlanOptions: (id: string) => req<{options: Array<{id: string; title: string; plan: Record<string, unknown>; sources: Array<{id: string; title: string; url: string; version_date: string}>; available_context: Record<string, unknown>; missing_information: string[]; safety_status: string}>; collection_version: string; review_due: string}>(`/doc/cases/${id}/care-plan-options`),
     retryInvitation: (id: string) => req<{ delivery_status: string }>(`/v1/doctor/cases/${id}/retry-invitation`, { method: 'POST' }),
     templatePreview: (grade: number) => req<{template: CareTemplate | null; clinically_validated: boolean; notice: string | null}>(`/v1/doctor/templates/preview?grade=${grade}`),
     setPatientProfile: (patientId: string, values: {treatment_type?: string; literacy_support?: boolean}) => req(`/v1/doctor/patients/${encodeURIComponent(patientId)}/profile`, {method: 'PUT', body: JSON.stringify(values)}),

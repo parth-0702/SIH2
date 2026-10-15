@@ -1,6 +1,6 @@
 # Netra-Screen patient Android app
 
-The production review APK is `build/app/outputs/flutter-apk/app-debug.apk`. It connects to the deployed Flask API configured at build time. See `../docs/PATIENT_APP_HANDOFF.md` for deployment and security details.
+The installable release review APK is `build/app/outputs/flutter-apk/app-release.apk`. Build it with `flutter build apk --release --dart-define=API_BASE_URL=https://netrascreen.onrender.com`. It connects to that HTTPS Flask API. The current release build is signed with the repository's debug signing configuration for review; replace it with a protected release key before public distribution. See `../docs/PATIENT_APP_HANDOFF.md` for deployment and security details.
 
 ## Local preview account
 

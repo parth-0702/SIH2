@@ -90,6 +90,8 @@ class PatientApi {
     } on ApiException catch (e) {
       if (e.status != 0) rethrow;
       final current = await pendingEntries();
+      current.removeWhere((item) => item['kind'] == kind &&
+        (item['body'] as Map?)?['client_id'] == entry['client_id']);
       current.add({'kind': kind, 'body': entry});
       await _writePending(current);
       return false;

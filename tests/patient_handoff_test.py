@@ -55,6 +55,55 @@ class PatientHandoffTest(unittest.TestCase):
         self.assertEqual(self.db.users.count_documents({"role": "patient"}), 0)
         self.assertEqual(self.db.care_plans.count_documents({"case_id": "case-a"}), 1)
 
+    def test_suggestions_require_selection_and_doctor_approval(self):
+        self.db.cases.update_one({"id": "case-a"}, {"$set": {"patient_email_consent": False, "patient_age": 45}})
+        offered = self.client.get("/api/doc/cases/case-a/care-plan-options", headers=self.doc_headers)
+        self.assertEqual(offered.status_code, 200)
+        self.assertEqual(self.client.get("/api/doc/cases/case-a/care-plan-options").status_code, 401)
+        self.assertEqual(self.client.get("/api/doc/cases/case-a/care-plan-options", headers={
+            "Authorization": f"Bearer {make_token(2, 'health_worker')}"}).status_code, 403)
+        self.assertEqual(len(offered.json["options"]), 3)
+        for option in offered.json["options"]:
+            self.assertEqual(option["safety_status"], "insufficient information")
+            self.assertEqual(option["plan"]["activity_clearance"], "none")
+            self.assertNotIn("step_goal", option["plan"])
+            self.assertEqual(option["available_context"]["patient_age"], 45)
+            self.assertNotIn("patient_age", option["missing_information"])
+            self.assertTrue(option["sources"])
+        self.assertEqual(self.db.care_plans.count_documents({}), 0)
+        chosen = offered.json["options"][1]
+        edited = {**chosen["plan"], "nutrition_guidance": "Reviewed and individualized by Dr Test."}
+        denied = self.review(care_plan=edited, suggestion_option_id=chosen["id"])
+        self.assertEqual(denied.status_code, 400)
+        self.assertEqual(self.db.care_plans.count_documents({}), 0)
+        saved = self.review(care_plan=edited, suggestion_option_id=chosen["id"], approve_care_plan=True)
+        self.assertEqual(saved.status_code, 200, saved.json)
+        plan = self.db.care_plans.find_one({"case_id": "case-a"})
+        self.assertEqual(plan["author_id"], 1)
+        self.assertTrue(plan["approved_at"])
+        self.assertEqual(plan["suggestion"]["option_id"], chosen["id"])
+        self.assertEqual(plan["suggestion"]["edits"]["nutrition_guidance"]["approved"], edited["nutrition_guidance"])
+        self.assertEqual(plan["plan"]["nutrition_guidance"], edited["nutrition_guidance"])
+
+    def test_selected_draft_reaches_patient_only_after_approval(self):
+        offered = self.client.get("/api/doc/cases/case-a/care-plan-options", headers=self.doc_headers)
+        chosen = offered.json["options"][0]
+        edited = {**chosen["plan"], "follow_up_interval": "In 3 weeks after clinician review"}
+        self.assertEqual(self.db.users.count_documents({"role": "patient"}), 0)
+        self.assertEqual(self.db.care_plans.count_documents({}), 0)
+        with patch("patient_api._send_mail", return_value="sent"):
+            approved = self.review(care_plan=edited, suggestion_option_id=chosen["id"], approve_care_plan=True)
+        self.assertEqual(approved.status_code, 200, approved.json)
+        patient = self.db.users.find_one({"role": "patient"})
+        self.assertIsNotNone(patient)
+        headers = {"Authorization": f"Bearer {make_token(patient['id'], 'patient')}"}
+        displayed = self.client.get("/api/v1/patient/cases", headers=headers)
+        self.assertEqual(displayed.status_code, 200, displayed.json)
+        visible = displayed.json["cases"][0]["care_plan"]
+        self.assertEqual(visible["plan"]["follow_up_interval"], edited["follow_up_interval"])
+        self.assertEqual(visible["author_id"], 1)
+        self.assertTrue(visible["approved_at"])
+
     def test_intake_rejects_email_consent_without_address(self):
         response = self.client.post("/api/hw/submit", headers={"Authorization": f"Bearer {make_token(2, 'health_worker')}"},
             data={"photo": (io.BytesIO(b"not-an-image"), "photo.png"), "patient_email_consent": "true"},
