@@ -23,6 +23,12 @@ export interface CareTemplate {
   id: string; key: string; scope: string; grade: number | null; profile_tag: string | null;
   version: number; status: 'draft' | 'active' | 'retired'; clinically_validated: boolean;
   source: string; config: Record<string, unknown>;
+  created_at?: string;
+  created_by?: number | null;
+  validated_at?: string | null;
+  validated_by?: number | null;
+  updated_at?: string;
+  updated_by?: number | null;
 }
 
 export interface PatientAdherence {
