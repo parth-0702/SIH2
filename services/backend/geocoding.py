@@ -86,8 +86,6 @@ def _signed_results(locations, query):
         }
         results.append({
             "display_name": location["display_name"],
-            "latitude": location["latitude"],
-            "longitude": location["longitude"],
             "token": jwt.encode(claims, SECRET_KEY, algorithm="HS256"),
         })
     return results
@@ -303,10 +301,9 @@ def reverse_geocode_place(lat: float, lon: float, opener=urlopen) -> dict:
         "exp": int(time.time()) + 30 * 60,
     }
     token = jwt.encode(claims, SECRET_KEY, algorithm="HS256")
+    # Coordinates stay inside the signed token only (client already has GPS).
     return {
         "display_name": display_name,
-        "latitude": float(lat),
-        "longitude": float(lon),
         "token": token,
         "provider": provider,
     }
