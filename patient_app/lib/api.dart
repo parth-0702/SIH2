@@ -19,8 +19,11 @@ class PatientApi {
   final FlutterSecureStorage storage;
   Future<void> Function()? onCasesRefreshed;
   static const configuredUrl = String.fromEnvironment('API_BASE_URL');
+  static const productionUrl = 'https://netrascreen.onrender.com';
   String get baseUrl {
-    final url = configuredUrl.isNotEmpty ? configuredUrl : (kDebugMode ? 'http://10.0.2.2:5001' : '');
+    final url = configuredUrl.isNotEmpty
+        ? configuredUrl
+        : (kDebugMode ? 'http://10.0.2.2:5001' : productionUrl);
     if (url.isEmpty || (!kDebugMode && !url.startsWith('https://'))) {
       throw ApiException('A secure API URL is required for this build.', 0);
     }
@@ -47,8 +50,14 @@ class PatientApi {
       final req = http.Request(method, Uri.parse('$baseUrl/api/v1$path'));
       req.headers.addAll(headers);
       if (body != null) req.body = jsonEncode(body);
+      const coldStartPaths = {
+        '/patient/login',
+        '/patient/activate',
+        '/patient/recovery',
+        '/patient/reset',
+      };
       response = await client.send(req).then(http.Response.fromStream).timeout(
-        Duration(seconds: path == '/patient/login' ? 90 : 30));
+        Duration(seconds: coldStartPaths.contains(path) ? 120 : 30));
     } on TimeoutException {
       throw ApiException('The care service is taking longer than expected. Please try again in a moment.', 0);
     } catch (_) {
