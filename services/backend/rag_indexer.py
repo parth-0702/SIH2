@@ -132,6 +132,13 @@ def start_background_index():
     global _startup_started
     if _startup_started or os.getenv("RAG_ENABLED", "true").lower() != "true":
         return
+    # Vector models can exceed a small web instance's memory budget. Curated
+    # lexical retrieval remains available without importing torch or Chroma.
+    hosted = bool(os.getenv("RENDER")) or os.getenv("ENVIRONMENT", "").lower() in ("production", "prod")
+    if os.getenv("RAG_VECTOR_ENABLED", "false" if hosted else "true").lower() != "true":
+        _status_message = "Vector startup disabled; using reviewed lexical retrieval"
+        logger.info(_status_message)
+        return
     _startup_started = True
 
     def run():

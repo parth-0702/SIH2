@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "services" / "backend"))
 os.environ["ENVIRONMENT"] = "development"
 os.environ["SECRET_KEY"] = "local-synthetic-demo-only-secret-key-2026"
 os.environ["MONGODB_URI"] = ""
+os.environ.update({"RAG_ENABLED": "false", "GEMINI_API_KEY": "", "SMTP_HOST": "", "SENDGRID_API_KEY": "", "NOTIFICATIONS_ENABLED": "false"})
 
 import bcrypt
 import mongomock
@@ -87,4 +88,4 @@ if __name__ == "__main__":
     seed()
     print("LOCAL SYNTHETIC DEMO ONLY", flush=True)
     print(f"Email: {EMAIL}  Password: {PASSWORD}", flush=True)
-    app.run(host="127.0.0.1", port=5001, debug=False, use_reloader=False)
+    app.run(host="127.0.0.1", port=int(os.getenv("PATIENT_DEMO_PORT", "5001")), debug=False, use_reloader=False)

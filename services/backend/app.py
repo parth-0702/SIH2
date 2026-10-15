@@ -86,6 +86,13 @@ def upload_too_large(error):
     return jsonify({"error": "Upload too large (photo limit 15 MB)"}), 413
 
 
+@app.errorhandler(500)
+def api_internal_error(error):
+    """Mobile clients must never receive an HTML crash page as API data."""
+    return jsonify({"error": "The care service could not finish this request. Please retry or contact your clinic.",
+                    "code": "service_error"}), 500
+
+
 # ── Health & Liveness Endpoints ──────────────────────────────────────────────
 
 @app.route("/healthz", methods=["GET"])

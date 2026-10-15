@@ -9,6 +9,8 @@ import 'pose_session.dart';
 import 'health_steps.dart';
 import 'clinical_text.dart';
 import 'patient_language.dart';
+import 'patient_widgets.dart';
+import 'exercise_guide.dart';
 import 'reminder_page.dart';
 import 'reminder_service.dart';
 import 'config_repository.dart';
@@ -27,6 +29,21 @@ String uiWord(BuildContext context, String key) =>
     patientWords[Localizations.localeOf(context).languageCode]?[key] ??
     patientWords['en']?[key] ??
     key;
+
+Future<void> _saveDisplayPreference(
+  BuildContext context,
+  Future<void> Function() save,
+) async {
+  try {
+    await save();
+  } catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('$error')));
+    }
+  }
+}
 
 class NetraPatientApp extends StatefulWidget {
   const NetraPatientApp({super.key, required this.api});
@@ -181,6 +198,12 @@ class _GateState extends State<Gate> {
   @override
   void initState() {
     super.initState();
+    widget.api.onSessionExpired = () {
+      if (mounted) {
+        widget.configRepo.reset();
+        setState(() => signedIn = false);
+      }
+    };
     links = AppLinks().uriLinkStream.listen((uri) async {
       if (uri.scheme != 'netrascreen' || uri.host != 'patient') {
         return;
@@ -224,7 +247,7 @@ class _GateState extends State<Gate> {
         }
       }
     });
-    widget.api.token.then((x) {
+    widget.api.loadConnection().then((_) => widget.api.token).then((x) {
       if (mounted && signedIn == null) {
         setState(() => signedIn = x != null);
       }
@@ -234,6 +257,7 @@ class _GateState extends State<Gate> {
   @override
   void dispose() {
     links?.cancel();
+    widget.api.onSessionExpired = null;
     super.dispose();
   }
 
@@ -486,6 +510,14 @@ class _AuthScreenState extends State<AuthScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                if (PatientApi.localDemo)
+                  LocalConnectionPanel(
+                    api: widget.api,
+                    onChanged: () {
+                      widget.configRepo.reset();
+                      setState(() => message = null);
+                    },
+                  ),
                 TextButton(
                   onPressed: () => setState(() {
                     mode = mode == 'activate' || mode == 'reset'
@@ -542,6 +574,8 @@ class PatientShell extends StatefulWidget {
 class _PatientShellState extends State<PatientShell>
     with WidgetsBindingObserver {
   int tab = 0;
+  final Set<String> visited = {'home'};
+  final Map<String, int> pageRefresh = {};
   @override
   void initState() {
     super.initState();
@@ -569,9 +603,12 @@ class _PatientShellState extends State<PatientShell>
       'home': HomePage(
         api: widget.api,
         configRepo: repo,
-        onNavigate: (key) => setState(() => tab = tabs.indexOf(key)),
+        onNavigate: (key) => setState(() {
+          visited.add(key);
+          tab = tabs.indexOf(key);
+        }),
       ),
-      'eyes': EyePage(api: widget.api),
+      'eyes': EyePage(api: widget.api, configRepo: repo),
       'records': RecordsPage(api: widget.api, configRepo: repo),
       'activity': ActivityPage(api: widget.api, configRepo: repo),
       'profile': ProfilePage(
@@ -595,6 +632,20 @@ class _PatientShellState extends State<PatientShell>
       child: Scaffold(
         appBar: AppBar(
           titleSpacing: 18,
+          actions: [
+            IconButton(
+              tooltip: 'Refresh current page',
+              icon: const Icon(Icons.refresh),
+              onPressed: () {
+                widget.api.invalidateReads();
+                unawaited(repo.refresh(force: true));
+                setState(
+                  () => pageRefresh[tabs[tab]] =
+                      (pageRefresh[tabs[tab]] ?? 0) + 1,
+                );
+              },
+            ),
+          ],
           title: const NetraBrand(
             symbolSize: 29,
             fontSize: 21,
@@ -623,14 +674,25 @@ class _PatientShellState extends State<PatientShell>
             Expanded(
               child: IndexedStack(
                 index: tab,
-                children: [for (final key in tabs) pages[key]!],
+                children: [
+                  for (final key in tabs)
+                    visited.contains(key) || tabs.indexOf(key) == tab
+                        ? KeyedSubtree(
+                            key: ValueKey('$key:${pageRefresh[key] ?? 0}'),
+                            child: pages[key]!,
+                          )
+                        : const SizedBox.shrink(),
+                ],
               ),
             ),
           ],
         ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: tab,
-          onDestinationSelected: (x) => setState(() => tab = x),
+          onDestinationSelected: (x) => setState(() {
+            visited.add(tabs[x]);
+            tab = x;
+          }),
           destinations: [
             for (final key in tabs)
               NavigationDestination(
@@ -664,7 +726,7 @@ class CardBlock extends StatelessWidget {
         ),
       ],
     ),
-    child: child,
+    child: Material(type: MaterialType.transparency, child: child),
   );
 }
 
@@ -765,6 +827,7 @@ class _HomePageState extends State<HomePage> {
       final rows = snapshot.data ?? [];
       return RefreshIndicator(
         onRefresh: () async {
+          widget.api.invalidateReads();
           setState(() => future = widget.api.cases());
           await future;
         },
@@ -803,81 +866,18 @@ class _HomePageState extends State<HomePage> {
                 ],
               ),
             ),
-            for (final key in widget.configRepo.tabs.where(
-              (key) => key != 'home',
-            ))
-              Material(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                child: InkWell(
-                  key: Key('home-card-$key'),
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: () => widget.onNavigate(key),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 15,
-                    ),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: softBorder),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: mintSurface,
-                            borderRadius: BorderRadius.circular(13),
-                          ),
-                          child: Icon(
-                            {
-                              'eyes': Icons.remove_red_eye_outlined,
-                              'records': Icons.monitor_heart_outlined,
-                              'activity': Icons.directions_walk_outlined,
-                              'profile': Icons.person_outline,
-                            }[key],
-                            color: blue,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                widget.configRepo.tr(key),
-                                style: const TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                  color: navy,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                widget.configRepo.tr('${key}_subtitle'),
-                                style: const TextStyle(
-                                  color: Color(0xff687873),
-                                  height: 1.3,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Icon(
-                          Icons.arrow_forward_ios_rounded,
-                          size: 16,
-                          color: Color(0xff80908a),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+            NavigationMenuTable(
+              repo: widget.configRepo,
+              onNavigate: widget.onNavigate,
+            ),
             if (snapshot.hasError)
-              CardBlock(
-                child: Text('Could not load your care. ${snapshot.error}'),
+              RetryPanel(
+                title: 'Your care could not be loaded',
+                error: snapshot.error,
+                onRetry: () {
+                  widget.api.invalidateReads();
+                  setState(() => future = widget.api.cases());
+                },
               )
             else if (!snapshot.hasData)
               const Center(
@@ -903,9 +903,10 @@ class _HomePageState extends State<HomePage> {
                       'Final grade: ${rows.first['doctor_grade']} • ${rows.first['status']}',
                       style: const TextStyle(fontSize: 20, color: navy),
                     ),
-                    Text(
-                      'AI screening grade: ${rows.first['ai_grade']} (screening only)',
-                    ),
+                    if (!widget.configRepo.simplified)
+                      Text(
+                        'AI screening grade: ${rows.first['ai_grade']} (screening only)',
+                      ),
                     if (rows.first['care_plan'] != null)
                       Text(
                         'Plan version: ${rows.first['care_plan']['version']}',
@@ -914,7 +915,8 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
             if (widget.configRepo.section('profile')['literacy_support'] ==
-                true)
+                    true &&
+                !widget.configRepo.simplified)
               Semantics(
                 label: 'Care at a glance',
                 child: CardBlock(
@@ -1012,7 +1014,7 @@ class _HomePageState extends State<HomePage> {
             if (widget.configRepo.glucoseCount > 0)
               CardBlock(
                 child: Text(
-                  'Doctor-confirmed glucose logging frequency: ${widget.configRepo.glucoseCount} per day',
+                  'Your doctor’s blood sugar checking schedule: ${widget.configRepo.glucoseCount} times per day',
                 ),
               ),
             if (widget.configRepo.enabled('reminders'))
@@ -1041,8 +1043,9 @@ class _HomePageState extends State<HomePage> {
 }
 
 class EyePage extends StatefulWidget {
-  const EyePage({super.key, required this.api});
+  const EyePage({super.key, required this.api, this.configRepo});
   final PatientApi api;
+  final ConfigRepository? configRepo;
   @override
   State<EyePage> createState() => _EyePageState();
 }
@@ -1066,8 +1069,13 @@ class _EyePageState extends State<EyePage> {
               uiWord(context, 'eyes'),
               subtitle: 'Your eye check and plan reviewed by your doctor',
             ),
-            CardBlock(
-              child: Text('Could not load eye health. ${snapshot.error}'),
+            RetryPanel(
+              title: 'Eye health could not be loaded',
+              error: snapshot.error,
+              onRetry: () {
+                widget.api.invalidateReads();
+                setState(() => future = widget.api.cases());
+              },
             ),
           ],
         );
@@ -1111,9 +1119,10 @@ class _EyePageState extends State<EyePage> {
                     'Doctor’s eye check: grade ${row['doctor_grade']}',
                     style: const TextStyle(fontSize: 20, color: navy),
                   ),
-                  Text(
-                    'Computer check: grade ${row['ai_grade']} (not a diagnosis)',
-                  ),
+                  if (widget.configRepo?.simplified != true)
+                    Text(
+                      'Computer check: grade ${row['ai_grade']} (not a diagnosis)',
+                    ),
                   Text('Decision: ${row['status']}'),
                   if (row['doctor_name'] != null)
                     Text('Reviewed by: ${row['doctor_name']}'),
@@ -1162,10 +1171,18 @@ class _EyePageState extends State<EyePage> {
                                   ),
                                 ),
                                 const SizedBox(height: 4),
-                                Text(
-                                  patientPlanText(item.key, item.value),
-                                  style: const TextStyle(height: 1.4),
-                                ),
+                                if (item.key == 'nutrition_guidance')
+                                  DoctorPlanTable(
+                                    guidance: patientPlanText(
+                                      item.key,
+                                      item.value,
+                                    ),
+                                  )
+                                else
+                                  Text(
+                                    patientPlanText(item.key, item.value),
+                                    style: const TextStyle(height: 1.4),
+                                  ),
                                 if (patientPlanText(item.key, item.value) !=
                                     _planValue(item.value))
                                   ExpansionTile(
@@ -1338,6 +1355,7 @@ class _RecordsPageState extends State<RecordsPage> {
               });
               try {
                 final result = await HealthSteps(widget.api).importToday();
+                if (!mounted) return;
                 setState(() {
                   importMessage = result.synced
                       ? '${result.count} steps imported from Health Connect today.'
@@ -1345,7 +1363,7 @@ class _RecordsPageState extends State<RecordsPage> {
                   refresh++;
                 });
               } catch (e) {
-                setState(() => importMessage = '$e');
+                if (mounted) setState(() => importMessage = '$e');
               } finally {
                 if (mounted) setState(() => importing = false);
               }
@@ -1368,13 +1386,18 @@ class _RecordsPageState extends State<RecordsPage> {
           onChanged: () => setState(() => refresh++),
         ),
         if (visible.isNotEmpty)
-          FutureBuilder(
+          PatientLoad<List<Map<String, dynamic>>>(
             key: ValueKey('$kind:$refresh'),
-            future: widget.api.entries(kind),
-            builder: (context, snapshot) {
+            load: () => widget.api.entries(kind),
+            builder: (context, snapshot, reload) {
               if (snapshot.hasError) {
-                return CardBlock(
-                  child: Text('Could not load entries: ${snapshot.error}'),
+                return RetryPanel(
+                  title: 'Records could not be loaded',
+                  error: snapshot.error,
+                  onRetry: () {
+                    widget.api.invalidateReads();
+                    reload();
+                  },
                 );
               }
               if (!snapshot.hasData) {
@@ -1497,13 +1520,15 @@ class HealthConnectCard extends StatefulWidget {
 
 class _HealthConnectCardState extends State<HealthConnectCard>
     with WidgetsBindingObserver {
-  late Future<bool> readiness;
+  late Future<({bool available, bool granted})> readiness;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    readiness = HealthConnectSetup.isReady().catchError((_) => false);
+    readiness = HealthConnectSetup.connection().catchError(
+      (_) => (available: false, granted: false),
+    );
   }
 
   @override
@@ -1516,16 +1541,21 @@ class _HealthConnectCardState extends State<HealthConnectCard>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       setState(() {
-        readiness = HealthConnectSetup.isReady().catchError((_) => false);
+        readiness = HealthConnectSetup.connection().catchError(
+          (_) => (available: false, granted: false),
+        );
       });
     }
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<bool>(
+  Widget build(
+    BuildContext context,
+  ) => FutureBuilder<({bool available, bool granted})>(
     future: readiness,
     builder: (context, status) {
-      final ready = status.data == true;
+      final ready = status.data?.available == true;
+      final granted = status.data?.granted == true;
       return CardBlock(
         tint: ready ? mintSurface : const Color(0xfffffbef),
         child: Column(
@@ -1564,7 +1594,9 @@ class _HealthConnectCardState extends State<HealthConnectCard>
                         status.connectionState == ConnectionState.waiting
                             ? 'Checking connection…'
                             : ready
-                            ? 'Connected and ready to read steps'
+                            ? (granted
+                                  ? 'Step-reading permission granted'
+                                  : 'Available — step permission needed')
                             : 'Setup required on this device',
                         style: TextStyle(
                           color: ready
@@ -1580,23 +1612,58 @@ class _HealthConnectCardState extends State<HealthConnectCard>
             ),
             const SizedBox(height: 14),
             Text(widget.explanation, style: const TextStyle(height: 1.4)),
+            const SizedBox(height: 12),
+            const Text(
+              '1. Open your phone’s health or fitness app and enable its Health Connect sharing for steps.\n2. Allow Netra-Screen to read Steps when asked.\n3. Return here and import today’s total. Some health apps do not share steps; manual entry remains available.',
+            ),
             const SizedBox(height: 14),
             if (ready)
               ElevatedButton.icon(
-                onPressed: widget.importing ? null : widget.onImport,
-                icon: const Icon(Icons.sync_rounded),
-                label: Text(widget.importLabel),
-              )
-            else
-              OutlinedButton.icon(
-                onPressed: status.connectionState == ConnectionState.waiting
+                onPressed: widget.importing
                     ? null
                     : () async {
-                        await HealthConnectSetup.open();
+                        await widget.onImport();
+                        if (mounted) {
+                          setState(
+                            () => readiness = HealthConnectSetup.connection()
+                                .catchError(
+                                  (_) => (available: false, granted: false),
+                                ),
+                          );
+                        }
                       },
-                icon: const Icon(Icons.settings_outlined),
-                label: const Text('Set up Health Connect'),
+                icon: const Icon(Icons.sync_rounded),
+                label: Text(
+                  widget.importing || granted
+                      ? widget.importLabel
+                      : 'Connect & import today’s steps',
+                ),
               ),
+            OutlinedButton.icon(
+              onPressed: status.connectionState == ConnectionState.waiting
+                  ? null
+                  : () async {
+                      try {
+                        await HealthConnectSetup.open();
+                      } catch (_) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Open Health Connect from Android Settings, or install it if supported on your phone.',
+                              ),
+                            ),
+                          );
+                        }
+                      }
+                    },
+              icon: const Icon(Icons.settings_outlined),
+              label: Text(
+                ready
+                    ? 'Manage health app connection'
+                    : 'Set up Health Connect',
+              ),
+            ),
             const SizedBox(height: 10),
             FutureBuilder<String?>(
               future: widget.lastSync,
@@ -2016,7 +2083,14 @@ class _ActivityPageState extends State<ActivityPage> {
                 'Movement guidance from your care plan and your recorded sessions',
           ),
           if (snapshot.hasError)
-            CardBlock(child: Text('Care plan unavailable: ${snapshot.error}'))
+            RetryPanel(
+              title: 'Care plan could not be loaded',
+              error: snapshot.error,
+              onRetry: () {
+                widget.api.invalidateReads();
+                setState(() => future = widget.api.cases());
+              },
+            )
           else if (!snapshot.hasData)
             const Center(
               child: NetraLoader(
@@ -2056,12 +2130,20 @@ class _ActivityPageState extends State<ActivityPage> {
                     ),
                   ),
                   for (final item in activities)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Text(
-                        '• $item',
-                        style: const TextStyle(fontSize: 18),
-                      ),
+                    ExerciseGuideCard(
+                      activity: item,
+                      onCamera: () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => PoseSession(api: widget.api),
+                          ),
+                        );
+                        if (mounted) {
+                          widget.api.invalidateReads();
+                          setState(() => future = widget.api.cases());
+                        }
+                      },
                     ),
                   if (widget.configRepo.section('doctor_plan')['step_goal'] !=
                       null)
@@ -2069,25 +2151,17 @@ class _ActivityPageState extends State<ActivityPage> {
                       'Doctor set step goal: ${widget.configRepo.section('doctor_plan')['step_goal']}',
                     )
                   else
-                    Text(widget.configRepo.tr('insufficient_information')),
+                    const Text(
+                      'No daily step target is set. Follow your doctor’s activity limits.',
+                    ),
                   if ('${plan['activity_restrictions'] ?? ''}'.isNotEmpty)
                     Text(
                       'Exercise safety: ${patientPlanText('activity_restrictions', plan['activity_restrictions'])}',
                     ),
-                  if (activities.any(
-                    (x) => x.toLowerCase().contains('chair stand'),
-                  )) ...[
-                    const SizedBox(height: 16),
-                    ElevatedButton(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => PoseSession(api: widget.api),
-                        ),
-                      ),
-                      child: const Text('Start approved chair rise session'),
-                    ),
-                  ],
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Stop if you feel pain, dizziness, unusual breathlessness or a change in vision. Seek urgent medical help for chest pain, fainting or sudden loss of vision. Follow your doctor’s safety instructions.',
+                  ),
                 ],
               ),
             ),
@@ -2294,9 +2368,9 @@ class ProfilePage extends StatelessWidget {
   final ConfigRepository configRepo;
   final VoidCallback onSignOut;
   @override
-  Widget build(BuildContext context) => FutureBuilder(
-    future: api.me(),
-    builder: (context, snapshot) => PageFrame(
+  Widget build(BuildContext context) => PatientLoad<Map<String, dynamic>>(
+    load: api.me,
+    builder: (context, snapshot, reload) => PageFrame(
       children: [
         PageTitle(
           configRepo.tr('profile_title'),
@@ -2317,7 +2391,14 @@ class ProfilePage extends StatelessWidget {
                 ),
                 Text('${snapshot.data!['email']}'),
               ] else if (snapshot.hasError)
-                Text('Could not load profile: ${snapshot.error}')
+                RetryPanel(
+                  title: 'Profile could not be loaded',
+                  error: snapshot.error,
+                  onRetry: () {
+                    api.invalidateReads();
+                    reload();
+                  },
+                )
               else
                 const NetraLoader(label: 'Loading profile…', compact: true),
               const SizedBox(height: 12),
@@ -2351,12 +2432,16 @@ class ProfilePage extends StatelessWidget {
                 ],
                 onChanged: (value) {
                   if (value != null) {
-                    configRepo.savePreferences(language: value);
+                    _saveDisplayPreference(
+                      context,
+                      () => configRepo.savePreferences(language: value),
+                    );
                   }
                 },
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<double>(
+                key: ValueKey(configRepo.textScale),
                 initialValue: configRepo.textScale,
                 decoration: InputDecoration(
                   labelText: configRepo.tr('text_size'),
@@ -2376,18 +2461,58 @@ class ProfilePage extends StatelessWidget {
                 ],
                 onChanged: (value) {
                   if (value != null) {
-                    configRepo.savePreferences(textScale: value);
+                    _saveDisplayPreference(
+                      context,
+                      () => configRepo.savePreferences(textScale: value),
+                    );
                   }
                 },
               ),
               SwitchListTile(
+                key: const Key('simpler-screens-toggle'),
                 title: Text(configRepo.tr('simple_screens')),
+                subtitle: const Text(
+                  'Hides extra summaries and technical detail. Your care plan and safety warnings stay visible.',
+                ),
                 value: configRepo.simplified,
-                onChanged: (value) =>
-                    configRepo.savePreferences(simplified: value),
+                onChanged: (value) => _saveDisplayPreference(
+                  context,
+                  () => configRepo.savePreferences(simplified: value),
+                ),
               ),
+              if (configRepo.preferencesPending)
+                const Text(
+                  'Display changes are saved on this phone. Server sync will retry when connected.',
+                ),
             ],
           ),
+        ),
+        if (PatientApi.localDemo)
+          LocalConnectionPanel(
+            api: api,
+            onChanged: () {
+              configRepo.reset();
+              onSignOut();
+            },
+          ),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.favorite_outline),
+          label: const Text('Connect or manage phone health app'),
+          onPressed: () async {
+            try {
+              await HealthConnectSetup.open();
+            } catch (_) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Open Health Connect from Android Settings. Connect your health app there and allow Netra-Screen to read steps.',
+                    ),
+                  ),
+                );
+              }
+            }
+          },
         ),
         OutlinedButton(
           onPressed: () async {
