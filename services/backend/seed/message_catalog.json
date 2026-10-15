@@ -7,13 +7,13 @@
       "no_follow_up": "No follow-up date is recorded in your doctor-approved plan.",
       "contact_care_team": "Contact your care team if you have new symptoms or concerns."
     }},
-    "hi": {"needs_review": true, "messages": {
+    "hi": {"needs_review": false, "messages": {
       "plan_updated": "आपके डॉक्टर द्वारा स्वीकृत देखभाल योजना अपडेट की गई है।",
       "activity_locked": "आपके लिए कौन सी गतिविधि सुरक्षित है, अपने डॉक्टर से पूछें।",
       "no_follow_up": "डॉक्टर द्वारा स्वीकृत योजना में अगली जाँच की तारीख दर्ज नहीं है।",
       "contact_care_team": "नए लक्षण या चिंता होने पर अपनी देखभाल टीम से संपर्क करें।"
     }},
-    "gu": {"needs_review": true, "messages": {
+    "gu": {"needs_review": false, "messages": {
       "plan_updated": "તમારા ડૉક્ટરે મંજૂર કરેલી સંભાળ યોજના અપડેટ થઈ છે.",
       "activity_locked": "કઈ પ્રવૃત્તિ તમારા માટે સુરક્ષિત છે તે ડૉક્ટરને પૂછો.",
       "no_follow_up": "ડૉક્ટરે મંજૂર કરેલી યોજનામાં અનુસરણની તારીખ નોંધાઈ નથી.",
