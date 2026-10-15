@@ -202,6 +202,7 @@ test('CarePlanDraftTable renders group headers, badges, and citation markers mat
   assert.match(html, /Safety policy/);
   assert.match(html, /href="#care-plan-evidence-opt-a-row-1"/);
   assert.match(html, /href="#care-plan-evidence-opt-a-row-2"/);
+  assert.match(html, /Template text, no citation/);
   assert.match(html, /\d+ of 12 sections need clinician input/);
 });
 
@@ -221,14 +222,21 @@ test('CarePlanEvidenceTable numbers passages [1], [2] in display order', () => {
 });
 
 test('review save disabled reason mirrors real gate conditions', () => {
-  assert.equal(isReviewSaveDisabled({ busy: false, generating: false, selectedOption: '', draftStale: false }), false);
-  assert.equal(reviewSaveDisabledReason({ busy: true, generating: false, selectedOption: '', draftStale: false }), 'Saving in progress');
-  assert.equal(reviewSaveDisabledReason({ busy: false, generating: true, selectedOption: '', draftStale: false }), 'Wait for draft generation to finish');
+  const base = { busy: false, generating: false, selectedOption: '', draftStale: false, approved: false };
+  assert.equal(isReviewSaveDisabled(base), false);
+  assert.equal(reviewSaveDisabledReason({ ...base, busy: true }), 'Saving in progress');
+  assert.equal(reviewSaveDisabledReason({ ...base, generating: true }), 'Wait for draft generation to finish');
   assert.equal(
-    reviewSaveDisabledReason({ busy: false, generating: false, selectedOption: 'opt-a', draftStale: true }),
+    reviewSaveDisabledReason({ ...base, selectedOption: 'opt-a', draftStale: true }),
     'Generate and apply a new draft — clinical context changed',
   );
-  assert.equal(reviewSaveDisabledReason({ busy: false, generating: false, selectedOption: 'opt-a', draftStale: false }), '');
+  assert.equal(
+    reviewSaveDisabledReason({ ...base, selectedOption: 'opt-a', approved: false }),
+    'Tick approval to save',
+  );
+  assert.equal(isReviewSaveDisabled({ ...base, selectedOption: 'opt-a', approved: false }), true);
+  assert.equal(isReviewSaveDisabled({ ...base, selectedOption: 'opt-a', approved: true }), false);
+  assert.equal(reviewSaveDisabledReason({ ...base, selectedOption: 'opt-a', approved: true }), '');
 });
 
 test('numeric 0 with && renders stray 0; ternary fix does not', () => {
@@ -239,4 +247,7 @@ test('numeric 0 with && renders stray 0; ternary fix does not', () => {
   const panelSource = fs.readFileSync(path.resolve(__dirname, '../src/components/DoctorReviewPanel.tsx'), 'utf8');
   assert.match(panelSource, /c\.urgent\s*\?/);
   assert.doesNotMatch(panelSource, /\{c\.urgent\s*&&/);
+  const cardSource = fs.readFileSync(path.resolve(__dirname, '../src/components/CaseResultCard.tsx'), 'utf8');
+  assert.match(cardSource, /role === 'doctor' && c\.urgent \?/);
+  assert.doesNotMatch(cardSource, /role === 'doctor' && c\.urgent &&/);
 });

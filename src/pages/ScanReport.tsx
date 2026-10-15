@@ -92,7 +92,7 @@ export default function ScanReport() {
         </div>
       </header>
 
-      {report.urgent && <div className="scan-urgent">{hi ? 'शीघ्र डॉक्टर समीक्षा के लिए चिह्नित' : 'Flagged for prompt doctor review'} <span>{hi ? 'यह निदान नहीं है' : 'This is not a diagnosis'}</span></div>}
+      {report.urgent ? <div className="scan-urgent">{hi ? 'शीघ्र डॉक्टर समीक्षा के लिए चिह्नित' : 'Flagged for prompt doctor review'} <span>{hi ? 'यह निदान नहीं है' : 'This is not a diagnosis'}</span></div> : null}
 
       <section className="scan-visual-section">
         <div className="scan-section-heading"><span>01</span><div><h2>{hi ? 'मॉडल ने क्या देखा' : 'What the model looked at'}</h2><p>{hi ? 'स्लाइडर को खींचकर मूल छवि और एआई ध्यान दृश्य की तुलना करें।' : 'Drag the slider to compare the original image with the AI attention view.'}</p></div></div>

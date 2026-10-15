@@ -373,11 +373,11 @@ export default function CaseResultCard({
               {role === 'doctor' && onReview && c.status !== 'Pending' && (
                 <button className="button" onClick={onReview}>Update review and care plan</button>
               )}
-              {role === 'doctor' && c.urgent && (
+              {role === 'doctor' && c.urgent ? (
                 <a className="button primary call-btn" href={`tel:${c.patient_mobile}`}>
                   📞 Call Patient (Urgent)
                 </a>
-              )}
+              ) : null}
             </div>
           </div>
         </div>

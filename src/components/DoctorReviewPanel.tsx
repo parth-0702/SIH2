@@ -135,7 +135,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
   }, [doctorGrade]);
 
   const configParse = useMemo(() => parseConfigDraft(configDraft), [configDraft]);
-  const saveGate = { busy, generating, selectedOption, draftStale };
+  const saveGate = { busy, generating, selectedOption, draftStale, approved };
   const saveDisabled = isReviewSaveDisabled(saveGate);
   const saveDisabledReason = reviewSaveDisabledReason(saveGate);
   const enabledFeatures = FEATURE_KEYS.filter(key => configForm.features[key]);
@@ -337,9 +337,9 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
                   <option value="urgent">Urgent</option>
                 </select>
               </label>
-              <label className="dash-label span-2">
-                Glucose contexts
-                <div className="admin-check-grid" style={{ marginTop: 8 }}>
+              <div className="care-plan-check-field span-2">
+                <span className="care-plan-check-legend">Glucose contexts</span>
+                <div className="admin-check-grid" role="group" aria-label="Glucose contexts">
                   {GLUCOSE_CONTEXTS.map(ctx => (
                     <label key={ctx} className="admin-check">
                       <input
@@ -352,14 +352,14 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
                             : configForm.glucoseContexts.filter(item => item !== ctx),
                         })}
                       />
-                      {ctx}
+                      <span>{ctx}</span>
                     </label>
                   ))}
                 </div>
-              </label>
-              <label className="dash-label span-2">
-                Hidden tabs
-                <div className="admin-check-grid" style={{ marginTop: 8 }}>
+              </div>
+              <div className="care-plan-check-field span-2">
+                <span className="care-plan-check-legend">Hidden tabs</span>
+                <div className="admin-check-grid" role="group" aria-label="Hidden tabs">
                   {HIDDEN_TAB_OPTIONS.map(tab => (
                     <label key={tab} className="admin-check">
                       <input
@@ -372,11 +372,11 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
                             : configForm.hiddenTabs.filter(item => item !== tab),
                         })}
                       />
-                      {tab}
+                      <span>{tab}</span>
                     </label>
                   ))}
                 </div>
-              </label>
+              </div>
             </div>
           </fieldset>
 

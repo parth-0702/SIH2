@@ -25,7 +25,9 @@ function citationMarkers(
   const nums = row.citationIds
     .map(id => sourceIndex.get(id))
     .filter((n): n is number => typeof n === 'number');
-  if (!nums.length) return <span className="care-plan-muted">—</span>;
+  if (!nums.length) {
+    return <span className="care-plan-muted">Template text, no citation</span>;
+  }
   return (
     <span className="care-plan-cite-list">
       {nums.map(n => (
