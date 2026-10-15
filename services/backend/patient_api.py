@@ -126,7 +126,7 @@ def _send_mail(email, raw, kind):
     host = os.getenv("SMTP_HOST", "").strip()
     sender = (os.getenv("SMTP_FROM", "") or os.getenv("SENDGRID_FROM", "")).strip()
     app_url = (os.getenv("PATIENT_APP_LINK", "") or "netrascreen://patient").strip()
-    username = os.getenv("SMTP_USERNAME", "").strip()
+    username = (os.getenv("SMTP_USERNAME") or os.getenv("SMTP_USER", "")).strip()
     password = os.getenv("SMTP_PASSWORD", "").strip()
     port = int(os.getenv("SMTP_PORT", "587"))
 

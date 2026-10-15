@@ -38,7 +38,7 @@ def _smtp_settings() -> dict:
     return {
         "host": os.getenv("SMTP_HOST", "").strip(),
         "port": int(os.getenv("SMTP_PORT", "587")),
-        "user": os.getenv("SMTP_USER", os.getenv("SMTP_USERNAME", "navixa55@gmail.com")).strip(),
+        "user": (os.getenv("SMTP_USERNAME") or os.getenv("SMTP_USER", "")).strip(),
         "password": os.getenv("SMTP_PASSWORD", "").strip(),
         "from_addr": os.getenv("SMTP_FROM", "navixa55@gmail.com").strip(),
         "use_tls": _env_flag("SMTP_USE_TLS", "true"),
