@@ -4,7 +4,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
-from config import MODEL_PATH
+from ml_config import MODEL_PATH
 
 def main():
     parser = argparse.ArgumentParser()

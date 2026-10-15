@@ -46,13 +46,12 @@ class TestMongoIntegration(unittest.TestCase):
             return
 
         cls.test_db_name = f"netrascreen_test_{uuid.uuid4().hex[:8]}"
-        os.environ["MONGODB_URI"] = TEST_MONGO_URI
-        os.environ["MONGODB_DB_NAME"] = cls.test_db_name
-
-        from db import get_client, set_test_db, init_db
+        from db import set_test_db, init_db
         from app import app
 
-        cls.mongo_client = get_client()
+        # Discovery imports the backend before this class runs. Never reuse its
+        # process-global (possibly production) client or change runtime settings.
+        cls.mongo_client = MongoClient(TEST_MONGO_URI, serverSelectionTimeoutMS=5000)
         cls.test_db = cls.mongo_client[cls.test_db_name]
         set_test_db(cls.test_db)
         init_db(cls.test_db)
@@ -71,7 +70,10 @@ class TestMongoIntegration(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         if hasattr(cls, "mongo_client") and hasattr(cls, "test_db_name"):
+            from db import set_test_db
+            set_test_db(None)
             cls.mongo_client.drop_database(cls.test_db_name)
+            cls.mongo_client.close()
 
     @classmethod
     def seed_test_accounts(cls):

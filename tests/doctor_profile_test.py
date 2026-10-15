@@ -1,35 +1,29 @@
 """Profile persistence and routing integration, using an isolated database."""
 import os
 import sys
-import uuid
-from types import SimpleNamespace
 import unittest
 from pathlib import Path
 
-scratch = SimpleNamespace(name=str(Path(__file__).resolve().parents[1] / "tmp" / ("profile-test-" + uuid.uuid4().hex)))
-Path(scratch.name).mkdir(parents=True)
-os.environ["DB_PATH"] = str(Path(scratch.name) / "profile.db")
-os.environ["UPLOAD_DIR"] = str(Path(scratch.name) / "uploads")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services/backend"))
 from app import app
 from auth import make_token
-from db import db, init_db
+from db import init_db, set_test_db
+import mongomock
 from routing import assign_doctor
 
 
 class DoctorProfileTest(unittest.TestCase):
     def setUp(self):
-        init_db()
-        with db() as conn:
-            conn.execute("DELETE FROM case_events")
-            conn.execute("DELETE FROM cases")
-            conn.execute("DELETE FROM users")
-            for uid, role, lat in [(1, 'doctor', 0), (2, 'doctor', 1), (3, 'health_worker', 0)]:
-                conn.execute("INSERT INTO users(id,name,username,password,role,place_name,latitude,longitude) VALUES(?,?,?,?,?,?,?,?)",
-                             (uid, f'Person {uid}', f'user{uid}', 'private-hash', role, f'Hospital {uid}', lat, 0))
-            conn.execute("""INSERT INTO cases(id,health_worker_id,assigned_doctor_id,patient_name,
-                         patient_mobile,patient_place,patient_age,image_path)
-                         VALUES('existing',3,1,'Patient','1234567890','Centre',40,'test.png')""")
+        self.db = mongomock.MongoClient().doctor_profile_test
+        set_test_db(self.db)
+        self.addCleanup(set_test_db, None)
+        init_db(self.db)
+        for uid, role, lat in [(1, 'doctor', 0), (2, 'doctor', 1), (3, 'health_worker', 0)]:
+            self.db.users.insert_one(dict(id=uid, name=f'Person {uid}', username=f'user{uid}', password='private-hash',
+                role=role, place_name=f'Hospital {uid}', city='', latitude=lat, longitude=0))
+        self.db.cases.insert_one(dict(id='existing', health_worker_id=3, assigned_doctor_id=1,
+            patient_name='Patient', patient_mobile='1234567890', patient_place='Centre', patient_age=40,
+            image_path='test.png', status='Pending'))
         self.client = app.test_client()
         self.headers = {'Authorization': f'Bearer {make_token(1, "doctor")}'}
         self.profile = dict(name='Dr. Updated', place_name='New Hospital', city='New City', region='New State',
@@ -53,10 +47,9 @@ class DoctorProfileTest(unittest.TestCase):
         self.assertEqual(result.json['role'], 'doctor')
         self.assertEqual(assign_doctor(0, 0)[0], 2)
         self.assertEqual(self.client.get('/api/me', headers=self.headers).json['city'], 'New City')
-        with db() as conn:
-            self.assertEqual(conn.execute("SELECT assigned_doctor_id FROM cases WHERE id='existing'").fetchone()[0], 1)
-            self.assertEqual(conn.execute('SELECT name FROM users WHERE id=2').fetchone()[0], 'Person 2')
-            self.assertEqual(conn.execute('SELECT username FROM users WHERE id=1').fetchone()[0], 'user1')
+        self.assertEqual(self.db.cases.find_one({'id': 'existing'})['assigned_doctor_id'], 1)
+        self.assertEqual(self.db.users.find_one({'id': 2})['name'], 'Person 2')
+        self.assertEqual(self.db.users.find_one({'id': 1})['username'], 'user1')
 
     def test_invalid_updates_are_atomic(self):
         invalid = [('latitude', 91), ('longitude', -181), ('latitude', True), ('latitude', float('nan')),
@@ -70,11 +63,10 @@ class DoctorProfileTest(unittest.TestCase):
         self.assertEqual(self.client.put('/api/doc/profile', headers=self.headers, json=[]).status_code, 400)
 
     def test_migration_is_repeatable_and_keeps_data(self):
-        init_db()
-        init_db()
-        with db() as conn:
-            self.assertEqual(conn.execute('SELECT COUNT(*) FROM users').fetchone()[0], 3)
-            self.assertEqual(conn.execute('SELECT city FROM users WHERE id=1').fetchone()[0], '')
+        init_db(self.db)
+        init_db(self.db)
+        self.assertEqual(self.db.users.count_documents({}), 3)
+        self.assertEqual(self.db.users.find_one({'id': 1})['city'], '')
 
 
 if __name__ == '__main__':

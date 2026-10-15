@@ -276,12 +276,13 @@ class _GateState extends State<Gate> {
               }
               claimToken = null;
             }
-            if (mounted)
+            if (mounted) {
               setState(() {
                 signedIn = true;
                 activationToken = null;
                 resetToken = null;
               });
+            }
           },
         );
 }
@@ -726,11 +727,12 @@ String _planLabel(String key) {
 
 String _planValue(dynamic value) {
   if (value is List) return value.map((item) => '$item').join(' • ');
-  if (value is Map)
+  if (value is Map) {
     return value.entries
         .where((entry) => entry.key != 'schema_version')
         .map((entry) => '${_planLabel('${entry.key}')}: ${entry.value}')
         .join('\n');
+  }
   return '$value';
 }
 
@@ -1109,7 +1111,9 @@ class _EyePageState extends State<EyePage> {
                     'Doctor’s eye check: grade ${row['doctor_grade']}',
                     style: const TextStyle(fontSize: 20, color: navy),
                   ),
-                  Text('Computer check: grade ${row['ai_grade']} (not a diagnosis)'),
+                  Text(
+                    'Computer check: grade ${row['ai_grade']} (not a diagnosis)',
+                  ),
                   Text('Decision: ${row['status']}'),
                   if (row['doctor_name'] != null)
                     Text('Reviewed by: ${row['doctor_name']}'),
@@ -1162,11 +1166,20 @@ class _EyePageState extends State<EyePage> {
                                   patientPlanText(item.key, item.value),
                                   style: const TextStyle(height: 1.4),
                                 ),
-                                if (patientPlanText(item.key, item.value) != _planValue(item.value))
+                                if (patientPlanText(item.key, item.value) !=
+                                    _planValue(item.value))
                                   ExpansionTile(
                                     tilePadding: EdgeInsets.zero,
-                                    title: const Text('Original doctor wording', style: TextStyle(fontSize: 13)),
-                                    children: [Align(alignment: Alignment.centerLeft, child: Text(_planValue(item.value)))],
+                                    title: const Text(
+                                      'Original doctor wording',
+                                      style: TextStyle(fontSize: 13),
+                                    ),
+                                    children: [
+                                      Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(_planValue(item.value)),
+                                      ),
+                                    ],
                                   ),
                               ],
                             ),
@@ -1254,10 +1267,11 @@ class _RecordsPageState extends State<RecordsPage> {
       await widget.api.deleteEntry(kind, '${row['id']}');
       if (mounted) setState(() => refresh++);
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('$e')));
+      }
     }
   }
 
@@ -1358,21 +1372,24 @@ class _RecordsPageState extends State<RecordsPage> {
             key: ValueKey('$kind:$refresh'),
             future: widget.api.entries(kind),
             builder: (context, snapshot) {
-              if (snapshot.hasError)
+              if (snapshot.hasError) {
                 return CardBlock(
                   child: Text('Could not load entries: ${snapshot.error}'),
                 );
-              if (!snapshot.hasData)
+              }
+              if (!snapshot.hasData) {
                 return Center(
                   child: NetraLoader(
                     label: widget.configRepo.tr('loading_records'),
                     compact: true,
                   ),
                 );
-              if (snapshot.data!.isEmpty)
+              }
+              if (snapshot.data!.isEmpty) {
                 return CardBlock(
                   child: Text(widget.configRepo.tr('no_entries')),
                 );
+              }
               return Column(
                 children: [
                   if (kind == 'glucose' || kind == 'hba1c' || kind == 'steps')
@@ -1497,10 +1514,11 @@ class _HealthConnectCardState extends State<HealthConnectCard>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed)
+    if (state == AppLifecycleState.resumed) {
       setState(() {
         readiness = HealthConnectSetup.isReady().catchError((_) => false);
       });
+    }
   }
 
   @override
@@ -1611,8 +1629,9 @@ class PendingCard extends StatelessWidget {
     key: ValueKey('pending:$refresh'),
     future: api.pendingEntries(),
     builder: (context, snapshot) {
-      if (!snapshot.hasData || snapshot.data!.isEmpty)
+      if (!snapshot.hasData || snapshot.data!.isEmpty) {
         return const SizedBox.shrink();
+      }
       final items = snapshot.data!;
       return CardBlock(
         child: Column(
@@ -2052,7 +2071,9 @@ class _ActivityPageState extends State<ActivityPage> {
                   else
                     Text(widget.configRepo.tr('insufficient_information')),
                   if ('${plan['activity_restrictions'] ?? ''}'.isNotEmpty)
-                    Text('Exercise safety: ${patientPlanText('activity_restrictions', plan['activity_restrictions'])}'),
+                    Text(
+                      'Exercise safety: ${patientPlanText('activity_restrictions', plan['activity_restrictions'])}',
+                    ),
                   if (activities.any(
                     (x) => x.toLowerCase().contains('chair stand'),
                   )) ...[
@@ -2089,23 +2110,26 @@ class _ActivityPageState extends State<ActivityPage> {
             FutureBuilder(
               future: widget.api.entries('exercise'),
               builder: (context, records) {
-                if (records.hasError)
+                if (records.hasError) {
                   return CardBlock(
                     child: Text(
                       'Exercise history unavailable: ${records.error}',
                     ),
                   );
-                if (!records.hasData)
+                }
+                if (!records.hasData) {
                   return const Center(
                     child: NetraLoader(
                       label: 'Loading sessions…',
                       compact: true,
                     ),
                   );
-                if (records.data!.isEmpty)
+                }
+                if (records.data!.isEmpty) {
                   return const CardBlock(
                     child: Text('No exercise sessions recorded yet.'),
                   );
+                }
                 return CardBlock(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -2145,14 +2169,16 @@ class ProgressCard extends StatelessWidget {
   Widget build(BuildContext context) => FutureBuilder(
     future: api.summary(),
     builder: (context, snapshot) {
-      if (snapshot.hasError)
+      if (snapshot.hasError) {
         return CardBlock(
           child: Text('Progress unavailable: ${snapshot.error}'),
         );
-      if (!snapshot.hasData)
+      }
+      if (!snapshot.hasData) {
         return const CardBlock(
           child: NetraLoader(label: 'Loading progress…', compact: true),
         );
+      }
       final data = snapshot.data!;
       final observed =
           data['patient_entered_observations'] as Map<String, dynamic>;
@@ -2324,8 +2350,9 @@ class ProfilePage extends StatelessWidget {
                   DropdownMenuItem(value: 'gu', child: Text('Gujarati')),
                 ],
                 onChanged: (value) {
-                  if (value != null)
+                  if (value != null) {
                     configRepo.savePreferences(language: value);
+                  }
                 },
               ),
               const SizedBox(height: 12),
@@ -2348,8 +2375,9 @@ class ProfilePage extends StatelessWidget {
                   ),
                 ],
                 onChanged: (value) {
-                  if (value != null)
+                  if (value != null) {
                     configRepo.savePreferences(textScale: value);
+                  }
                 },
               ),
               SwitchListTile(
@@ -2423,10 +2451,11 @@ class ProfilePage extends StatelessWidget {
                 ),
               );
             } catch (e) {
-              if (context.mounted)
+              if (context.mounted) {
                 ScaffoldMessenger.of(
                   context,
                 ).showSnackBar(SnackBar(content: Text('$e')));
+              }
             }
           },
           child: const Text('View and copy my data export'),
@@ -2455,7 +2484,7 @@ class ProfilePage extends StatelessWidget {
             if (approved != true) return;
             try {
               final result = await api.requestDeletion();
-              if (context.mounted)
+              if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(
@@ -2463,11 +2492,13 @@ class ProfilePage extends StatelessWidget {
                     ),
                   ),
                 );
+              }
             } catch (e) {
-              if (context.mounted)
+              if (context.mounted) {
                 ScaffoldMessenger.of(
                   context,
                 ).showSnackBar(SnackBar(content: Text('$e')));
+              }
             }
           },
           child: const Text('Request account deletion'),

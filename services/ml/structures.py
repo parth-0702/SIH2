@@ -4,7 +4,7 @@ import io
 from functools import lru_cache
 import numpy as np
 from PIL import Image
-from config import VESSEL_MODEL_PATH, LESION_MODEL_PATH
+from ml_config import VESSEL_MODEL_PATH, LESION_MODEL_PATH
 from safety import finite, sha256_file
 
 @lru_cache(maxsize=4)

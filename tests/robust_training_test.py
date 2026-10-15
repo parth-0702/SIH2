@@ -119,7 +119,7 @@ class RobustTrainingTests(unittest.TestCase):
 
             with patch('torchvision.models.efficientnet_b4', side_effect=lambda **kw: TinyModel()), \
                  patch('train.select_device', return_value=torch.device('cpu')), \
-                 patch('config.IMAGE_SIZE', (16, 16)):
+                 patch('ml_config.IMAGE_SIZE', (16, 16)):
                 with patch('train_robust.atomic_save', side_effect=interrupted):
                     with self.assertRaises(InterruptedError):
                         train_robust.fit(args, splits, {}, 0)

@@ -100,7 +100,7 @@ def _fit(records, epochs, batch_size, lr, output, holdout_fraction, resume=None,
     from PIL import Image
     from torch import nn
     from torch.utils.data import DataLoader, Dataset
-    from config import CLASS_LABELS
+    from ml_config import CLASS_LABELS
     from evaluate import classification
     from inference import build_classifier, build_transforms
     device = select_device()
@@ -217,7 +217,7 @@ def _fit(records, epochs, batch_size, lr, output, holdout_fraction, resume=None,
 
 
 def main():
-    from config import MODEL_PATH
+    from ml_config import MODEL_PATH
     parser = argparse.ArgumentParser(description='Train the existing EfficientNet-B4 DR classifier.')
     parser.add_argument('--dataset', choices=['aptos2019', 'idrid', 'drive', 'messidor2'], required=True)
     parser.add_argument('--root', type=Path)

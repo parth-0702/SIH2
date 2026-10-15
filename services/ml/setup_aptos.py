@@ -8,7 +8,7 @@ import json
 import sys
 from pathlib import Path
 
-from config import DATA_ROOT
+from ml_config import DATA_ROOT
 from datasets import snapshot, validate
 
 

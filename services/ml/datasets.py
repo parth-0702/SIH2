@@ -3,7 +3,7 @@ import csv
 import json
 from pathlib import Path
 from PIL import Image, UnidentifiedImageError
-from config import CLASS_LABELS, DATA_ROOT
+from ml_config import CLASS_LABELS, DATA_ROOT
 from safety import dataset_identity, sha256_file
 
 NAMES = ('aptos2019', 'idrid', 'drive', 'messidor2')
@@ -499,7 +499,7 @@ def presence():
         'vesselModel': 'MISSING',
         'lesionModel': 'MISSING',
     }
-    from config import LESION_MODEL_PATH, MODEL_PATH, VESSEL_MODEL_PATH
+    from ml_config import LESION_MODEL_PATH, MODEL_PATH, VESSEL_MODEL_PATH
     assets['drModel'] = 'AVAILABLE' if Path(MODEL_PATH).is_file() else 'MISSING'
     assets['vesselModel'] = 'AVAILABLE' if VESSEL_MODEL_PATH.is_file() else 'MISSING'
     assets['lesionModel'] = 'AVAILABLE' if LESION_MODEL_PATH.is_file() else 'MISSING'

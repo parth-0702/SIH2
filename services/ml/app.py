@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from safety import finite
 from gradcam import explain, render_attention_overlay
 from quality import assess
-from config import MODEL_PATH, REFERABLE_CLASSES, CLASS_LABELS, HOST, PORT
+from ml_config import MODEL_PATH, REFERABLE_CLASSES, CLASS_LABELS, HOST, PORT
 
 app = FastAPI(title="RetinaAI optional model service")
 inference_lock = Lock()

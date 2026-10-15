@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'services' / 'ml'))
 from PIL import Image
-from config import CLASS_LABELS, REFERABLE_CLASSES
+from ml_config import CLASS_LABELS, REFERABLE_CLASSES
 from datasets import snapshot, validate, discover
 from quality import assess
 from structures import analyze

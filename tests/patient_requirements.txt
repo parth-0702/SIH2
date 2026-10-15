@@ -1,1 +1,4 @@
 mongomock>=4.3,<5
+# Full discovery also exercises isolated ML training/inference contracts.
+-r ../services/backend/requirements.txt
+-r ../services/ml/requirements.txt

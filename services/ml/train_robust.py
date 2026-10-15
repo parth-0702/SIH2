@@ -141,7 +141,7 @@ def fit(args, splits, info, dedupe):
     from torch.utils.data import DataLoader, Dataset
     from torchvision import transforms
     from torchvision.models import efficientnet_b4, EfficientNet_B4_Weights
-    from config import IMAGE_SIZE, NORMALIZE_MEAN, NORMALIZE_STD, CLASS_LABELS
+    from ml_config import IMAGE_SIZE, NORMALIZE_MEAN, NORMALIZE_STD, CLASS_LABELS
     from inference import build_transforms
     from train import select_device
 

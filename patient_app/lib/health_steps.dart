@@ -74,16 +74,18 @@ class HealthSteps {
       );
     }
     final allowed = await source.authorizeRead();
-    if (!allowed)
+    if (!allowed) {
       throw ApiException(
         'Health Connect permission denied. Enter your steps manually.',
         0,
       );
+    }
     final localNow = clock();
     final midnight = DateTime(localNow.year, localNow.month, localNow.day);
     final count = await source.total(midnight, localNow);
-    if (count == null)
+    if (count == null) {
       throw ApiException('No step total is available today.', 0);
+    }
     final synced = await api.addEntry('steps', {
       'client_id': healthConnectClientId(localNow),
       'recorded_at': midnight.toUtc().toIso8601String(),

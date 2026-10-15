@@ -22,7 +22,7 @@ from torchvision.models import efficientnet_b4
 from PIL import Image
 from typing import Dict, Any, Tuple
 
-from config import (
+from ml_config import (
     MODEL_PATH,
     IMAGE_SIZE,
     NORMALIZE_MEAN,

@@ -51,24 +51,8 @@ def dataset_identity(records, name):
 
 
 def resume_contract(records, holdout, dataset, epochs, batch_size, lr, seed):
-    # Prefer ML CLASS_LABELS; fall back when a different config module (backend GRADE_LABELS)
-    # was already imported as "config" during unittest discovery.
-    try:
-        from config import CLASS_LABELS, IMAGE_SIZE, NORMALIZE_MEAN, NORMALIZE_STD
-    except ImportError:
-        from config import GRADE_LABELS as CLASS_LABELS
-        import importlib.util
-        from pathlib import Path
-        spec = importlib.util.spec_from_file_location(
-            "netrascreen_ml_config",
-            Path(__file__).resolve().parent / "config.py",
-        )
-        ml_config = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(ml_config)
-        IMAGE_SIZE = ml_config.IMAGE_SIZE
-        NORMALIZE_MEAN = ml_config.NORMALIZE_MEAN
-        NORMALIZE_STD = ml_config.NORMALIZE_STD
-        CLASS_LABELS = getattr(ml_config, "CLASS_LABELS", CLASS_LABELS)
+    # Preserve the incoming collision fix through a single explicit ML namespace.
+    from ml_config import CLASS_LABELS, IMAGE_SIZE, NORMALIZE_MEAN, NORMALIZE_STD
     return {'schema': 1, 'trainingData': dataset_identity(records, dataset),
             'holdoutData': dataset_identity(holdout, dataset) if holdout else None,
             'classes': list(CLASS_LABELS.values()), 'model': 'efficientnet_b4:dropout=0.4:outputs=5',

@@ -24,8 +24,10 @@ String patientPlanText(String key, dynamic value) {
   if (key == 'activity_clearance') {
     return switch (value) {
       'none' => 'Your doctor has not given permission to exercise yet.',
-      'limited' => 'Only do the activities your doctor has allowed, within the limits in your plan.',
-      'approved' => 'Follow the activities and limits your doctor approved below.',
+      'limited' =>
+        'Only do the activities your doctor has allowed, within the limits in your plan.',
+      'approved' =>
+        'Follow the activities and limits your doctor approved below.',
       _ => '$value',
     };
   }
@@ -37,14 +39,21 @@ String patientPlanText(String key, dynamic value) {
         .join('\n');
   }
   // Do not translate prescriptions, doses, measurements or free-text doctor notes.
-  if (!{'clinical_findings', 'activity_restrictions', 'precautions', 'glucose_instructions', 'nutrition_guidance'}.contains(key)) {
+  if (!{
+    'clinical_findings',
+    'activity_restrictions',
+    'precautions',
+    'glucose_instructions',
+    'nutrition_guidance',
+  }.contains(key)) {
     return '$value';
   }
   var text = '$value';
   const explanations = {
     'Valsalva': 'holding your breath while pushing or straining',
     'retinal hemorrhage': 'bleeding at the back of the eye',
-    'retinal detachment': 'the light-sensitive layer at the back of the eye coming loose',
+    'retinal detachment':
+        'the light-sensitive layer at the back of the eye coming loose',
     'contraindications': 'health reasons an activity may be unsafe',
     'clinician': 'doctor or care professional',
     'glycemic': 'blood sugar',
@@ -53,7 +62,10 @@ String patientPlanText(String key, dynamic value) {
     'cardiovascular': 'heart and blood vessel',
   };
   for (final entry in explanations.entries) {
-    text = text.replaceAll(RegExp('\\b${RegExp.escape(entry.key)}\\b', caseSensitive: false), entry.value);
+    text = text.replaceAll(
+      RegExp('\\b${RegExp.escape(entry.key)}\\b', caseSensitive: false),
+      entry.value,
+    );
   }
   return text;
 }
