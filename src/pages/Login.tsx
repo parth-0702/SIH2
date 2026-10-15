@@ -33,6 +33,9 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
   { label: 'Dr. Sunita Patel — Warangal (Warangal Eye Care)', username: 'sunita.doc', password: 'Netra@Doc2', role: 'doctor' },
   { label: 'Dr. Mohammed Irfan — Nalgonda (District Eye Hospital)', username: 'irfan.doc', password: 'Netra@Doc3', role: 'doctor' },
   { label: 'Dr. Kavitha Reddy — Karimnagar (Retina Clinic)', username: 'kavitha.doc', password: 'Netra@Doc4', role: 'doctor' },
+
+  // Administrator
+  { label: 'Netra Admin — Platform operations', username: 'admin', password: 'Netra@Admin1', role: 'admin' },
 ];
 
 export default function Login() {

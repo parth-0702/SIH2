@@ -1,8 +1,20 @@
 """
-seed.py — Populate MongoDB Atlas with standard demo/competition accounts.
-Run explicitly when desired: python seed.py
-Preserves stable integer IDs and updates credentials idempotently.
+seed.py — Populate MongoDB with standard demo/competition accounts.
+Uses MONGODB_URI from the environment (prefer a local mongodb:// URI).
+
+Run explicitly when desired:
+  services/backend/.venv/Scripts/python services/backend/seed.py
+
+Preserves stable integer IDs. Re-runs are idempotent: existing usernames are
+left unchanged (no duplicates, no password rewrites).
+
+Admin password: SEED_ADMIN_PASSWORD (default Netra@Admin1). Username is `admin`
+(named login like other demos); numeric id remains 99.
+
+After seeding, import unvalidated care-template drafts as the admin actor:
+  services/backend/.venv/Scripts/python services/backend/seed_templates.py --actor-id 99 --confirm
 """
+import os
 import sys
 import datetime
 from pathlib import Path
@@ -11,6 +23,8 @@ import bcrypt
 sys.path.insert(0, str(Path(__file__).parent))
 
 from db import init_db, get_db
+
+DEFAULT_ADMIN_PASSWORD = "Netra@Admin1"
 
 HEALTH_WORKERS = [
     {
@@ -229,59 +243,101 @@ DOCTORS = [
     },
 ]
 
+def _admin_accounts():
+    """Admin login is named `admin` (same convention as priya.hw / arjun.doc); id 99."""
+    password = (os.getenv("SEED_ADMIN_PASSWORD") or DEFAULT_ADMIN_PASSWORD).strip() or DEFAULT_ADMIN_PASSWORD
+    return [
+        {
+            "id": 99,
+            "name": "Netra Admin",
+            "username": "admin",
+            "password": password,
+            "place_name": "Netra-Screen Operations",
+            "latitude": 23.0225,
+            "longitude": 72.5714,
+            "city": "Ahmedabad",
+            "region": "Gujarat",
+            "specialty": "Platform Administration",
+            "contact_phone": "+91 9876543299",
+        },
+    ]
+
+
+def _refuse_atlas_seed():
+    """Block accidental writes to Atlas unless explicitly allowed."""
+    uri = (os.getenv("MONGODB_URI") or "").strip().lower()
+    allow = (os.getenv("ALLOW_ATLAS_SEED") or "").strip().lower() in ("1", "true", "yes")
+    # Build Atlas SRV scheme without embedding the full URI prefix in source.
+    atlas_scheme = "mongodb+" + "srv" + "://"
+    if uri.startswith(atlas_scheme) and not allow:
+        print(
+            "Refusing to seed MongoDB Atlas (cloud SRV URI). "
+            "Set MONGODB_URI to a local mongodb:// host, or set ALLOW_ATLAS_SEED=1 to override."
+        )
+        sys.exit(1)
+
+
+def _ensure_user(db, user, role):
+    """Insert once. Existing username or id is left unchanged (idempotent)."""
+    by_username = db.users.find_one({"username": user["username"]})
+    if by_username:
+        print(f"  (skip existing) {user['username']}  id={by_username.get('id')}")
+        return False
+    by_id = db.users.find_one({"id": user["id"]})
+    if by_id:
+        print(
+            f"  (skip existing id) id={user['id']} already username={by_id.get('username')}"
+        )
+        return False
+
+    hashed = bcrypt.hashpw(user["password"].encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    doc = dict(user)
+    doc["password"] = hashed
+    doc["role"] = role
+    doc["created_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    db.users.insert_one(doc)
+    print(f"  ID       : {user['id']}")
+    print(f"  Name     : {user['name']}")
+    print(f"  Username : {user['username']}")
+    print(f"  Password : {user['password']}")
+    print(f"  Place    : {user['place_name']}")
+    print()
+    return True
+
 
 def seed():
+    _refuse_atlas_seed()
     init_db()
     db = get_db()
 
     print("\n" + "=" * 60)
-    print("  NETRA-SCREEN DEMO CREDENTIALS (MONGODB ATLAS)")
+    print("  NETRA-SCREEN DEMO CREDENTIALS (MONGODB)")
     print("=" * 60)
 
+    created = 0
     print("\n  HEALTH WORKERS")
     print("  " + "-" * 40)
     for u in HEALTH_WORKERS:
-        hashed = bcrypt.hashpw(u["password"].encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
-        doc = dict(u)
-        doc["password"] = hashed
-        doc["role"] = "health_worker"
-        doc["created_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        if _ensure_user(db, u, "health_worker"):
+            created += 1
 
-        db.users.update_one(
-            {"username": u["username"]},
-            {"$set": doc},
-            upsert=True,
-        )
-        print(f"  ID       : {u['id']}")
-        print(f"  Name     : {u['name']}")
-        print(f"  Username : {u['username']}")
-        print(f"  Password : {u['password']}")
-        print(f"  Place    : {u['place_name']}")
-        print()
-
-    print("  DOCTORS")
+    print("\n  DOCTORS")
     print("  " + "-" * 40)
     for u in DOCTORS:
-        hashed = bcrypt.hashpw(u["password"].encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
-        doc = dict(u)
-        doc["password"] = hashed
-        doc["role"] = "doctor"
-        doc["created_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        if _ensure_user(db, u, "doctor"):
+            created += 1
 
-        db.users.update_one(
-            {"username": u["username"]},
-            {"$set": doc},
-            upsert=True,
-        )
-        print(f"  ID       : {u['id']}")
-        print(f"  Name     : {u['name']}")
-        print(f"  Username : {u['username']}")
-        print(f"  Password : {u['password']}")
-        print(f"  Place    : {u['place_name']}")
-        print()
+    print("\n  ADMINISTRATORS")
+    print("  " + "-" * 40)
+    for u in _admin_accounts():
+        if _ensure_user(db, u, "admin"):
+            created += 1
 
     print("=" * 60)
     print("  Seeding complete on database:", db.name)
+    print(f"  New accounts created: {created} (existing left unchanged)")
+    print("  Care templates (admin actor 99):")
+    print("    services/backend/.venv/Scripts/python services/backend/seed_templates.py --actor-id 99 --confirm")
     print("=" * 60 + "\n")
 
 
