@@ -12,6 +12,7 @@ import './clinical-workspace.css';
 import './workspace-polish.css';
 import './brand.css';
 import './scan-report.css';
+import './admin.css';
 
 const HealthWorker = lazy(() => import('./pages/HealthWorker'));
 const RetinaViewer = lazy(() => import('./pages/RetinaViewer'));

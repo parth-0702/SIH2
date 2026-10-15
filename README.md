@@ -19,9 +19,27 @@ services/backend/.venv/Scripts/python -m pip install -r services/backend/require
 ```
 
 ### 3. Seed the database (once — prints all demo credentials)
+
+Prefer a **local** MongoDB URI. The seed script refuses Atlas cloud SRV URIs unless `ALLOW_ATLAS_SEED=1`.
+
 ```powershell
+$env:MONGODB_URI = "mongodb://127.0.0.1:27017"
+$env:MONGODB_DB_NAME = "netrascreen"
 services/backend/.venv/Scripts/python services/backend/seed.py
 ```
+
+Admin demo account: username `admin`, password from `SEED_ADMIN_PASSWORD` (default `Netra@Admin1`), numeric id `99`. Re-running seed skips existing usernames (no duplicates).  
+Import unvalidated care-template drafts as that admin:
+```powershell
+services/backend/.venv/Scripts/python services/backend/seed_templates.py --actor-id 99 --confirm
+```
+
+If `mongod` is not running locally:
+```powershell
+# Windows (MongoDB Server installed)
+mongod --dbpath "C:\data\db"
+```
+Unit tests use mongomock / fakes and do not need a live MongoDB.
 
 ### 4. Start the validated local ML service (Terminal 1)
 ```powershell

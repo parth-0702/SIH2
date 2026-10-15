@@ -322,8 +322,32 @@ def public_report(token):
     item = enrich_case(db, doc_to_dict(case))
     mobile = str(item.get("patient_mobile") or "")
     masked_mobile = f"******{mobile[-4:]}" if len(mobile) >= 4 else "Not shown"
+    status = item.get("status")
+
+    # Pending cases: confirm the link is valid but withhold clinical content.
+    if status == "Pending":
+        payload = {
+            "verified": True,
+            "awaiting_doctor_review": True,
+            "report_id": str(item.get("id", ""))[:8].upper(),
+            "patient_name": item.get("patient_name"),
+            "patient_mobile_masked": masked_mobile,
+            "patient_age": item.get("patient_age"),
+            "patient_place": item.get("patient_place"),
+            "submitted_at": item.get("submitted_at"),
+            "updated_at": item.get("updated_at"),
+            "status": "Pending",
+            "message": "This screening is awaiting doctor review. Clinical results are not available yet.",
+            "has_photo": False,
+            "has_heatmap": False,
+        }
+        response = jsonify(payload)
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
     payload = {
         "verified": True,
+        "awaiting_doctor_review": False,
         "report_id": str(item.get("id", ""))[:8].upper(),
         "patient_name": item.get("patient_name"),
         "patient_mobile_masked": masked_mobile,
@@ -332,7 +356,7 @@ def public_report(token):
         "diabetes_duration": item.get("diabetes_duration"),
         "submitted_at": item.get("submitted_at"),
         "updated_at": item.get("updated_at"),
-        "status": item.get("status"),
+        "status": status,
         "urgent": bool(item.get("urgent")),
         "ai_grade": item.get("ai_grade"),
         "ai_confidence": item.get("ai_confidence"),
@@ -367,6 +391,11 @@ def public_report_image(token):
     db, case = public_report_case(token)
     if not case:
         return jsonify({"error": "Report not found"}), 404
+    if case.get("status") == "Pending":
+        return jsonify({
+            "error": "Images are unavailable until a doctor completes the review.",
+            "awaiting_doctor_review": True,
+        }), 409
     image_type = request.args.get("type", "photo")
     file_fields = {"photo": "image_file_id", "heatmap": "heatmap_file_id"}
     if image_type not in file_fields:
@@ -387,6 +416,11 @@ def public_report_pdf(token):
     db, case = public_report_case(token)
     if not case:
         return jsonify({"error": "Report not found"}), 404
+    if case.get("status") == "Pending":
+        return jsonify({
+            "error": "The PDF report is unavailable until a doctor completes the review.",
+            "awaiting_doctor_review": True,
+        }), 409
     case_id = case["id"]
     item = enrich_case(db, doc_to_dict(case))
     photo_res = get_image_from_gridfs(db, file_id=item.get("image_file_id"), case_id=case_id, image_type="photo")

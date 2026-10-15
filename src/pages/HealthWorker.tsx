@@ -42,7 +42,7 @@ export default function HealthWorker() {
   const [enhancementEligible, setEnhancementEligible] = useState(false);
   const [qcIssues, setQcIssues] = useState<string[]>([]);
   const [geocoding, setGeocoding] = useState(false);
-  const [locationMatches, setLocationMatches] = useState<{ display_name: string; token: string; latitude: number; longitude: number }[]>([]);
+  const [locationMatches, setLocationMatches] = useState<{ display_name: string; token: string }[]>([]);
   const [detectingLocation, setDetectingLocation] = useState(false);
   const [photoDecoding, setPhotoDecoding] = useState(false);
   const [qcState, setQcState] = useState<'idle' | 'checking' | 'pass' | 'fail'>('idle');

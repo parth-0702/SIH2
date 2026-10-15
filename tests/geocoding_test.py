@@ -55,6 +55,8 @@ class GeocodingTest(unittest.TestCase):
         self.assertEqual(count, 1)
 
     def test_photon_fallback_when_nominatim_is_unavailable(self):
+        # Use a place name that is not in KNOWN_PLACES so only the remote fallback applies.
+        query = "Unlisted Test Village Gujarat"
         def opener(request, timeout):
             if "nominatim" in request.full_url:
                 raise OSError("primary unavailable")
@@ -62,17 +64,36 @@ class GeocodingTest(unittest.TestCase):
                 "features": [{
                     "geometry": {"coordinates": [69.6669, 23.2419]},
                     "properties": {
-                        "osm_id": 123, "osm_type": "N", "name": "Bhuj",
+                        "osm_id": 123, "osm_type": "N", "name": "Unlisted Test Village",
                         "state": "Gujarat", "country": "India", "countrycode": "IN",
                     },
                 }],
             })
 
-        result = geocoding.search_place("Bhuj", opener=opener)
+        result = geocoding.search_place(query, opener=opener)
         self.assertEqual(len(result), 1)
-        resolved = geocoding.resolve_place_token(result[0]["token"], "Bhuj")
+        self.assertEqual(set(result[0]), {"display_name", "token"})
+        resolved = geocoding.resolve_place_token(result[0]["token"], query)
         self.assertEqual(resolved["provider"], "OpenStreetMap Photon")
         self.assertAlmostEqual(resolved["latitude"], 23.2419)
+
+    def test_reverse_geocode_hides_coordinates_in_response(self):
+        def opener(request, timeout):
+            if "nominatim" in request.full_url:
+                return Response({
+                    "display_name": "Gondal, Rajkot District, Gujarat, India",
+                    "lat": "21.9619",
+                    "lon": "70.7937",
+                })
+            raise OSError("unexpected fallback")
+
+        result = geocoding.reverse_geocode_place(21.9619, 70.7937, opener=opener)
+        self.assertEqual(set(result), {"display_name", "token", "provider"})
+        self.assertNotIn("latitude", result)
+        self.assertNotIn("longitude", result)
+        resolved = geocoding.resolve_place_token(result["token"], result["display_name"])
+        self.assertAlmostEqual(resolved["latitude"], 21.9619)
+        self.assertAlmostEqual(resolved["longitude"], 70.7937)
 
 
 if __name__ == "__main__":

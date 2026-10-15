@@ -2,12 +2,26 @@
 import argparse
 import datetime as dt
 import json
+import os
+import sys
 from pathlib import Path
 
 from config_schema import validate_template
 from db import get_db, init_db
 
 SEED_DIR = Path(__file__).parent / "seed"
+
+
+def _refuse_atlas_seed():
+    uri = (os.getenv("MONGODB_URI") or "").strip().lower()
+    allow = (os.getenv("ALLOW_ATLAS_SEED") or "").strip().lower() in ("1", "true", "yes")
+    atlas_scheme = "mongodb+" + "srv" + "://"
+    if uri.startswith(atlas_scheme) and not allow:
+        print(
+            "Refusing to seed MongoDB Atlas (cloud SRV URI). "
+            "Set MONGODB_URI to a local mongodb:// host, or set ALLOW_ATLAS_SEED=1 to override."
+        )
+        sys.exit(1)
 
 
 def seed(db, actor_id):
@@ -34,9 +48,15 @@ def seed(db, actor_id):
         created += 1
     for language, bundle in catalog["locales"].items():
         for key, value in bundle["messages"].items():
-            db.message_catalog.update_one({"language": language, "key": key, "version": catalog["version"]},
-                {"$setOnInsert": {"text": value, "needs_review": bundle["needs_review"],
-                                  "created_by": actor_id, "created_at": now}}, upsert=True)
+            # Demo seed may approve reviewed locales (needs_review=false in catalog JSON).
+            db.message_catalog.update_one(
+                {"language": language, "key": key, "version": catalog["version"]},
+                {
+                    "$set": {"text": value, "needs_review": bool(bundle["needs_review"])},
+                    "$setOnInsert": {"created_by": actor_id, "created_at": now},
+                },
+                upsert=True,
+            )
     return created
 
 
@@ -47,6 +67,7 @@ if __name__ == "__main__":
     arguments = parser.parse_args()
     if not arguments.confirm:
         parser.error("--confirm is required; nothing was written")
+    _refuse_atlas_seed()
     database = get_db()
     admin = database.users.find_one({"id": arguments.actor_id, "role": "admin"})
     if not admin:

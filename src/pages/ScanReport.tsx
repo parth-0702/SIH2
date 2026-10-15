@@ -30,6 +30,17 @@ export default function ScanReport() {
 
   if (error) return <main className="scan-error"><div className="scan-error-mark">!</div><h1>Report could not be verified</h1><p>{error}</p><small>Check that the complete QR link was opened.</small></main>;
 
+  if (report && (report.awaiting_doctor_review || report.status === 'Pending')) {
+    return (
+      <main className="scan-error" role="status">
+        <div className="scan-error-mark">…</div>
+        <h1>Awaiting doctor review</h1>
+        <p>{report.message || 'This screening is awaiting doctor review. Clinical results are not available yet.'}</p>
+        <small>Report {report.report_id} · {report.patient_name} · submitted {formatDate(report.submitted_at)}</small>
+      </main>
+    );
+  }
+
   if (intro || !report) return (
     <main className="scan-cinematic" aria-live="polite">
       <div className="scan-stars" aria-hidden="true" />
@@ -104,7 +115,7 @@ export default function ScanReport() {
         </article>
         <article className="scan-panel">
           <div className="scan-section-heading compact"><span>03</span><div><h2>{hi ? 'डॉक्टर समीक्षा' : 'Doctor review'}</h2><p>{hi ? 'एआई परिणाम के बाद मानवीय नैदानिक निर्णय।' : 'Human clinical decision following the AI screening output.'}</p></div></div>
-          <div className="scan-doctor-status"><i className={report.status.toLowerCase()}>{report.status === 'Pending' ? '···' : '✓'}</i><div><span>{report.status}</span><strong>{report.doctor_name}</strong><small>{report.doctor_place}</small></div></div>
+          <div className="scan-doctor-status"><i className={report.status.toLowerCase()}>✓</i><div><span>{report.status}</span><strong>{report.doctor_name}</strong><small>{report.doctor_place}</small></div></div>
           {report.doctor_grade != null && <p className="scan-doctor-grade">{hi ? 'डॉक्टर ग्रेड' : 'Doctor grade'} <b>{report.doctor_grade} · {hi ? GRADE_NAMES_HI[report.doctor_grade] : report.doctor_grade_label}</b></p>}
           {report.doctor_note && <blockquote>{report.doctor_note}</blockquote>}
         </article>
