@@ -28,6 +28,14 @@ services:
         value: "90"
       - key: JWT_EXPIRY_HOURS
         value: "12"
+      - key: RAG_ENABLED
+        value: "true"
+      - key: RAG_VECTOR_ENABLED
+        value: "false"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
       - key: PUBLIC_APP_URL
         value: https://netrascreen.vercel.app
       - key: GEOCODING_BASE_URL

@@ -17,6 +17,20 @@ class HealthConnectSetup {
     return health.isHealthConnectAvailable();
   }
 
+  static Future<({bool available, bool granted})> connection() async {
+    final health = Health();
+    await health.configure();
+    final available = await health.isHealthConnectAvailable();
+    final granted =
+        available &&
+        (await health.hasPermissions(
+              [HealthDataType.STEPS],
+              permissions: [HealthDataAccess.READ],
+            ) ==
+            true);
+    return (available: available, granted: granted);
+  }
+
   /// Opens the system Health Connect home on Android 14+ and the install flow
   /// on older Android versions. Returning to the app re-checks availability.
   static Future<void> open() =>
@@ -84,7 +98,10 @@ class HealthSteps {
     final midnight = DateTime(localNow.year, localNow.month, localNow.day);
     final count = await source.total(midnight, localNow);
     if (count == null) {
-      throw ApiException('No step total is available today.', 0);
+      throw ApiException(
+        'No steps are available from Health Connect today. In your phone health app, enable sharing steps with Health Connect, then return and import again. Manual entries are still available.',
+        0,
+      );
     }
     final synced = await api.addEntry('steps', {
       'client_id': healthConnectClientId(localNow),

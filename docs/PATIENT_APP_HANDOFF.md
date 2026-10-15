@@ -1,5 +1,27 @@
 # Netra-Screen patient Android handoff
 
+## Patient usability update (2026-10-15)
+
+The review APK uses a table-style home menu and table presentation for doctor-authored food guidance. Activity remains discoverable even when exercise is not approved; actual exercise actions still require the server's approved feature and activity list. Known approved movements show practical instructions without inventing repetitions, duration, clearance, or step targets. Original doctor wording and safety notices remain available in simpler mode.
+
+The configuration parser now retains the server's doctor-plan section, including step goals and follow-up dates. Previously the empty fallback allowlist accidentally dropped those fields. Display preferences apply immediately, persist per patient on the phone, and queue server sync separately from clinical settings. Authenticated reads share in-flight requests, briefly cache successful responses, and retry transient GET failures once. POST requests are not automatically retried; eligible idempotent observations can remain in the phone's pending queue. Each page has a refresh action, failed primary reads have retry controls, and unvisited pages no longer fetch on login.
+
+Health Connect distinguishes installed/available from permission-granted. From **Records → Steps**, enable the source health app's sharing of Steps with Health Connect, then allow Netra-Screen to read Steps and import today's aggregate. Profile also exposes the system connection settings. A compatible source app/device must supply the data; the app does not fabricate steps or promise compatibility with every phone health app. Manual entries remain available. See [Android's Health Connect setup](https://developer.android.com/health-and-fitness/health-connect/get-started) and [Google's connected-app guidance](https://support.google.com/android/answer/12201227).
+
+Chair-rise assistance checks the current approved configuration before opening the camera. It supports packed NV21 and strided YUV420 camera frames, requires stable seated/standing samples, resets tracking on missing landmarks, pauses in the background, excludes paused time, respects configured session limits, and reuses one idempotency ID on save retries. Video is processed on the device. Counts remain estimates, not a validated form assessment or medical safety clearance. The instructional wording draws on [NHS chair-based movement guidance](https://www.nhs.uk/live-well/exercise/strength-exercises/) and [exercise stop guidance](https://www.cuh.nhs.uk/patient-information/cardiac-rehabilitation-home-exercise-guidelines/); generic exercise doses from those sources are intentionally not copied into patient plans.
+
+### This demo APK: Render or laptop connection
+
+The APK is a **debug-signed review/demo build**, not a store release. It defaults to `https://netrascreen.onrender.com` and includes **Demo server connection** on sign-in and Profile. Changing the server signs out the current session to avoid sending an existing token to another backend. Use the backend origin only, without `/api`.
+
+- For Render: deploy the updated backend yourself, then use its HTTPS origin. The database credentials stay on the backend, never in the APK.
+- For a laptop demo: start the backend with its normal database configuration, use the same Wi-Fi on phone and laptop, and enter `http://<laptop-Wi-Fi-IPv4>:5001`. Permit the backend port only on your trusted private network. Do not enter `localhost` on the phone. Local HTTP is for synthetic/demo data only.
+- The isolated preview fixture can be run with `PATIENT_DEMO_PORT=5108` and `python tests/patient_demo_server.py`. It uses memory-only synthetic data, binds loopback, and must never be deployed or mistaken for a connection to the real patient database.
+
+Hosted API startup now defaults to reviewed lexical retrieval instead of loading torch/MiniLM/Chroma into a small web instance. `RAG_VECTOR_ENABLED=true` is an explicit opt-in for sufficiently provisioned hosts. `render.yaml` defaults it to false; existing manually configured services may need that environment setting applied in Render. This does not remove the reviewed guidance or doctor approval rules.
+
+Mobile regression coverage includes the table menu, approved exercise explanations, failed-response recovery, authentication expiry, local preference persistence/toggle, doctor-plan parsing, idempotent pending observations, YUV conversion and stable chair-rise counting. Physical-phone Health Connect interoperability and real-person camera accuracy still require device testing; emulator/UI and pure-function tests do not establish those outcomes.
+
 This implementation uses the existing Flask API and MongoDB. A patient sees a case only after its assigned doctor saves a final decision. The AI screening grade and doctor grade remain separate. The UI and assistant never derive exercise clearance, medication doses, glucose targets, or nutrition prescriptions from retinal images.
 
 ## Build and install
