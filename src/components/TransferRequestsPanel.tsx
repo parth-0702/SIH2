@@ -105,7 +105,7 @@ export default function TransferRequestsPanel({ incoming, outgoing, onChanged }:
               <div className="transfer-card-meta">
                 <span>From {item.from_doctor_name}</span>
                 <span>
-                  Grade {item.ai_grade ?? '—'}
+                  AI screening grade {item.ai_grade ?? '—'}
                   {item.ai_grade != null ? ` · ${GRADE_LABELS[item.ai_grade] ?? ''}` : ''}
                 </span>
                 <span>{REASON_LABELS[item.reason_type] || item.reason_type}</span>

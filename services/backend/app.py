@@ -53,6 +53,7 @@ from patient_api import bp as patient_bp, normalize_email, validate_plan, finali
 from care_suggestions import options_for, selection_record, COLLECTION_VERSION, REVIEW_DUE
 from care_rag import generate_care_plan_options, input_fingerprint, validate_retinal_activity
 from rag_indexer import start_background_index, corpus_version
+from exercise_policy import suggest_exercises, validate_approved_against_policy
 from exercise_recommendations import exercise_options, validate_exercise_context, validate_exercise_selection
 from config_api import bp as config_bp
 from notifications import (
@@ -1747,15 +1748,33 @@ def doc_review(case_id):
     doctor_grade = data.get("doctor_grade")
     doctor_note = str(data.get("doctor_note", "")).strip()
     referral_note = str(data.get("referral_note", "")).strip()
+    exercise_overrides = []
     try:
         exercise_context = validate_exercise_context(data.get("exercise_context", case.get("exercise_context"))) if "exercise_context" in data or "exercise_context" in case else None
         existing_plan = db.care_plans.find_one({"case_id": case_id}, sort=[("version", -1)])
         care_plan = validate_plan(data.get("care_plan", existing_plan["plan"] if existing_plan else {}))
         if (data.get("suggestion_option_id") or data.get("suggestion_draft_id")) and data.get("approve_care_plan") is not True:
             raise ValueError("Doctor approval is required for a suggested care plan")
-        validate_retinal_activity({**case, "doctor_grade": doctor_grade}, care_plan)
+        review_case = {**case, "doctor_grade": doctor_grade}
         if exercise_context is not None:
-            validate_exercise_selection({**case, "doctor_grade": doctor_grade}, care_plan, exercise_context)
+            review_case["exercise_context"] = exercise_context
+        from care_rag import clinical_context, effective_grade
+        _, missing_info = clinical_context(review_case, recent_care_entries(db, case))
+        plan_context = {
+            "effective_grade": effective_grade(review_case),
+            "doctor_grade": doctor_grade,
+            "missing_information": missing_info,
+            "exercise_context": exercise_context or case.get("exercise_context") or {},
+        }
+        policy_suggestions = suggest_exercises(plan_context)
+        exercise_approvals = data.get("exercise_approvals")
+        if exercise_approvals is not None and not isinstance(exercise_approvals, list):
+            raise ValueError("exercise_approvals must be a list")
+        exercise_overrides = validate_approved_against_policy(
+            care_plan, policy_suggestions, exercise_approvals or [])
+        validate_retinal_activity(review_case, care_plan)
+        if exercise_context is not None:
+            validate_exercise_selection(review_case, care_plan, exercise_context)
         care_plan = validate_plan(care_plan)
         if data.get("suggestion_draft_id"):
             suggestion = rag_selection_record(db, case, data, care_plan)
@@ -1796,6 +1815,17 @@ def doc_review(case_id):
         action,
         f"Status={new_status}, Grade={doctor_grade}, Note={doctor_note[:50]}",
     )
+    for override in exercise_overrides:
+        log_event(
+            db,
+            case_id,
+            g.user["id"],
+            "exercise_policy_override",
+            (
+                f"exercise={override['exercise_id']}; policy_status={override['policy_status']}; "
+                f"policy_version={override['policy_version']}; reason={override['reason'][:200]}"
+            ),
+        )
 
     delivery_status = finalize_case(db, case, g.user["id"], care_plan, suggestion=suggestion,
                                     exercise_assessment=exercise_context,

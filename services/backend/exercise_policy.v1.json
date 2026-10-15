@@ -1,0 +1,171 @@
+{
+  "policy_version": "exercise-policy-v1.0.0-draft",
+  "reviewed_by": null,
+  "header": "DRAFT - pending clinician sign-off",
+  "effective_date": "2026-10-15",
+  "sources": {
+    "netra-safety-v1": {
+      "kind": "local_policy",
+      "locator": "services/backend/guidelines/netrascreen_safety_policy.md §netra-strain",
+      "passage_id": "netra-strain-0"
+    },
+    "ada-moderate-retina": {
+      "kind": "guideline_summary",
+      "locator": "services/backend/guidelines/ada_retinopathy_exercise_2016.md §ada-moderate-retina",
+      "passage_id": "ada-moderate-retina-0"
+    }
+  },
+  "catalogue": [
+    {
+      "id": "walking",
+      "name": "walking",
+      "title": "Gentle walking",
+      "category": "walking",
+      "intensity": "low",
+      "app_trackable": false,
+      "static_rationale": "Low-impact ambulatory activity; retinal clearance is clinician-determined."
+    },
+    {
+      "id": "seated",
+      "name": "seated exercise",
+      "title": "Supported seated movement",
+      "category": "chair-based",
+      "intensity": "low",
+      "app_trackable": false,
+      "static_rationale": "Seated comfortable-range movement without strain or breath-holding."
+    },
+    {
+      "id": "chair-stand",
+      "name": "chair stand",
+      "title": "Supported chair stands",
+      "category": "chair-based",
+      "intensity": "low",
+      "app_trackable": true,
+      "static_rationale": "Functional transfer practice; requires fall-risk and joint assessment. Patient app can track on-device pose sessions."
+    },
+    {
+      "id": "balance",
+      "name": "gentle balance",
+      "title": "Supported balance practice",
+      "category": "balance",
+      "intensity": "low",
+      "app_trackable": false,
+      "static_rationale": "Supported balance work; avoid unsupported single-leg or head-down positions."
+    },
+    {
+      "id": "cycle",
+      "name": "stationary cycling",
+      "title": "Low-resistance stationary cycling",
+      "category": "resistance-light",
+      "intensity": "low",
+      "app_trackable": false,
+      "static_rationale": "Low-resistance cycling without vigorous intervals or straining."
+    },
+    {
+      "id": "heavy-weightlifting",
+      "name": "heavy weightlifting",
+      "title": "Heavy weightlifting / powerlifting",
+      "category": "heavy-lifting",
+      "intensity": "high",
+      "app_trackable": false,
+      "static_rationale": "Causes large blood-pressure rises and Valsalva strain; blocked by Netra-Screen Grade 2–4 safety policy and ADA moderate/severe retinopathy guidance."
+    },
+    {
+      "id": "valsalva-strain",
+      "name": "valsalva strain activity",
+      "title": "Breath-hold / Valsalva under strain",
+      "category": "breath-hold",
+      "intensity": "high",
+      "app_trackable": false,
+      "static_rationale": "Breath-holding under strain is blocked by Netra-Screen Grade 2–4 safety policy and ADA severe retinopathy guidance."
+    },
+    {
+      "id": "head-down-inversion",
+      "name": "head-down inversion",
+      "title": "Head-down / inversion activity",
+      "category": "inversion",
+      "intensity": "high",
+      "app_trackable": false,
+      "static_rationale": "Head-down activity is blocked by Netra-Screen Grade 2–4 safety policy and ADA severe retinopathy guidance."
+    },
+    {
+      "id": "high-impact",
+      "name": "high-impact activity",
+      "title": "High-impact / jarring activity",
+      "category": "high-impact",
+      "intensity": "high",
+      "app_trackable": false,
+      "static_rationale": "Jumping, jarring or high-impact activity is blocked by Netra-Screen Grade 2–4 safety policy and ADA severe retinopathy guidance."
+    }
+  ],
+  "matrix": {
+    "comment": "Keys are grade strings: unknown|0|1|2|3|4. Cells list status per exercise id. Silent cells use Needs clinician decision.",
+    "unknown": {
+      "walking": {"status": "Needs clinician decision", "source": null},
+      "seated": {"status": "Needs clinician decision", "source": null},
+      "chair-stand": {"status": "Needs clinician decision", "source": null},
+      "balance": {"status": "Needs clinician decision", "source": null},
+      "cycle": {"status": "Needs clinician decision", "source": null},
+      "heavy-weightlifting": {"status": "Not recommended", "source": "netra-safety-v1"},
+      "valsalva-strain": {"status": "Not recommended", "source": "netra-safety-v1"},
+      "head-down-inversion": {"status": "Not recommended", "source": "netra-safety-v1"},
+      "high-impact": {"status": "Not recommended", "source": "netra-safety-v1"}
+    },
+    "0": {
+      "walking": {"status": "Needs clinician decision", "source": null},
+      "seated": {"status": "Needs clinician decision", "source": null},
+      "chair-stand": {"status": "Needs clinician decision", "source": null},
+      "balance": {"status": "Needs clinician decision", "source": null},
+      "cycle": {"status": "Needs clinician decision", "source": null},
+      "heavy-weightlifting": {"status": "Needs clinician decision", "source": null},
+      "valsalva-strain": {"status": "Needs clinician decision", "source": null},
+      "head-down-inversion": {"status": "Needs clinician decision", "source": null},
+      "high-impact": {"status": "Needs clinician decision", "source": null}
+    },
+    "1": {
+      "walking": {"status": "Needs clinician decision", "source": null},
+      "seated": {"status": "Needs clinician decision", "source": null},
+      "chair-stand": {"status": "Needs clinician decision", "source": null},
+      "balance": {"status": "Needs clinician decision", "source": null},
+      "cycle": {"status": "Needs clinician decision", "source": null},
+      "heavy-weightlifting": {"status": "Needs clinician decision", "source": null},
+      "valsalva-strain": {"status": "Needs clinician decision", "source": null},
+      "head-down-inversion": {"status": "Needs clinician decision", "source": null},
+      "high-impact": {"status": "Needs clinician decision", "source": null}
+    },
+    "2": {
+      "walking": {"status": "Use caution", "source": "ada-moderate-retina"},
+      "seated": {"status": "Use caution", "source": "ada-moderate-retina"},
+      "chair-stand": {"status": "Use caution", "source": "ada-moderate-retina"},
+      "balance": {"status": "Use caution", "source": "ada-moderate-retina"},
+      "cycle": {"status": "Use caution", "source": "ada-moderate-retina"},
+      "heavy-weightlifting": {"status": "Not recommended", "source": "netra-safety-v1+ada-moderate-retina"},
+      "valsalva-strain": {"status": "Not recommended", "source": "netra-safety-v1"},
+      "head-down-inversion": {"status": "Not recommended", "source": "netra-safety-v1"},
+      "high-impact": {"status": "Not recommended", "source": "netra-safety-v1"}
+    },
+    "3": {
+      "walking": {"status": "Use caution", "source": "ada-moderate-retina"},
+      "seated": {"status": "Use caution", "source": "ada-moderate-retina"},
+      "chair-stand": {"status": "Needs clinician decision", "source": null},
+      "balance": {"status": "Needs clinician decision", "source": null},
+      "cycle": {"status": "Needs clinician decision", "source": null},
+      "heavy-weightlifting": {"status": "Not recommended", "source": "netra-safety-v1+ada-moderate-retina"},
+      "valsalva-strain": {"status": "Not recommended", "source": "netra-safety-v1+ada-moderate-retina"},
+      "head-down-inversion": {"status": "Not recommended", "source": "netra-safety-v1+ada-moderate-retina"},
+      "high-impact": {"status": "Not recommended", "source": "netra-safety-v1+ada-moderate-retina"}
+    },
+    "4": {
+      "walking": {"status": "Use caution", "source": "ada-moderate-retina"},
+      "seated": {"status": "Use caution", "source": "ada-moderate-retina"},
+      "chair-stand": {"status": "Needs clinician decision", "source": null},
+      "balance": {"status": "Needs clinician decision", "source": null},
+      "cycle": {"status": "Needs clinician decision", "source": null},
+      "heavy-weightlifting": {"status": "Not recommended", "source": "netra-safety-v1+ada-moderate-retina"},
+      "valsalva-strain": {"status": "Not recommended", "source": "netra-safety-v1+ada-moderate-retina"},
+      "head-down-inversion": {"status": "Not recommended", "source": "netra-safety-v1+ada-moderate-retina"},
+      "high-impact": {"status": "Not recommended", "source": "netra-safety-v1+ada-moderate-retina"}
+    }
+  },
+  "blocked_categories_grades_2_to_4": ["heavy-lifting", "breath-hold", "inversion", "high-impact"]
+}

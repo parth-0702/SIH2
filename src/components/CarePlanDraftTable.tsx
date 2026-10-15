@@ -130,7 +130,10 @@ export function CarePlanDraftTable({
     option.missing_information ?? [],
   );
 
-  const screeningGrade = draft.safety_audit.effective_grade;
+  // safety_audit.effective_grade is max(doctor, ai, predicted) — not screening alone.
+  const safetyGrade = draft.safety_audit.effective_grade;
+  const screeningGradeRaw = option.available_context?.ai_grade;
+  const screeningGrade = typeof screeningGradeRaw === 'number' ? screeningGradeRaw : null;
   const doctorGradeRaw = option.available_context?.doctor_grade;
   const doctorGrade = typeof doctorGradeRaw === 'number'
     ? doctorGradeRaw
@@ -148,12 +151,16 @@ export function CarePlanDraftTable({
     <div className="care-plan-draft">
       <div className="care-plan-summary-strip" role="region" aria-label="Draft summary">
         <div>
-          <span className="micro">Retinal screening grade</span>
-          <strong>{screeningGrade == null ? 'Unknown' : screeningGrade}</strong>
+          <span className="micro">AI screening grade</span>
+          <strong>{screeningGrade == null ? 'Not recorded' : screeningGrade}</strong>
         </div>
         <div>
           <span className="micro">Doctor grade</span>
           <strong>{doctorGrade}</strong>
+        </div>
+        <div>
+          <span className="micro">Safety grade (higher of screening/doctor)</span>
+          <strong>{safetyGrade == null ? 'Unknown' : safetyGrade}</strong>
         </div>
         <div>
           <span className="micro">Plan status</span>

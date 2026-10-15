@@ -61,6 +61,29 @@ export interface AiDraftOption {
   available_context: Record<string, unknown>; missing_information: string[]; safety_status: string;
 }
 
+export interface ExerciseSuggestionItem {
+  exercise_id: string; name: string; title: string; category: string; intensity: string;
+  app_trackable: boolean;
+  status: 'Suggested' | 'Use caution' | 'Not recommended' | 'Needs clinician decision';
+  reasons: string[]; gating_flags: string[]; citations: string[];
+  citation_excerpts?: Array<{id: string; excerpt: string}>;
+  evidence_label: string; evidence_backed: boolean; evidence_specific?: boolean;
+  rationale: string; policy_version: string;
+}
+
+export interface ExerciseSuggestionsPayload {
+  suggestions: ExerciseSuggestionItem[];
+  restricted_activities?: ExerciseSuggestionItem[];
+  shared_gating_flags?: string[];
+  policy_version: string;
+  reviewed_by: string | null;
+  header: string;
+  unsigned: boolean;
+  generated_at: string;
+  draft_only: boolean;
+  max_primary?: number;
+}
+
 export interface AiDraftResponse {
   draft_id: string; draft_only: true; options: AiDraftOption[];
   safety_audit: {
@@ -72,6 +95,7 @@ export interface AiDraftResponse {
   retrieval_engine: string; notice: string;
   policy: {id: string; title: string; kind: string; text: string};
   exercise_recommendations: ExerciseRecommendations;
+  exercise_suggestions?: ExerciseSuggestionsPayload;
 }
 
 export interface PatientAdherence {
@@ -464,6 +488,12 @@ export const api = {
       suggestion_draft_id?: string;
       approve_care_plan?: boolean;
       exercise_context?: ExerciseAssessment;
+      exercise_approvals?: Array<{
+        exercise_id: string;
+        action: 'approve' | 'exclude' | 'override';
+        reason?: string;
+        confirmed?: boolean;
+      }>;
     }) => req<Case>(`/doc/cases/${id}/review`, { method: "POST", body: JSON.stringify(body) }),
     carePlanOptions: (id: string) => req<{options: Array<{id: string; title: string; plan: Record<string, unknown>; sources: Array<{id: string; title: string; url: string; version_date: string}>; available_context: Record<string, unknown>; missing_information: string[]; safety_status: string}>; collection_version: string; review_due: string}>(`/doc/cases/${id}/care-plan-options`),
     generateAiDraft: (id: string, context: {doctor_grade?: number; doctor_note?: string; exercise_context?: ExerciseAssessment} = {}) => req<AiDraftResponse>(
