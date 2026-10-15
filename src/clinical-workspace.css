@@ -223,3 +223,87 @@
   .clinical-workspace .forward-body, .clinical-workspace .forward-notice,
   .clinical-workspace .forward-reason, .clinical-workspace .forward-actions { margin-left: 16px; margin-right: 16px; }
 }
+
+/* Native modal stays above the review dialog and owns focus/Escape handling. */
+.clinical-workspace .saved-care-plan { background: #f5faf7; border: 1px solid #cadfd5; border-radius: 13px; padding: 18px; margin: 18px 0; min-width: 0; }
+.clinical-workspace .saved-plan-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.clinical-workspace .saved-plan-heading h3 { font-size: 19px; margin: 6px 0 10px; color: #183f38; }
+.clinical-workspace .saved-plan-eyebrow { font-size: 10px; color: #32755e; letter-spacing: .09em; font-weight: 700; }
+.clinical-workspace .saved-plan-badge { font-size: 11px; color: #286a53; padding: 5px 9px; border-radius: 18px; background: #dfefe5; }
+.clinical-workspace .saved-plan-meta { color: #587366; font-size: 12px; line-height: 1.6; margin: 8px 0; }
+.clinical-workspace .saved-plan-previous { color: #79572a; background: #fcf4e6; padding: 10px; border-radius: 8px; font-size: 12px; }
+.clinical-workspace .saved-plan-fields { margin: 10px 0 0; min-width: 0; }
+.clinical-workspace .saved-plan-fields > div { border-bottom: 1px solid #dce8e0; padding: 11px 0; }
+.clinical-workspace .saved-plan-fields dt { color: #36725d; font-size: 11px; font-weight: 700; }
+.clinical-workspace .saved-plan-fields dd { color: #25443a; margin: 5px 0 0; line-height: 1.65; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.clinical-workspace .saved-plan-details { margin-top: 14px; font-size: 12px; }
+.clinical-workspace .saved-plan-details summary { cursor: pointer; font-weight: 650; }
+.clinical-workspace .saved-plan-details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
+.clinical-workspace .saved-plan-source { padding: 12px 0; border-bottom: 1px solid #dce8e0; overflow-wrap: anywhere; }
+.clinical-workspace .saved-plan-source a { color: #25735b; }
+.clinical-workspace .saved-plan-source p { white-space: pre-wrap; line-height: 1.6; }
+.clinical-workspace .care-options { padding: 16px; border: 1px solid #d5e4e0; border-radius: 12px; background: #f4faf7; margin-bottom: 18px; }
+.clinical-workspace .care-options strong { color: #183f38; }
+.clinical-workspace .care-options p { font-size: 13px; line-height: 1.6; }
+.clinical-workspace .care-plan-approval { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; line-height: 1.5; }
+.clinical-workspace .care-plan-approval input[type="checkbox"] { width: 18px; height: 18px; min-height: 18px; flex: 0 0 18px; margin-top: 1px; padding: 0; accent-color: #25766a; }
+.clinical-workspace .exercise-recommendations { border: 1px solid #cbded6; background: #f5faf7; padding: 16px; border-radius: 12px; margin: 16px 0; min-width: 0; }
+.clinical-workspace .exercise-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.clinical-workspace .exercise-recommendations strong { color: #183f38; }
+.clinical-workspace .exercise-recommendations p { font-size: 12px; line-height: 1.6; margin: 8px 0; }
+.clinical-workspace .exercise-review-badge { align-self: flex-start; font-size: 10px; background: #e2f0e8; color: #286c57; padding: 5px 8px; border-radius: 20px; }
+.clinical-workspace .exercise-factors { margin: 14px 0; }
+.clinical-workspace .exercise-factors summary { cursor: pointer; font-size: 13px; font-weight: 650; }
+.clinical-workspace .exercise-factor-grid, .clinical-workspace .exercise-candidate-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.clinical-workspace .exercise-factor-grid .dash-label { min-width: 0; font-size: 12px; }
+.clinical-workspace .exercise-factor-grid select { width: 100%; min-width: 0; }
+.clinical-workspace .exercise-candidate { padding: 13px; border: 1px solid #d5e4de; background: white; border-radius: 10px; min-width: 0; }
+.clinical-workspace .exercise-candidate.withheld { background: #faf6f3; border-color: #e6d2c2; }
+.clinical-workspace .exercise-candidate small { display: block; color: #617b70; margin-top: 4px; font-size: 10px; }
+.clinical-workspace .exercise-warning { color: #785829; }
+.clinical-workspace .exercise-hold { color: #923d2d; }
+.clinical-workspace .exercise-source-links { display: block; font-size: 11px; line-height: 1.6; margin-top: 12px; color: #526e64; }
+.clinical-workspace .exercise-source-links a { display: block; color: #257660; }
+@media (max-width: 640px) {
+  .clinical-workspace .exercise-factor-grid, .clinical-workspace .exercise-candidate-grid { grid-template-columns: 1fr; }
+}
+.clinical-workspace .clinical-draft-dialog {
+  width: min(1180px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); padding: 0; margin: auto;
+  border: 1px solid #d5e4e0; border-radius: 20px; color: #183f38; background: #f7faf9;
+  box-shadow: 0 24px 100px #102c3555; overflow: auto; font: inherit;
+}
+.clinical-draft-dialog::backdrop { background: #102c35a6; backdrop-filter: blur(4px); }
+.clinical-workspace .clinical-draft-heading {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 20px;
+  padding: 24px; border-bottom: 1px solid #d5e4e0; background: white;
+}
+.clinical-workspace .clinical-draft-heading h2 { margin: 7px 0; font-size: 25px; }
+.clinical-workspace .clinical-draft-heading p { margin: 0; color: #58736a; font-size: 13px; line-height: 1.6; }
+.clinical-workspace .clinical-draft-content { padding: 24px; }
+.clinical-workspace .clinical-draft-eyebrow { font-size: 10px; font-weight: 750; letter-spacing: .11em; color: #37816c; }
+.clinical-workspace .clinical-draft-audit { border: 1px solid #d1ddd8; border-radius: 12px; padding: 16px; background: #edf5f0; }
+.clinical-workspace .clinical-draft-audit.risk-critical,
+.clinical-workspace .clinical-draft-audit.risk-moderate { border-color: #e6c0ab; background: #fff5ee; color: #784426; }
+.clinical-workspace .clinical-draft-audit p { margin: 8px 0; font-size: 13px; line-height: 1.6; }
+.clinical-workspace .clinical-draft-audit small { font-size: 12px; }
+.clinical-workspace .clinical-draft-notice { font-size: 12px; color: #59736a; margin: 16px 0; }
+.clinical-workspace .clinical-draft-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 16px; }
+.clinical-workspace .clinical-draft-option { display: flex; flex-direction: column; align-items: flex-start; padding: 20px; border: 1px solid #d5e4e0; border-radius: 14px; background: white; min-width: 0; }
+.clinical-workspace .clinical-draft-option h3 { margin: 8px 0; font-size: 18px; line-height: 1.4; }
+.clinical-workspace .clinical-draft-option p { color: #526e64; font-size: 13px; line-height: 1.6; }
+.clinical-workspace .clinical-draft-badge { border-radius: 99px; background: #f7f0df; color: #775f2b; font-size: 10px; padding: 6px 10px; }
+.clinical-workspace .clinical-draft-option details { width: 100%; margin: 16px 0; font-size: 12px; overflow-wrap: anywhere; }
+.clinical-workspace .clinical-draft-option summary,
+.clinical-workspace .clinical-draft-policy summary { cursor: pointer; font-weight: 650; padding: 6px 0; }
+.clinical-workspace .clinical-draft-option dt { text-transform: capitalize; font-weight: 700; margin-top: 12px; }
+.clinical-workspace .clinical-draft-option dd { margin: 5px 0; color: #526e64; line-height: 1.6; white-space: pre-wrap; }
+.clinical-workspace .clinical-draft-option .button { margin-top: 16px; width: 100%; }
+.clinical-workspace .clinical-draft-evidence section { margin: 14px 0; padding: 12px 0; border-top: 1px solid #e2eae6; }
+.clinical-workspace .clinical-draft-evidence small { display: block; margin-top: 5px; color: #6a7e76; }
+.clinical-workspace .clinical-draft-evidence code { display: block; font-size: 10px; }
+.clinical-workspace .clinical-draft-evidence a { color: #25765f; }
+.clinical-workspace .clinical-draft-policy { margin-top: 20px; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+@media (max-width: 800px) {
+  .clinical-workspace .clinical-draft-grid { grid-template-columns: 1fr; }
+  .clinical-workspace .clinical-draft-heading, .clinical-workspace .clinical-draft-content { padding: 18px; }
+}

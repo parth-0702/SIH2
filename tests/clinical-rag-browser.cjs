@@ -1,0 +1,137 @@
+/* NODE_PATH=<Playwright node_modules> node tests/clinical-rag-browser.cjs */
+const {chromium} = require('playwright');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const {spawn} = require('node:child_process');
+
+(async () => {
+  const base = 'http://127.0.0.1:5187';
+  const backend = spawn(path.resolve('services/backend/.venv/Scripts/python.exe'),
+    ['tests/clinical_rag_browser_server.py'], {windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']});
+  let backendLog = '';
+  backend.stdout.on('data', data => {backendLog = (backendLog + data.toString()).slice(-12000);});
+  backend.stderr.on('data', data => {backendLog = (backendLog + data.toString()).slice(-12000);});
+  const frontend = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '5187', '--strictPort'],
+    {env: {...process.env, VITE_API_TARGET: 'http://127.0.0.1:5107', VITE_API_BASE_URL: ''}, windowsHide: true, stdio: 'ignore'});
+  let browser, page;
+  const errors = [];
+  const output = path.resolve('tmp/clinical-rag-browser');
+  fs.mkdirSync(output, {recursive: true});
+  const ready = async url => {
+    for (let i = 0; i < 100; i++) {
+      try { const response = await fetch(url); if(response.ok) return response; } catch {}
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    throw Error(`Test server did not start: ${url}`);
+  };
+  try {
+    const {token} = await (await ready('http://127.0.0.1:5107/__test/session')).json();
+    await ready(base);
+    browser = await chromium.launch({channel: 'msedge', headless: true});
+    const context = await browser.newContext({viewport: {width: 1440, height: 1000}, reducedMotion: 'reduce'});
+    await context.addInitScript(value => localStorage.setItem('netra_jwt', value), token);
+    page = await context.newPage();
+    page.setDefaultTimeout(30000);
+    page.setDefaultNavigationTimeout(30000);
+    page.on('pageerror', err => errors.push(err.message));
+    page.on('requestfailed', request => errors.push(`Network: ${request.url()} ${request.failure()?.errorText}`));
+    await page.goto(base + '/doctor');
+    await page.getByRole('button').filter({hasText: 'Synthetic RAG Patient'}).click();
+    await page.getByRole('button', {name: 'Review Case ↗', exact: true}).click();
+    await page.getByLabel('Doctor grade').selectOption('3');
+    await page.getByLabel('Clinical Note', {exact: true}).fill('Reviewed retinal findings');
+    const exercises = page.getByRole('region', {name: 'Patient-specific exercise candidates'});
+    await exercises.getByText('Complete the recorded assessments', {exact: false}).waitFor();
+    assert.equal(await exercises.getByRole('checkbox', {name: 'Select Gentle walking', exact: true}).isDisabled(), true);
+    const assessments = {
+      'Baseline activity': 'sedentary', 'Mobility': 'independent', 'Fall risk': 'assessed_low',
+      'Foot health': 'assessed_no_ulcer', 'Cardiovascular status': 'assessed_stable',
+      'Kidney status': 'assessed_stable', 'Blood pressure assessment': 'assessed_controlled',
+      'Hypoglycemia risk': 'assessed_low', 'Retinal activity assessment': 'assessed_stable',
+    };
+    for (const [label, value] of Object.entries(assessments)) await exercises.getByLabel(label, {exact: true}).selectOption(value);
+    await exercises.getByRole('checkbox', {name: 'Select Gentle walking', exact: true}).check();
+    assert.equal(await exercises.getByRole('checkbox', {name: 'Select Low-resistance stationary cycling', exact: true}).isDisabled(), true);
+    await page.getByRole('button', {name: 'Draft with Clinical RAG', exact: true}).click();
+    const dialog = page.getByRole('dialog', {name: 'Guideline-backed care options'});
+    await dialog.waitFor();
+    assert.equal(await dialog.locator('.clinical-draft-option').count(), 3);
+    await dialog.getByText('Retinal strain risk: CRITICAL', {exact: true}).waitFor();
+    await dialog.getByText('Cited evidence', {exact: false}).first().click();
+    await page.screenshot({path: path.join(output, 'desktop-options.png'), fullPage: true});
+    await dialog.getByRole('button', {name: 'Apply to Form'}).first().click();
+    assert.equal(await dialog.count(), 0);
+    assert.match(await page.getByLabel('Activity restrictions', {exact: true}).inputValue(), /no heavy weightlifting/);
+    assert.equal(await page.getByLabel('Activity clearance').inputValue(), 'none');
+    assert.equal(await page.getByLabel('Patient-specific step goal', {exact: true}).inputValue(), '');
+    await exercises.getByRole('checkbox', {name: 'Select Gentle walking', exact: true}).check();
+    assert.equal(await page.getByLabel('Approved activities (comma separated)', {exact: true}).inputValue(), 'walking');
+    assert.equal(await page.getByLabel('Activity clearance', {exact: true}).inputValue(), 'none');
+    await page.getByLabel('Activity clearance', {exact: true}).selectOption('approved');
+    const literacy = page.getByLabel('Show icon-led summaries in the patient app');
+    const box = await literacy.boundingBox();
+    assert.ok(box.width <= 24 && box.height <= 24, 'The profile checkbox must stay compact');
+    await page.getByLabel('Nutrition guidance', {exact: true}).fill('Doctor-edited food guidance.');
+    await page.getByRole('button', {name: 'Save Review', exact: false}).click();
+    await page.getByRole('alert').filter({hasText: 'Review every field and approve'}).waitFor();
+    await page.getByLabel('I reviewed and approve this edited care plan for the patient').check();
+    await page.getByLabel('Nutrition guidance', {exact: true}).fill('Doctor-edited food guidance. Final revision.');
+    assert.equal(await page.getByLabel('I reviewed and approve this edited care plan for the patient').isChecked(), false);
+    await page.getByLabel('I reviewed and approve this edited care plan for the patient').check();
+    const reviewResponse = page.waitForResponse(r => r.url().endsWith('/review') && r.request().method() === 'POST', {timeout: 30000});
+    await page.getByRole('button', {name: 'Save Review', exact: false}).click();
+    const result = await reviewResponse;
+    assert.equal(result.status(), 200, await result.text());
+    const immediateRecord = page.getByRole('region', {name: 'Saved review and care plan'});
+    await immediateRecord.getByText('Doctor-edited food guidance. Final revision.', {exact: true}).waitFor();
+    await immediateRecord.getByText('walking', {exact: true}).waitFor();
+    const headers = {Authorization: `Bearer ${token}`};
+    const saved = await (await fetch('http://127.0.0.1:5107/api/doc/cases/rag-browser-case', {headers})).json();
+    assert.equal(saved.care_plan.plan.nutrition_guidance, 'Doctor-edited food guidance. Final revision.');
+    assert.ok(saved.care_plan.suggestion.sources.length);
+    assert.deepEqual(saved.care_plan.plan.approved_activities, ['walking']);
+    assert.equal(saved.care_plan.exercise_assessment.foot_status, 'assessed_no_ulcer');
+    await page.goto(base + '/doctor');
+    await page.getByRole('button').filter({hasText: 'Synthetic RAG Patient'}).click();
+    await page.getByRole('region', {name: 'Saved review and care plan'}).getByText('Doctor-edited food guidance. Final revision.', {exact: true}).waitFor();
+    await page.getByRole('button', {name: 'Update review and care plan', exact: true}).click();
+    await page.getByLabel('Clinical Note', {exact: true}).fill('Updated clinical note for follow-up');
+    await page.getByLabel('Nutrition guidance', {exact: true}).fill('Updated nutrition after follow-up');
+    const updateResponse = page.waitForResponse(r => r.url().endsWith('/review') && r.request().method() === 'POST');
+    await page.getByRole('button', {name: 'Save Review', exact: false}).click();
+    assert.equal((await updateResponse).status(), 200);
+    const historyView = page.getByRole('region', {name: 'Saved review and care plan'});
+    await historyView.getByText('Updated nutrition after follow-up', {exact: true}).waitFor();
+    await historyView.getByLabel('View saved version').selectOption('1');
+    await historyView.getByText('Doctor-edited food guidance. Final revision.', {exact: true}).waitFor();
+    await historyView.getByText('Reviewed retinal findings', {exact: true}).waitFor();
+    await historyView.getByText('Viewing an earlier saved version.', {exact: false}).waitFor();
+    await page.screenshot({path: path.join(output, 'saved-review-history.png'), fullPage: true});
+    await historyView.getByLabel('View saved version').selectOption('2');
+    await historyView.getByText('Updated clinical note for follow-up', {exact: true}).waitFor();
+    await page.getByRole('button', {name: 'Update review and care plan', exact: true}).click();
+    await page.setViewportSize({width: 390, height: 844});
+    await page.getByRole('button', {name: 'Draft with Clinical RAG', exact: true}).click();
+    const mobileDialog = page.getByRole('dialog', {name: 'Guideline-backed care options'});
+    await mobileDialog.waitFor();
+    assert.equal(await mobileDialog.evaluate(el => el.scrollWidth > el.clientWidth + 1), false);
+    await page.screenshot({path: path.join(output, 'mobile-options.png'), fullPage: true});
+    await page.keyboard.press('Escape');
+    await mobileDialog.waitFor({state: 'detached'});
+    const mobileExercises = page.getByRole('region', {name: 'Patient-specific exercise candidates'});
+    await mobileExercises.scrollIntoViewIfNeeded();
+    assert.equal(await mobileExercises.evaluate(el => el.scrollWidth > el.clientWidth + 1), false);
+    await page.screenshot({path: path.join(output, 'mobile-exercises.png'), fullPage: true});
+    assert.deepEqual(errors, []);
+    console.log('PASS: cited drafts, exercise picker, approval, immediate saved review, reopen, version history with original notes, desktop/mobile layout; no browser errors.');
+    console.log('Screenshots:', output);
+  } catch (err) {
+    console.error(backendLog);
+    await page?.screenshot({path: path.join(output, 'failure.png'), fullPage: true}).catch(() => {});
+    throw err;
+  } finally {
+    await browser?.close();
+    backend.kill(); frontend.kill();
+  }
+})().catch(err => {console.error(err); process.exitCode = 1;});

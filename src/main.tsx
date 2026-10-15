@@ -18,6 +18,7 @@ const RetinaViewer = lazy(() => import('./pages/RetinaViewer'));
 const Doctor = lazy(() => import('./pages/Doctor'));
 const Admin = lazy(() => import('./pages/Admin'));
 const ScanReport = lazy(() => import('./pages/ScanReport'));
+const PatientStart = lazy(() => import('./pages/PatientStart'));
 
 function RequireRole({ role, children }: { role: string; children: React.ReactNode }) {
   const { user, loading, error, retrySession } = useAuth();
@@ -31,6 +32,7 @@ function RequireRole({ role, children }: { role: string; children: React.ReactNo
 const router = createBrowserRouter([
   { path: '/', element: <App /> },
   { path: '/login', element: <Login /> },
+  { path: '/patient/start', element: <Suspense fallback={<LogoLoader fullscreen label="Opening your patient guide…" />}><PatientStart /></Suspense> },
   { path: '/report/:token', element: <Suspense fallback={<LogoLoader fullscreen label="Verifying your report…" />}><ScanReport /></Suspense> },
   { path: '/scan/:token', element: <Suspense fallback={<LogoLoader fullscreen label="Verifying your report…" />}><ScanReport /></Suspense> },
   {

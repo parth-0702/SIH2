@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useCallback, useEffect, useState } from 'react';
 import { api, type Case } from '../api';
 import { GRADE_LABELS, GRADE_COLORS, formatDate, statusBadge, urgencyBadge, confLabel } from '../dash-utils';
+import { SavedCarePlan } from './SavedCarePlan';
 
 interface Props {
   c: Case;
@@ -169,6 +170,7 @@ export default function CaseResultCard({
             )}
 
             {/* Patient info */}
+            {role === 'doctor' && c.status !== 'Pending' && <SavedCarePlan c={c} />}
             <dl className="modal-dl">
               <div><dt>Mobile</dt><dd>
                 {role === 'doctor'
@@ -315,13 +317,13 @@ export default function CaseResultCard({
             )}
 
             {/* Doctor note */}
-            {c.doctor_note && (
+            {c.doctor_note && (role !== 'doctor' || !c.care_plan) && (
               <div className="modal-note">
                 <span className="micro">Clinical Note</span>
                 <p>{c.doctor_note}</p>
               </div>
             )}
-            {c.referral_note && (
+            {c.referral_note && (role !== 'doctor' || !c.care_plan) && (
               <div className="modal-note">
                 <span className="micro">Referral Note</span>
                 <p>{c.referral_note}</p>

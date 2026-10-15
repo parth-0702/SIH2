@@ -51,6 +51,9 @@ from pdf_report import build_pdf
 from storage import save_image_to_gridfs, get_image_from_gridfs, delete_case_images
 from patient_api import bp as patient_bp, normalize_email, validate_plan, finalize_case
 from care_suggestions import options_for, selection_record, COLLECTION_VERSION, REVIEW_DUE
+from care_rag import generate_care_plan_options, input_fingerprint, validate_retinal_activity
+from rag_indexer import start_background_index, corpus_version
+from exercise_recommendations import exercise_options, validate_exercise_context, validate_exercise_selection
 from config_api import bp as config_bp
 from notifications import (
     notify_case_received,
@@ -1543,10 +1546,31 @@ def doc_case_detail(case_id):
     cdict["grade_label"] = GRADE_LABELS.get(cdict.get("ai_grade"), "—")
     cdict["doctor_grade_label"] = GRADE_LABELS.get(cdict.get("doctor_grade"), None)
     latest_plan = db.care_plans.find_one({"case_id": case_id}, sort=[("version", -1)])
-    cdict["care_plan"] = doc_to_dict(latest_plan) if latest_plan else None
+    cdict["care_plan"] = doctor_plan_record(db, latest_plan) if latest_plan else None
     open_req = _open_transfer_for_case(db, case_id)
     cdict["open_transfer_request"] = transfer_summary(db, open_req) if open_req else None
     return jsonify(cdict)
+
+
+def doctor_plan_record(db, plan):
+    record = doc_to_dict(plan)
+    author = db.users.find_one({"id": plan.get("author_id")}, {"name": 1})
+    record["author_name"] = (author or {}).get("name") or "Doctor name unavailable"
+    return record
+
+
+@app.route("/api/doc/cases/<case_id>/care-plan-history", methods=["GET"])
+@role_required("doctor")
+def doc_care_plan_history(case_id):
+    db = get_db()
+    case = db.cases.find_one({"id": case_id, "assigned_doctor_id": g.user["id"]})
+    if not case:
+        return jsonify({"error": "Not found"}), 404
+    plans = [doctor_plan_record(db, plan) for plan in
+             db.care_plans.find({"case_id": case_id}).sort("version", -1)]
+    response = jsonify({"plans": plans})
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.route("/api/doc/cases/<case_id>/care-plan-options", methods=["GET"])
@@ -1574,6 +1598,105 @@ def care_suggestion_context(db, case):
     return context
 
 
+def recent_care_entries(db, case):
+    if not case.get("patient_id"):
+        return []
+    return list(db.patient_entries.find({"patient_id": case["patient_id"],
+        "kind": {"$in": ["glucose", "hba1c", "steps"]}}).sort("recorded_at", -1).limit(10))
+
+
+@app.route("/api/doc/cases/<case_id>/exercise-options", methods=["POST"])
+@role_required("doctor")
+def doc_exercise_options(case_id):
+    db = get_db()
+    case = db.cases.find_one({"id": case_id, "assigned_doctor_id": g.user["id"]})
+    if not case:
+        return jsonify({"error": "Not found"}), 404
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or set(data) - {"doctor_grade", "exercise_context"}:
+        return jsonify({"error": "Doctor grade and exercise assessment object required"}), 400
+    if "doctor_grade" in data and (type(data["doctor_grade"]) is not int or not 0 <= data["doctor_grade"] <= 4):
+        return jsonify({"error": "Invalid doctor grade"}), 400
+    try:
+        assessment = validate_exercise_context(data.get("exercise_context", case.get("exercise_context", {})))
+        result = exercise_options({**case, **data}, assessment)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    response = jsonify(result)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/api/doc/cases/<case_id>/generate-ai-draft", methods=["POST"])
+@role_required("doctor")
+def doc_generate_ai_draft(case_id):
+    db = get_db()
+    case = db.cases.find_one({"id": case_id, "assigned_doctor_id": g.user["id"]})
+    if not case:
+        return jsonify({"error": "Not found"}), 404
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict) or set(data) - {"doctor_grade", "doctor_note", "exercise_context"}:
+        return jsonify({"error": "Only doctor_grade, doctor_note and exercise_context may be supplied"}), 400
+    if "doctor_grade" in data and (type(data["doctor_grade"]) is not int or not 0 <= data["doctor_grade"] <= 4):
+        return jsonify({"error": "doctor_grade must be an integer from 0 to 4"}), 400
+    if "doctor_note" in data and (not isinstance(data["doctor_note"], str) or len(data["doctor_note"]) > 4000):
+        return jsonify({"error": "doctor_note must be at most 4000 characters"}), 400
+    if "doctor_note" in data:
+        data["doctor_note"] = data["doctor_note"].strip()
+    if "exercise_context" in data:
+        try:
+            data["exercise_context"] = validate_exercise_context(data["exercise_context"])
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+    draft_case = {**case, **data}
+    entries = recent_care_entries(db, case)
+    try:
+        result = generate_care_plan_options(draft_case, entries)
+    except ValueError:
+        return jsonify({"error": "Required guideline evidence is unavailable. Enter the plan manually or retry after indexing."}), 503
+    draft_id = str(uuid.uuid4())
+    created_at = datetime.datetime.now(datetime.timezone.utc)
+    # This collection is never queried by patient/config endpoints.
+    db.care_plan_drafts.insert_one({"id": draft_id, "case_id": case_id,
+        "doctor_id": g.user["id"], "created_at": created_at,
+        "expires_at": created_at + datetime.timedelta(hours=24),
+        "case_updated_at": case.get("updated_at"), "draft": result})
+    response = jsonify({**result, "draft_id": draft_id})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def rag_selection_record(db, case, data, care_plan):
+    draft_id = data.get("suggestion_draft_id")
+    if not isinstance(draft_id, str) or len(draft_id) > 100:
+        raise ValueError("Invalid care-plan draft")
+    saved = db.care_plan_drafts.find_one({"id": draft_id, "case_id": case["id"],
+        "doctor_id": g.user["id"],
+        "expires_at": {"$gt": datetime.datetime.now(datetime.timezone.utc)}})
+    if not saved or saved.get("approved_at"):
+        raise ValueError("Draft expired or unavailable. Generate a new draft.")
+    draft = saved["draft"]
+    if draft["collection_version"] != corpus_version():
+        raise ValueError("Guideline evidence changed. Generate a new draft before approval.")
+    review_case = {**case, "doctor_grade": data.get("doctor_grade"), "doctor_note": str(data.get("doctor_note", "")).strip(),
+        **({"exercise_context": validate_exercise_context(data["exercise_context"])} if "exercise_context" in data else {})}
+    if (saved.get("case_updated_at") != case.get("updated_at") or
+        draft["input_fingerprint"] != input_fingerprint(review_case, recent_care_entries(db, case))):
+        raise ValueError("Clinical context changed. Generate a new draft before approval.")
+    option = next((o for o in draft["options"] if o["id"] == data.get("suggestion_option_id")), None)
+    if option is None:
+        raise ValueError("Select an option from this care-plan draft")
+    original = option["plan"]
+    edits = {key: {"suggested": original.get(key), "approved": care_plan.get(key)}
+        for key in original.keys() | care_plan.keys() if original.get(key) != care_plan.get(key)}
+    return {"draft_id": draft_id, "option_id": option["id"], "collection_version": draft["collection_version"],
+        "sources": option["sources"], "field_citations": option["field_citations"],
+        "missing_information": option["missing_information"], "safety_audit": draft["safety_audit"],
+        "generation_mode": draft["generation_mode"], "retrieval_engine": draft["retrieval_engine"], "edits": edits}
+
+
 @app.route("/api/doc/cases/<case_id>/review", methods=["POST"])
 @role_required("doctor")
 def doc_review(case_id):
@@ -1591,12 +1714,20 @@ def doc_review(case_id):
     doctor_note = str(data.get("doctor_note", "")).strip()
     referral_note = str(data.get("referral_note", "")).strip()
     try:
+        exercise_context = validate_exercise_context(data.get("exercise_context", case.get("exercise_context"))) if "exercise_context" in data or "exercise_context" in case else None
         existing_plan = db.care_plans.find_one({"case_id": case_id}, sort=[("version", -1)])
         care_plan = validate_plan(data.get("care_plan", existing_plan["plan"] if existing_plan else {}))
-        if data.get("suggestion_option_id") and data.get("approve_care_plan") is not True:
+        if (data.get("suggestion_option_id") or data.get("suggestion_draft_id")) and data.get("approve_care_plan") is not True:
             raise ValueError("Doctor approval is required for a suggested care plan")
-        suggestion = selection_record(case, data["suggestion_option_id"], care_plan,
-                                      care_suggestion_context(db, case)) if data.get("suggestion_option_id") else None
+        validate_retinal_activity({**case, "doctor_grade": doctor_grade}, care_plan)
+        if exercise_context is not None:
+            validate_exercise_selection({**case, "doctor_grade": doctor_grade}, care_plan, exercise_context)
+        care_plan = validate_plan(care_plan)
+        if data.get("suggestion_draft_id"):
+            suggestion = rag_selection_record(db, case, data, care_plan)
+        else:
+            suggestion = selection_record(case, data["suggestion_option_id"], care_plan,
+                                          care_suggestion_context(db, case)) if data.get("suggestion_option_id") else None
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
@@ -1621,6 +1752,7 @@ def doc_review(case_id):
             "status": new_status,
             "reviewed_at": now_iso,
             "updated_at": now_iso,
+            **({"exercise_context": exercise_context} if exercise_context is not None else {}),
         }}
     )
     log_event(
@@ -1631,7 +1763,12 @@ def doc_review(case_id):
         f"Status={new_status}, Grade={doctor_grade}, Note={doctor_note[:50]}",
     )
 
-    delivery_status = finalize_case(db, case, g.user["id"], care_plan, suggestion=suggestion)
+    delivery_status = finalize_case(db, case, g.user["id"], care_plan, suggestion=suggestion,
+                                    exercise_assessment=exercise_context,
+                                    review_snapshot={"doctor_grade": doctor_grade, "doctor_note": doctor_note,
+                                        "referral_note": referral_note, "decision": new_status, "reviewed_at": now_iso})
+    if data.get("suggestion_draft_id"):
+        db.care_plan_drafts.update_one({"id": data["suggestion_draft_id"]}, {"$set": {"approved_at": now_iso}})
     db.cases.update_one({"id": case_id}, {"$set": {"invitation_status": delivery_status}})
 
     updated_case = db.cases.find_one({"id": case_id})
@@ -1650,7 +1787,10 @@ def doc_review(case_id):
     except Exception:
         logger.exception("Patient email notify failed after review for case %s", case_id)
 
-    return jsonify(redact_patient_contact(enrich_case(db, doc_to_dict(updated_case))))
+    result = redact_patient_contact(enrich_case(db, doc_to_dict(updated_case)))
+    latest_plan = db.care_plans.find_one({"case_id": case_id}, sort=[("version", -1)])
+    result["care_plan"] = doctor_plan_record(db, latest_plan) if latest_plan else None
+    return jsonify(result)
 
 
 @app.route("/api/doc/cases/<case_id>/image", methods=["GET"])
@@ -1839,6 +1979,7 @@ def grade_labels():
 
 def init_app():
     """Initialize database indexes on application startup."""
+    start_background_index()
     try:
         init_db()
         logger.info("Application startup and database index verification successful.")

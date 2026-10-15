@@ -109,6 +109,9 @@ def init_db(database: Optional[Database] = None):
     cases.create_index("patient_id", name="idx_cases_patient_id")
 
     db.care_plans.create_index([("case_id", ASCENDING), ("version", DESCENDING)], unique=True)
+    db.care_plan_drafts.create_index("id", unique=True)
+    db.care_plan_drafts.create_index("expires_at", expireAfterSeconds=0)
+    db.care_plan_drafts.create_index([("case_id", ASCENDING), ("doctor_id", ASCENDING)])
     db.care_templates.create_index([("key", ASCENDING), ("version", ASCENDING)], unique=True,
                                    name="idx_template_key_version")
     db.care_templates.create_index("key", unique=True, name="idx_template_single_active",

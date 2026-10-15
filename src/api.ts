@@ -25,6 +25,49 @@ export interface CareTemplate {
   source: string; config: Record<string, unknown>;
 }
 
+export interface ClinicalEvidence {
+  id: string; source_id: string; title: string; url: string; version_date: string;
+  reviewed_at: string; section: string; excerpt: string; kind: string;
+}
+
+export type ExerciseAssessment = Record<string, string>;
+export interface SavedCarePlan {
+  version: number; plan: Record<string, unknown>; author_id: number; author_name?: string;
+  created_at: string; approved_at?: string; exercise_assessment?: ExerciseAssessment;
+  review_snapshot?: {doctor_grade?: number; doctor_note?: string; referral_note?: string; decision?: string; reviewed_at?: string};
+  suggestion?: {option_id?: string; collection_version?: string;
+    sources?: Array<{id: string; title: string; url: string; excerpt?: string}>;
+    edits?: Record<string, {suggested: unknown; approved: unknown}>} | null;
+}
+export interface ExerciseRecommendations {
+  age: number | null; effective_grade: number | null; assessment: ExerciseAssessment;
+  options: Array<{id: string; name: string; title: string; category: string;
+    status: 'candidate' | 'needs_assessment' | 'withheld'; selectable: boolean;
+    reasons: string[]; barriers: string[]; missing_assessments: string[]; source_ids: string[]}>;
+  missing_information: string[]; hold_reasons: string[]; warnings: string[];
+  sources: Array<{id: string; title: string; url: string}>; notice: string; draft_only: true;
+}
+
+export interface AiDraftOption {
+  id: string; option_id: string; title: string; emphasis: string;
+  plan: Record<string, unknown>; sources: ClinicalEvidence[];
+  citation_ids: string[]; field_citations: Record<string, string[]>;
+  available_context: Record<string, unknown>; missing_information: string[]; safety_status: string;
+}
+
+export interface AiDraftResponse {
+  draft_id: string; draft_only: true; options: AiDraftOption[];
+  safety_audit: {
+    contraindications_flagged: string[]; missing_vital_information: string[];
+    retinal_strain_risk_level: 'LOW' | 'MODERATE' | 'CRITICAL' | 'UNKNOWN';
+    effective_grade: number | null; grade_disagreement: boolean; notice: string;
+  };
+  collection_version: string; review_due: string; generation_mode: string;
+  retrieval_engine: string; notice: string;
+  policy: {id: string; title: string; kind: string; text: string};
+  exercise_recommendations: ExerciseRecommendations;
+}
+
 export interface PatientAdherence {
   patient_id: string; case_id: string; activation_state: string; last_sync_at: string | null;
   doctor_decision: {final_grade: number | null; reviewed_at: string | null; plan_version: number | null; follow_up_date: string | null};
@@ -101,6 +144,7 @@ export interface Case {
   coordinate_source?: "geocoded" | "device" | "manual";
   geocoding_display_name?: string;
   patient_age: number;
+  exercise_context?: ExerciseAssessment;
   diabetes_duration?: number;
   image_path?: string;
   heatmap_path?: string;
@@ -127,7 +171,7 @@ export interface Case {
   doctor_grade?: number;
   doctor_note?: string;
   invitation_status?: 'no_email_consent' | 'delivery_not_configured' | 'failed' | 'sent' | 'activated';
-  care_plan?: { version: number; plan: Record<string, unknown>; author_id: number; created_at: string } | null;
+  care_plan?: SavedCarePlan | null;
   referral_note?: string;
   status: "Pending" | "Reviewed" | "Referred";
   urgent: number;
@@ -401,6 +445,7 @@ export const api = {
       req<User>("/doc/profile", { method: "PUT", body: JSON.stringify(profile) }),
     cases: () => req<{ cases: Case[]; pending_count: number }>("/doc/cases"),
     caseDetail: (id: string) => req<Case>(`/doc/cases/${id}`),
+    carePlanHistory: (id: string) => req<{plans: SavedCarePlan[]}>(`/doc/cases/${encodeURIComponent(id)}/care-plan-history`),
     review: (id: string, body: {
       action: "review" | "refer";
       doctor_grade?: number;
@@ -408,9 +453,15 @@ export const api = {
       referral_note?: string;
       care_plan?: Record<string, unknown>;
       suggestion_option_id?: string;
+      suggestion_draft_id?: string;
       approve_care_plan?: boolean;
+      exercise_context?: ExerciseAssessment;
     }) => req<Case>(`/doc/cases/${id}/review`, { method: "POST", body: JSON.stringify(body) }),
     carePlanOptions: (id: string) => req<{options: Array<{id: string; title: string; plan: Record<string, unknown>; sources: Array<{id: string; title: string; url: string; version_date: string}>; available_context: Record<string, unknown>; missing_information: string[]; safety_status: string}>; collection_version: string; review_due: string}>(`/doc/cases/${id}/care-plan-options`),
+    generateAiDraft: (id: string, context: {doctor_grade?: number; doctor_note?: string; exercise_context?: ExerciseAssessment} = {}) => req<AiDraftResponse>(
+      `/doc/cases/${encodeURIComponent(id)}/generate-ai-draft`, {method: 'POST', body: JSON.stringify(context)}),
+    exerciseOptions: (id: string, context: {doctor_grade?: number; exercise_context: ExerciseAssessment}) => req<ExerciseRecommendations>(
+      `/doc/cases/${encodeURIComponent(id)}/exercise-options`, {method: 'POST', body: JSON.stringify(context)}),
     retryInvitation: (id: string) => req<{ delivery_status: string }>(`/v1/doctor/cases/${id}/retry-invitation`, { method: 'POST' }),
     templatePreview: (grade: number) => req<{template: CareTemplate | null; clinically_validated: boolean; notice: string | null}>(`/v1/doctor/templates/preview?grade=${grade}`),
     setPatientProfile: (patientId: string, values: {treatment_type?: string; literacy_support?: boolean}) => req(`/v1/doctor/patients/${encodeURIComponent(patientId)}/profile`, {method: 'PUT', body: JSON.stringify(values)}),

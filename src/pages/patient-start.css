@@ -1,0 +1,31 @@
+.patient-start{min-height:100vh;background:#eff7f3;color:#233c35;padding:40px 20px 32px;font-family:Arial,Helvetica,sans-serif;box-sizing:border-box}
+.patient-start *{box-sizing:border-box}
+.patient-start>header,.patient-start>section,.patient-start>footer{width:100%;max-width:620px;margin-left:auto;margin-right:auto}
+.patient-start>header{display:flex;align-items:center;justify-content:space-between;gap:20px;margin-bottom:28px}
+.patient-start>header>span{font-size:10px;letter-spacing:1.5px;color:#526960}
+.patient-start .netra-identity{display:inline-flex;align-items:center;gap:10px;font-size:28px}
+.patient-start .netra-identity .netra-wordmark{color:#233c35}
+.patient-start .netra-identity .netra-wordmark i{color:#237d68}
+.patient-start-card{border:1px solid #dceae2;border-radius:28px;background:#fff;padding:36px;margin-bottom:20px;box-shadow:0 8px 32px #173c2d06}
+.patient-start-eyebrow{font-size:11px;letter-spacing:2px;color:#237d68;font-weight:700;margin:0 0 14px}
+.patient-start h1{font-size:36px;line-height:1.14;letter-spacing:-1px;margin:0 0 16px;color:#233c35}
+.patient-start p,.patient-start dd{line-height:1.65;font-size:15px;color:inherit}
+.patient-start-intro{color:#526960}
+.patient-start ol{list-style:none;counter-reset:setup;padding:0;margin:28px 0}
+.patient-start li{counter-increment:setup;position:relative;padding:8px 0 14px 48px;line-height:1.6;font-size:15px}
+.patient-start li:before{content:counter(setup,decimal-leading-zero);position:absolute;left:0;top:7px;background:#edf7ef;color:#237d68;border-radius:10px;padding:6px;font-size:13px;font-weight:bold}
+.patient-start-primary{display:flex;justify-content:space-between;gap:16px;padding:17px 22px;background:#237d68;color:#fff!important;font-size:16px;font-weight:700;text-decoration:none;border-radius:13px}
+.patient-start .patient-start-small{font-size:12px;color:#526960}
+.patient-start-notice{background:#f3f8f5;border-radius:12px;padding:16px;font-size:13px!important}
+.patient-start details{font-size:14px;border-top:1px solid #e1ebe5;padding-top:18px;margin-top:20px}
+.patient-start summary{cursor:pointer;font-weight:bold;color:#237d68}
+.patient-start button{border:1px solid #237d68;background:white;color:#237d68;border-radius:10px;padding:12px 16px;cursor:pointer}
+.patient-start-token{display:block;overflow-wrap:anywhere;user-select:all}
+.patient-start-install{margin-top:24px;padding-top:18px;border-top:1px solid #e1ebe5}
+.patient-start h2{font-size:19px;line-height:1.4;margin:0 0 12px;color:#233c35}
+.patient-start a:not(.patient-start-primary){color:#237d68;text-underline-offset:3px}
+.patient-start dl{margin-bottom:0}.patient-start dl>div{padding:12px 0;border-bottom:1px solid #edf2ee}.patient-start dl>div:last-child{border:0;padding-bottom:0}
+.patient-start dt{font-weight:700;font-size:15px}.patient-start dd{margin:4px 0 0;color:#526960}
+.patient-start footer{font-size:12px;line-height:1.8;color:#526960;padding:4px 8px;background:transparent}
+.patient-start a:focus-visible,.patient-start button:focus-visible,.patient-start summary:focus-visible{outline:3px solid #70b59e;outline-offset:4px}
+@media(max-width:540px){.patient-start{padding:24px 16px}.patient-start>header{align-items:flex-start;flex-direction:column;gap:10px}.patient-start-card{padding:26px 22px;border-radius:23px}.patient-start h1{font-size:30px}}

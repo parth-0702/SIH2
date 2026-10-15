@@ -17,10 +17,29 @@ import mongomock
 from app import app
 from auth import make_token
 from db import init_db, set_test_db
-from patient_api import _consume, _token
+from patient_api import _consume, _token, _send_mail
 
 
 class PatientHandoffTest(unittest.TestCase):
+    def test_invitation_has_html_and_plain_text_without_sending_mail(self):
+        with patch.dict(os.environ, {"SMTP_HOST": "smtp.example.test", "SMTP_FROM": "clinic@example.test",
+                                     "SMTP_USER": "clinic-user", "SMTP_USERNAME": "", "SMTP_PASSWORD": "test-only",
+                                     "PATIENT_ONBOARDING_URL": "https://example.test/patient/start"}), patch("patient_api.smtplib.SMTP") as transport:
+            self.assertEqual(_send_mail("patient@example.test", "demo-token-not-valid", "activation"), "sent")
+            smtp = transport.return_value.__enter__.return_value
+            smtp.login.assert_called_once_with("clinic-user", "test-only")
+            message = smtp.send_message.call_args.args[0]
+            self.assertEqual(message.get_content_type(), "multipart/alternative")
+            self.assertIn("Choose a password", message.get_body(preferencelist=("plain",)).get_content())
+            self.assertIn("Activate my account", message.get_body(preferencelist=("html",)).get_content())
+
+    def test_onboarding_configuration_is_public_and_contains_no_patient_data(self):
+        with patch.dict(os.environ, {"PATIENT_APP_DOWNLOAD_URL": "https://example.test/app.apk"}):
+            response = self.client.get("/api/v1/patient/onboarding")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json, {"download_url": "https://example.test/app.apk"})
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+
     def setUp(self):
         self.db = mongomock.MongoClient().netra_test
         set_test_db(self.db)

@@ -17,6 +17,7 @@ from auth import make_token, role_required
 from db import doc_to_dict, get_db
 from config_schema import validate_config
 from config_resolver import resolve_patient_config
+from patient_mail import build_patient_mail, onboarding_settings
 
 bp = Blueprint("patient", __name__, url_prefix="/api/v1")
 logger = logging.getLogger("netrascreen.patient")
@@ -125,8 +126,7 @@ def _token(db, patient_id, kind, case_id=None):
 def _send_mail(email, raw, kind):
     host = os.getenv("SMTP_HOST", "").strip()
     sender = (os.getenv("SMTP_FROM", "") or os.getenv("SENDGRID_FROM", "")).strip()
-    app_url = (os.getenv("PATIENT_APP_LINK", "") or "netrascreen://patient").strip()
-    username = os.getenv("SMTP_USERNAME", "").strip()
+    username = (os.getenv("SMTP_USERNAME", "") or os.getenv("SMTP_USER", "")).strip()
     password = os.getenv("SMTP_PASSWORD", "").strip()
     port = int(os.getenv("SMTP_PORT", "587"))
 
@@ -135,14 +135,14 @@ def _send_mail(email, raw, kind):
         username = "apikey"
         password = os.getenv("SENDGRID_API_KEY", "").strip()
 
-    if not host or not sender or not app_url:
+    if not host or not sender:
         return "delivery_not_configured"
     msg = EmailMessage()
     msg["From"], msg["To"] = sender, email
-    msg["Subject"] = {"activation": "Netra-Screen account activation", "reset": "Netra-Screen password reset",
-                      "claim": "Link your Netra-Screen screening"}[kind]
-    link = f"{app_url.rstrip('/')}/{kind}?token={raw}"
-    msg.set_content(f"Open this single-use link within {'24 hours' if kind == 'activation' else '1 hour'}: {link}\nIf unexpected, contact your clinic. No clinical report is included.")
+    subject, plain, html = build_patient_mail(raw, kind)
+    msg["Subject"] = subject
+    msg.set_content(plain)
+    msg.add_alternative(html, subtype="html")
     try:
         with smtplib.SMTP(host, port, timeout=10) as smtp:
             smtp.starttls()
@@ -155,16 +155,29 @@ def _send_mail(email, raw, kind):
         return "failed"
 
 
-def finalize_case(db, case, doctor_id, plan, suggestion=None):
+@bp.get("/patient/onboarding")
+def patient_onboarding():
+    """Public installation configuration only; no patient data or credentials."""
+    response = jsonify(onboarding_settings())
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def finalize_case(db, case, doctor_id, plan, suggestion=None, exercise_assessment=None, review_snapshot=None):
     """Called only after a successful doctor decision. Idempotent patient account handoff."""
     case_id = case["id"]
     latest = db.care_plans.find_one({"case_id": case_id}, sort=[("version", -1)])
-    if not latest or latest["plan"] != plan or suggestion is not None:
+    review_changed = review_snapshot is not None and any(
+        ((latest or {}).get("review_snapshot") or {}).get(key) != review_snapshot.get(key)
+        for key in ("doctor_grade", "doctor_note", "referral_note", "decision"))
+    if not latest or latest["plan"] != plan or suggestion is not None or review_changed or (exercise_assessment is not None and latest.get("exercise_assessment") != exercise_assessment):
         version = (latest["version"] + 1) if latest else 1
         approved_at = stamp()
         db.care_plans.insert_one({"case_id": case_id, "version": version, "plan": plan,
                                   "author_id": doctor_id, "created_at": approved_at,
-                                  "approved_at": approved_at, "suggestion": suggestion})
+                                  "approved_at": approved_at, "suggestion": suggestion,
+                                  **({"exercise_assessment": exercise_assessment} if exercise_assessment is not None else {}),
+                                  **({"review_snapshot": review_snapshot} if review_snapshot is not None else {})})
         db.cases.update_one({"id": case_id}, {"$set": {"care_plan_version": version}})
     consent = bool(case.get("email_consent") or case.get("patient_email_consent"))
     if not consent or not case.get("patient_email") or case.get("email_opt_out"):

@@ -10,7 +10,7 @@
     "ml": "services\\ml\\.venv\\Scripts\\python.exe -m uvicorn --app-dir services/ml app:app --host 127.0.0.1 --port 5002",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test": "node --experimental-strip-types --test --test-isolation=none tests/domain.test.mjs tests/template-prefill.test.mjs"
+    "test": "node --experimental-strip-types --test --test-isolation=none tests/domain.test.mjs tests/template-prefill.test.mjs tests/clinical-draft.test.mjs"
   },
   "dependencies": {
     "@react-three/fiber": "^9.3.0",

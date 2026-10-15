@@ -18,9 +18,23 @@ The configured example backend URL is `https://netrascreen.onrender.com`. It wil
 | `SMTP_HOST`, `SMTP_PORT` | Mail server. Port defaults to 587. STARTTLS is used. |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | Optional SMTP authentication, set only in the server environment. |
 | `SMTP_FROM` | Verified sender address. |
-| `PATIENT_APP_LINK` | `netrascreen://patient` for the installed Android app. Activation, reset and claim paths are appended. |
+| `PUBLIC_APP_URL` | Phone-reachable HTTPS frontend origin. Invitation buttons use `/patient/start` on this origin. |
+| `PATIENT_ONBOARDING_URL` | Optional HTTPS override for the deployed `/patient/start` page. |
+| `PATIENT_APP_DOWNLOAD_URL` | Optional trusted HTTPS Android download link shown in emails and the setup page. Leave blank until an official build is published; otherwise patients are told to ask their clinic. |
 
 No SMTP configuration means the clinician sees **Delivery not configured** after review. A failed or unconfigured invitation can be retried by the assigned doctor from the case detail. The doctor decision remains saved. The email contains a single-use activation, claim, or password-reset link and no diagnosis or password. Activation links expire in 24 hours; reset and claim links in one hour. Re-reviewing a case does not send another initial invitation.
+
+### Invitation design and first-use guide
+
+Emails include a mobile-friendly HTML card and a complete plain-text alternative. Activation, existing-account screening links, and password reset have separate instructions. `SMTP_USER` and `SMTP_USERNAME` are both supported for authentication (`SMTP_USERNAME` takes precedence).
+
+Deploy the frontend and backend together before sending new invitations. The public `/patient/start` page is not a clinician login page. Its button opens the installed Android app through the registered `netrascreen://patient` scheme. A private token travels in the URL fragment, not an HTTP query, and the page removes that fragment from browser history after reading it. No activation or screening-link request happens merely by opening the page, including mail scanners opening it. Do not forward invitation URLs. The browser guide does not check token validity; the app/API enforces expiry and single use.
+
+1. **New patient:** Install the clinic-supplied Android app, open the activation email on the phone, choose Open Netra-Screen, set a password of at least 12 characters, then sign in with the invited email. Manual activation-token entry remains available in the app if the link does not open.
+2. **Existing patient:** Sign in first with the invited email, return to the screening-link email on that phone, open Netra-Screen from its guide, then refresh Eye health. No second account is needed.
+3. **After sign-in:** Home provides the care overview; Eye health shows reviewed cases and plans; Records stores observations and optional Health Connect step imports; Activity shows doctor-approved activities; Profile includes display and privacy settings.
+
+`GET /api/v1/patient/onboarding` is public and returns only the validated optional download URL, never patient data or tokens. If unavailable, the guide still shows clinic installation instructions. No store listing or download is invented when no official URL is configured. The guide requires no Health Connect permissions to sign in.
 
 ## API contract
 
