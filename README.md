@@ -28,11 +28,27 @@ $env:MONGODB_DB_NAME = "netrascreen"
 services/backend/.venv/Scripts/python services/backend/seed.py
 ```
 
-Admin demo account: username `admin`, password from `SEED_ADMIN_PASSWORD` (default `Netra@Admin1`), numeric id `99`. Re-running seed skips existing usernames (no duplicates).  
+Admin demo account: username `admin`, password from `ADMIN_PASSWORD` or `SEED_ADMIN_PASSWORD` (default `Netra@Admin1` on explicit seed), numeric id `99`. Optional `ADMIN_EMAIL` is stored as contact email only. Re-running seed skips existing usernames (no duplicates); the admin password is never printed.  
 Import unvalidated care-template drafts as that admin:
 ```powershell
 services/backend/.venv/Scripts/python services/backend/seed_templates.py --actor-id 99 --confirm
 ```
+
+### Admin quick start
+
+1. **Env (optional but recommended for a known password)** — in `.env` or the shell before seed/startup:
+   ```powershell
+   $env:ADMIN_PASSWORD = "Netra@Admin1"   # or SEED_ADMIN_PASSWORD
+   $env:ADMIN_EMAIL = "ops@example.com"   # contact only; not the login name
+   ```
+2. **Seed** — prefer a local Mongo URI (see step 3 above). The seed script and startup `ensure_admin_from_env` **refuse MongoDB Atlas** (`mongodb+srv://…`) unless you set `ALLOW_ATLAS_SEED=1`.
+3. **Login** — role **Administrator**, username **`admin`**, password from `ADMIN_PASSWORD` / `SEED_ADMIN_PASSWORD` (explicit `seed.py` defaults to `Netra@Admin1` when neither is set). Open `/admin`.
+4. **Three admin sections** (all on `/admin`; admin JWT required):
+   | Section | What it does |
+   |---------|----------------|
+   | **Care templates** | Draft, validate, and activate versioned care-plan configs used by doctors and the patient app. |
+   | **Message catalog** | Review and approve localized patient-facing message text (en / hi / gu). |
+   | **Audit log** | Read-only history of who changed templates and catalog entries. |
 
 If `mongod` is not running locally:
 ```powershell

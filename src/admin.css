@@ -1,5 +1,34 @@
 /* Admin portal — extends clinical-workspace tokens; no new visual system. */
 
+.clinical-workspace.admin-workspace .dash-nav button {
+  min-height: 58px;
+  align-items: flex-start;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.admin-nav-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+  flex: 1;
+}
+.admin-nav-copy strong {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.admin-nav-copy small {
+  font-size: 10px;
+  font-weight: 400;
+  color: #6a8291;
+  line-height: 1.35;
+}
+.clinical-workspace.admin-workspace .dash-nav button.active .admin-nav-copy small {
+  color: #4d7a72;
+}
 .admin-nav-badge {
   margin-left: auto;
   min-width: 20px;
@@ -10,6 +39,7 @@
   font-size: 10px;
   font-weight: 600;
   text-align: center;
+  align-self: center;
 }
 
 .admin-toolbar {

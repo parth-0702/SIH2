@@ -2017,6 +2017,13 @@ def init_app():
     try:
         init_db()
         logger.info("Application startup and database index verification successful.")
+        # Idempotent admin create when ADMIN_PASSWORD or SEED_ADMIN_PASSWORD is set.
+        try:
+            from seed import ensure_admin_from_env
+            if ensure_admin_from_env():
+                logger.info("Admin account seeded from environment (password not logged).")
+        except Exception as seed_exc:
+            logger.warning("Admin env seed skipped: %s", seed_exc)
     except Exception as e:
         logger.warning("Database not initialized on import: %s (will retry on readiness)", e)
 

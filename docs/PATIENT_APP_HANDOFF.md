@@ -16,7 +16,7 @@ The configured example backend URL is `https://netrascreen.onrender.com`. It wil
 | --- | --- |
 | `MONGODB_URI`, `MONGODB_DB_NAME`, `SECRET_KEY` | Existing backend database and JWT settings. |
 | `SMTP_HOST`, `SMTP_PORT` | Mail server. Port defaults to 587. STARTTLS is used. |
-| `SMTP_USERNAME`, `SMTP_PASSWORD` | Optional SMTP authentication, set only in the server environment. |
+| `SMTP_USER` (or alias `SMTP_USERNAME`), `SMTP_PASSWORD` | Optional SMTP authentication, set only in the server environment. |
 | `SMTP_FROM` | Verified sender address. |
 | `PUBLIC_APP_URL` | Phone-reachable HTTPS frontend origin. Invitation buttons use `/patient/start` on this origin. |
 | `PATIENT_ONBOARDING_URL` | Optional HTTPS override for the deployed `/patient/start` page. |
@@ -26,7 +26,7 @@ No SMTP configuration means the clinician sees **Delivery not configured** after
 
 ### Invitation design and first-use guide
 
-Emails include a mobile-friendly HTML card and a complete plain-text alternative. Activation, existing-account screening links, and password reset have separate instructions. `SMTP_USER` and `SMTP_USERNAME` are both supported for authentication (`SMTP_USERNAME` takes precedence).
+Emails include a mobile-friendly HTML card and a complete plain-text alternative. Activation, existing-account screening links, and password reset have separate instructions. `SMTP_USER` and `SMTP_USERNAME` are both supported for authentication (`SMTP_USER` takes precedence; `SMTP_USERNAME` is an alias).
 
 Deploy the frontend and backend together before sending new invitations. The public `/patient/start` page is not a clinician login page. Its button opens the installed Android app through the registered `netrascreen://patient` scheme. A private token travels in the URL fragment, not an HTTP query, and the page removes that fragment from browser history after reading it. No activation or screening-link request happens merely by opening the page, including mail scanners opening it. Do not forward invitation URLs. The browser guide does not check token validity; the app/API enforces expiry and single use.
 

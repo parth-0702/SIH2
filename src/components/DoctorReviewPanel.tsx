@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, type Case, type AiDraftResponse, type AiDraftOption } from '../api';
 import { GRADE_LABELS } from '../dash-utils';
 import { LogoLoader } from './LogoLoader';
@@ -7,6 +7,34 @@ import { clinicalDraftFields } from '../clinical-draft';
 import { ClinicalDraftDialog } from './ClinicalDraftDialog';
 import { ExerciseRecommendations } from './ExerciseRecommendations';
 import { initialExerciseAssessment, toggleExercise } from '../exercise-context';
+import {
+  FEATURE_KEYS, FEATURE_LABELS, GLUCOSE_CONTEXTS, HIDDEN_TAB_OPTIONS,
+  configToForm, formToConfig, type ConfigFormState,
+} from './admin/adminConfig';
+import { isReviewSaveDisabled, reviewSaveDisabledReason } from '../review-save-reason';
+
+const TREATMENT_LABELS: Record<string, string> = {
+  unspecified: 'Unspecified',
+  insulin: 'Insulin',
+  oral: 'Oral medicine',
+  diet_only: 'Diet only',
+};
+
+function parseConfigDraft(text: string): { config: Record<string, unknown> | null; error: string } {
+  const trimmed = text.trim();
+  if (!trimmed) return { config: null, error: '' };
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { config: null, error: 'Configuration must be a JSON object' };
+    }
+    return { config: parsed as Record<string, unknown>, error: '' };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Invalid JSON';
+    const match = message.match(/position\s+(\d+)/i);
+    return { config: null, error: match ? `Invalid JSON near character ${match[1]}: ${message}` : message };
+  }
+}
 
 interface Props {
   c: Case;
@@ -34,7 +62,13 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const [templateFields, setTemplateFields] = useState<Set<string>>(new Set());
   const [templateNotice, setTemplateNotice] = useState('');
-  const [configDraft, setConfigDraft] = useState(c.care_plan?.plan?.config ? JSON.stringify(c.care_plan.plan.config, null, 2) : '');
+  const initialConfig = c.care_plan?.plan?.config && typeof c.care_plan.plan.config === 'object'
+    ? c.care_plan.plan.config as Record<string, unknown>
+    : { schema_version: 1 };
+  const [configForm, setConfigForm] = useState<ConfigFormState>(() => configToForm(initialConfig));
+  const [configDraft, setConfigDraft] = useState(() => JSON.stringify(initialConfig, null, 2));
+  const [configJsonOpen, setConfigJsonOpen] = useState(false);
+  const [configJsonMode, setConfigJsonMode] = useState(false);
   const [treatmentType, setTreatmentType] = useState('unspecified');
   const [literacySupport, setLiteracySupport] = useState(false);
   const [treatmentTouched, setTreatmentTouched] = useState(false);
@@ -91,10 +125,27 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
       setPlan(current => applyTemplateDefaults(current, defaults, touchedRef.current, Boolean(c.care_plan)));
       setTemplateFields(new Set(Object.keys(defaults).filter(key => defaults[key] !== '' && !touchedRef.current.has(key) && !c.care_plan)));
       setTemplateNotice(notice ?? '');
-      if (!touchedRef.current.has('config') && !c.care_plan && template?.config) setConfigDraft(JSON.stringify(template.config, null, 2));
+      if (!touchedRef.current.has('config') && !c.care_plan && template?.config) {
+        const next = template.config as Record<string, unknown>;
+        setConfigForm(configToForm(next));
+        setConfigDraft(JSON.stringify(next, null, 2));
+      }
     }).catch(() => { if (!cancelled) setTemplateNotice('Template unavailable. Review and enter the plan manually.'); });
     return () => { cancelled = true; };
   }, [doctorGrade]);
+
+  const configParse = useMemo(() => parseConfigDraft(configDraft), [configDraft]);
+  const saveGate = { busy, generating, selectedOption, draftStale };
+  const saveDisabled = isReviewSaveDisabled(saveGate);
+  const saveDisabledReason = reviewSaveDisabledReason(saveGate);
+  const enabledFeatures = FEATURE_KEYS.filter(key => configForm.features[key]);
+
+  const updateConfigForm = (next: ConfigFormState) => {
+    setConfigForm(next);
+    setApproved(false);
+    setTouched(x => new Set(x).add('config'));
+    if (!configJsonMode) setConfigDraft(JSON.stringify(formToConfig(next), null, 2));
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -105,9 +156,15 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     if (action === 'refer' && !referralNote.trim()) {
       setError('Referral note is required when referring a case.'); return;
     }
+    if (configJsonMode && configDraft.trim() && configParse.error) {
+      setError(`Fix patient app settings JSON before saving. ${configParse.error}`);
+      return;
+    }
     setBusy(true);
     try {
-      const config = configDraft.trim() ? JSON.parse(configDraft) as Record<string, unknown> : undefined;
+      const config = configJsonMode
+        ? (configDraft.trim() ? configParse.config ?? undefined : undefined)
+        : formToConfig(configForm);
       const { step_goal, approved_activities, ...planFields } = plan;
       const updated = await api.doc.review(c.id, {
         action,
@@ -240,16 +297,149 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
           </label>
           <label className="dash-label care-plan-approval"><input type="checkbox" checked={literacySupport}
             onChange={e => { setLiteracyTouched(true); setLiteracySupport(e.target.checked); }} /> Show icon-led summaries in the patient app</label>
-          <label className="dash-label">Patient app settings for this care plan (review before saving)
-            <textarea rows={7} value={configDraft} onChange={e => { setApproved(false); setTouched(x => new Set(x).add('config')); setConfigDraft(e.target.value); }} />
-          </label>
 
-          {/* Call patient */}
-          {c.urgent && (
+          <fieldset className="action-fieldset care-plan-config-fieldset" disabled={configJsonMode}>
+            <legend>Patient app settings for this care plan</legend>
+            <p className="queue-subtitle">These controls map to the care-plan config schema. Schema version is kept automatically.</p>
+            <div className="admin-check-grid">
+              {FEATURE_KEYS.map(feature => (
+                <label key={feature} className="admin-check">
+                  <input
+                    type="checkbox"
+                    checked={configForm.features[feature]}
+                    onChange={e => updateConfigForm({
+                      ...configForm,
+                      features: { ...configForm.features, [feature]: e.target.checked },
+                    })}
+                  />
+                  {FEATURE_LABELS[feature]}
+                </label>
+              ))}
+            </div>
+            <div className="admin-editor-grid" style={{ marginTop: 12 }}>
+              <label className="dash-label">
+                Follow-up interval (days)
+                <input type="number" min={1} max={730} value={configForm.followUpIntervalDays}
+                  onChange={e => updateConfigForm({ ...configForm, followUpIntervalDays: e.target.value })} />
+              </label>
+              <label className="dash-label">
+                Glucose checks per day
+                <input type="number" min={0} max={12} value={configForm.glucosePerDay}
+                  onChange={e => updateConfigForm({ ...configForm, glucosePerDay: e.target.value })} />
+              </label>
+              <label className="dash-label">
+                Urgency level
+                <select value={configForm.urgencyLevel}
+                  onChange={e => updateConfigForm({ ...configForm, urgencyLevel: e.target.value as ConfigFormState['urgencyLevel'] })}>
+                  <option value="">Not set</option>
+                  <option value="routine">Routine</option>
+                  <option value="elevated">Elevated</option>
+                  <option value="urgent">Urgent</option>
+                </select>
+              </label>
+              <label className="dash-label span-2">
+                Glucose contexts
+                <div className="admin-check-grid" style={{ marginTop: 8 }}>
+                  {GLUCOSE_CONTEXTS.map(ctx => (
+                    <label key={ctx} className="admin-check">
+                      <input
+                        type="checkbox"
+                        checked={configForm.glucoseContexts.includes(ctx)}
+                        onChange={e => updateConfigForm({
+                          ...configForm,
+                          glucoseContexts: e.target.checked
+                            ? [...configForm.glucoseContexts, ctx]
+                            : configForm.glucoseContexts.filter(item => item !== ctx),
+                        })}
+                      />
+                      {ctx}
+                    </label>
+                  ))}
+                </div>
+              </label>
+              <label className="dash-label span-2">
+                Hidden tabs
+                <div className="admin-check-grid" style={{ marginTop: 8 }}>
+                  {HIDDEN_TAB_OPTIONS.map(tab => (
+                    <label key={tab} className="admin-check">
+                      <input
+                        type="checkbox"
+                        checked={configForm.hiddenTabs.includes(tab)}
+                        onChange={e => updateConfigForm({
+                          ...configForm,
+                          hiddenTabs: e.target.checked
+                            ? [...configForm.hiddenTabs, tab]
+                            : configForm.hiddenTabs.filter(item => item !== tab),
+                        })}
+                      />
+                      {tab}
+                    </label>
+                  ))}
+                </div>
+              </label>
+            </div>
+          </fieldset>
+
+          <details
+            className="admin-advanced"
+            open={configJsonOpen}
+            onToggle={e => setConfigJsonOpen((e.target as HTMLDetailsElement).open)}
+          >
+            <summary>Advanced: edit JSON</summary>
+            <p className="queue-subtitle">Raw care-plan config. Keep <code>schema_version</code>. Enabling edit mode disables the labelled controls above.</p>
+            <label className="admin-check">
+              <input
+                type="checkbox"
+                checked={configJsonMode}
+                onChange={e => {
+                  const on = e.target.checked;
+                  if (on) setConfigDraft(JSON.stringify(formToConfig(configForm), null, 2));
+                  else if (configParse.config) setConfigForm(configToForm(configParse.config));
+                  setConfigJsonMode(on);
+                }}
+              />
+              Edit JSON directly
+            </label>
+            <label className="dash-label">
+              Patient app settings JSON
+              <textarea
+                rows={8}
+                value={configDraft}
+                readOnly={!configJsonMode}
+                aria-invalid={Boolean(configJsonMode && configParse.error)}
+                onChange={e => {
+                  setApproved(false);
+                  setTouched(x => new Set(x).add('config'));
+                  setConfigDraft(e.target.value);
+                  const parsed = parseConfigDraft(e.target.value);
+                  if (parsed.config) setConfigForm(configToForm(parsed.config));
+                }}
+              />
+            </label>
+            {configJsonMode && configParse.error ? (
+              <span className="field-error" role="alert">{configParse.error}</span>
+            ) : (
+              <span className="field-hint">schema_version is preserved in form output.</span>
+            )}
+          </details>
+
+          <section className="care-plan-patient-summary" aria-label="Patient app summary">
+            <h3>What the patient will see</h3>
+            <dl className="care-plan-patient-summary-grid">
+              <div><dt>Treatment type</dt><dd>{TREATMENT_LABELS[treatmentType] ?? treatmentType}</dd></div>
+              <div><dt>Icon-led summaries</dt><dd>{literacySupport ? 'On' : 'Off'}</dd></div>
+              <div><dt>Enabled features</dt><dd>{enabledFeatures.length ? enabledFeatures.map(k => FEATURE_LABELS[k]).join(', ') : 'None selected'}</dd></div>
+              <div><dt>Follow-up interval</dt><dd>{configForm.followUpIntervalDays ? `${configForm.followUpIntervalDays} days` : 'Not set'}</dd></div>
+              <div><dt>Urgency</dt><dd>{configForm.urgencyLevel || 'Not set'}</dd></div>
+            </dl>
+          </section>
+
+          {/* Call patient — use Boolean so urgent:0 does not render a stray "0" */}
+          {c.urgent ? (
             <a href={`tel:${c.patient_mobile}`} className="call-btn-large">
               📞 Call Patient (URGENT): {c.patient_mobile}
             </a>
-          )}
+          ) : null}
 
           {c.status === 'Pending' && c.open_transfer_request?.status === 'pending' && (
             <div className="transfer-pending-banner" role="status">
@@ -276,14 +466,17 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
 
           <div className="modal-actions">
             <button type="button" className="button" onClick={onClose} disabled={busy}>Cancel</button>
-            {c.status === 'Pending' && onTransfer && !c.open_transfer_request && (
+            {c.status === 'Pending' && onTransfer && !c.open_transfer_request ? (
               <button type="button" className="button" onClick={onTransfer} disabled={busy}>
                 Transfer to doctor ↗
               </button>
-            )}
-            <button type="submit" className="button primary" id="doc-submit-review" disabled={busy || generating || Boolean(selectedOption && draftStale)}>
+            ) : null}
+            <button type="submit" className="button primary" id="doc-submit-review" disabled={saveDisabled}>
               {busy ? 'Saving…' : action === 'refer' ? 'Save & Refer ↗' : 'Save Review ✓'}
             </button>
+            {saveDisabled && saveDisabledReason ? (
+              <p className="field-hint care-plan-save-reason" role="status">{saveDisabledReason}</p>
+            ) : null}
           </div>
         </form>
       </div>

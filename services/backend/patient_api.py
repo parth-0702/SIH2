@@ -126,7 +126,8 @@ def _token(db, patient_id, kind, case_id=None):
 def _send_mail(email, raw, kind):
     host = os.getenv("SMTP_HOST", "").strip()
     sender = (os.getenv("SMTP_FROM", "") or os.getenv("SENDGRID_FROM", "")).strip()
-    username = (os.getenv("SMTP_USERNAME") or os.getenv("SMTP_USER", "")).strip()
+    # Prefer SMTP_USER (.env.example); SMTP_USERNAME is an accepted alias.
+    username = (os.getenv("SMTP_USER") or os.getenv("SMTP_USERNAME", "")).strip()
     password = os.getenv("SMTP_PASSWORD", "").strip()
     port = int(os.getenv("SMTP_PORT", "587"))
 

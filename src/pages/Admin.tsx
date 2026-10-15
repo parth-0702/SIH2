@@ -81,26 +81,41 @@ export default function Admin() {
             type="button"
             className={section === 'templates' ? 'active' : undefined}
             aria-current={section === 'templates' ? 'page' : undefined}
+            title="Draft, validate, and activate care-plan template versions"
             onClick={() => setSection('templates')}
           >
-            <WorkspaceIcon name="cases" /> Care templates
+            <WorkspaceIcon name="cases" />
+            <span className="admin-nav-copy">
+              <strong>Care templates</strong>
+              <small>Draft, validate &amp; activate plan configs</small>
+            </span>
           </button>
           <button
             type="button"
             className={section === 'catalog' ? 'active' : undefined}
             aria-current={section === 'catalog' ? 'page' : undefined}
+            title="Review and approve localized patient message text"
             onClick={() => setSection('catalog')}
           >
-            <WorkspaceIcon name="patient" /> Message catalog
+            <WorkspaceIcon name="patient" />
+            <span className="admin-nav-copy">
+              <strong>Message catalog</strong>
+              <small>Approve patient-facing translations</small>
+            </span>
             {pendingCatalog > 0 && <span className="admin-nav-badge" aria-label={`${pendingCatalog} pending`}>{pendingCatalog}</span>}
           </button>
           <button
             type="button"
             className={section === 'audit' ? 'active' : undefined}
             aria-current={section === 'audit' ? 'page' : undefined}
+            title="Read-only history of configuration changes"
             onClick={() => setSection('audit')}
           >
-            <WorkspaceIcon name="routing" /> Audit log
+            <WorkspaceIcon name="routing" />
+            <span className="admin-nav-copy">
+              <strong>Audit log</strong>
+              <small>Who changed templates &amp; catalog</small>
+            </span>
           </button>
         </nav>
         <div className="dash-pending-count">
@@ -116,8 +131,11 @@ export default function Admin() {
       </aside>
 
       <main className="dash-main">
-        <p className="dash-alert" role="note">
-          Admin configuration · Templates and catalog text must be validated before patients rely on them.
+        <p className="dash-alert" role="note" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+          <span>Admin configuration · Templates and catalog text must be validated before patients rely on them.</span>
+          <button type="button" className="button" onClick={() => void refresh()} disabled={loading}>
+            {loading ? 'Refreshing…' : 'Refresh data'}
+          </button>
         </p>
         {loadError && (
           <div className="dash-error" role="alert" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>

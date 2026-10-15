@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { api, ApiError } from '../../api';
+import AdminConfirmDialog from './AdminConfirmDialog';
 
 export type CatalogMessage = {
   language: string;
@@ -25,6 +26,7 @@ const LANGS = [
 export default function AdminCatalogPanel({ messages, loading, onChanged, onStatus }: AdminCatalogPanelProps) {
   const [filter, setFilter] = useState<'pending' | 'all'>('pending');
   const [editing, setEditing] = useState<{ language: string; key: string; text: string; source: string } | null>(null);
+  const [approveTarget, setApproveTarget] = useState<{ language: string; key: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const byKey = useMemo(() => {
@@ -58,6 +60,7 @@ export default function AdminCatalogPanel({ messages, loading, onChanged, onStat
         needs_review: false,
         source: 'Admin catalog review',
       });
+      setApproveTarget(null);
       await onChanged();
       onStatus(`Approved ${language}/${key}.`);
     } catch (error) {
@@ -164,7 +167,7 @@ export default function AdminCatalogPanel({ messages, loading, onChanged, onStat
                               type="button"
                               className="button primary"
                               disabled={busy}
-                              onClick={() => approve(lang.code, key, row.text)}
+                              onClick={() => setApproveTarget({ language: lang.code, key, text: row.text })}
                             >
                               Approve
                             </button>
@@ -223,17 +226,36 @@ export default function AdminCatalogPanel({ messages, loading, onChanged, onStat
                   value={editing.source}
                   onChange={e => setEditing({ ...editing, source: e.target.value })}
                   placeholder="e.g. Clinician review 2026-10"
+                  aria-required="true"
                 />
+                <span className="field-hint">Required when approving — matches the API source field.</span>
               </label>
               <div className="modal-actions">
                 <button type="button" className="button" onClick={() => setEditing(null)} disabled={busy}>Cancel</button>
-                <button type="button" className="button primary" onClick={saveEdit} disabled={busy || !editing.text.trim()}>
+                <button
+                  type="button"
+                  className="button primary"
+                  onClick={saveEdit}
+                  disabled={busy || !editing.text.trim() || !editing.source.trim()}
+                  title={!editing.source.trim() ? 'Enter a review source before saving' : undefined}
+                >
                   Save &amp; approve
                 </button>
               </div>
             </div>
           </div>
         </div>
+      )}
+
+      {approveTarget && (
+        <AdminConfirmDialog
+          title={`Approve ${approveTarget.language}/${approveTarget.key}?`}
+          body="This marks the message as reviewed and available to patients. Confirm only if the translation is clinically appropriate."
+          confirmLabel="Approve message"
+          busy={busy}
+          onConfirm={() => void approve(approveTarget.language, approveTarget.key, approveTarget.text)}
+          onCancel={() => setApproveTarget(null)}
+        />
       )}
     </div>
   );
