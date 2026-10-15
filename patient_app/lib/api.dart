@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -46,9 +47,12 @@ class PatientApi {
       final req = http.Request(method, Uri.parse('$baseUrl/api/v1$path'));
       req.headers.addAll(headers);
       if (body != null) req.body = jsonEncode(body);
-      response = await client.send(req).then(http.Response.fromStream).timeout(const Duration(seconds: 20));
+      response = await client.send(req).then(http.Response.fromStream).timeout(
+        Duration(seconds: path == '/patient/login' ? 90 : 30));
+    } on TimeoutException {
+      throw ApiException('The care service is taking longer than expected. Please try again in a moment.', 0);
     } catch (_) {
-      throw ApiException('Unable to connect. Check your connection and retry.', 0);
+      throw ApiException('Could not reach the care service. Please try again in a moment.', 0);
     }
     Map<String, dynamic> data;
     try { data = jsonDecode(response.body) as Map<String, dynamic>; }
