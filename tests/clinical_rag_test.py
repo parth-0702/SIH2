@@ -21,12 +21,16 @@ from care_rag import (generate_care_plan_options, clinical_context, effective_gr
                       retrieve_clinical_context, validate_retinal_activity, STRAIN_RESTRICTION)
 from db import init_db, set_test_db
 from rag_indexer import load_passages, corpus_version, chunk_text
+from personalized_draft_fixture import provider_fixture
+from care_rag import PatientDraftUnavailable, validate_care_context
 
 
 class ClinicalRagTest(unittest.TestCase):
     def setUp(self):
-        self.env = patch.dict(os.environ, {"GEMINI_API_KEY": "", "NOTIFICATIONS_ENABLED": "false"})
+        self.env = patch.dict(os.environ, {"GEMINI_API_KEY": "synthetic-test-key", "NOTIFICATIONS_ENABLED": "false"})
         self.env.start()
+        self.provider = patch("care_rag._provider_generate", side_effect=provider_fixture)
+        self.provider_mock = self.provider.start()
         self.db = mongomock.MongoClient().clinical_rag_test
         set_test_db(self.db)
         init_db(self.db)
@@ -50,6 +54,7 @@ class ClinicalRagTest(unittest.TestCase):
     def tearDown(self):
         set_test_db(None)
         self.env.stop()
+        self.provider.stop()
 
     def headers(self, ident, role):
         return {"Authorization": f"Bearer {make_token(ident, role)}"}
@@ -140,21 +145,131 @@ class ClinicalRagTest(unittest.TestCase):
         unsafe = {"options": [{"id": "assessment", "plan": {"activity_clearance": "approved",
                    "approved_activities": ["heavy weightlifting"], "step_goal": 10000}}]}
         with patch.dict(os.environ, {"GEMINI_API_KEY": "test-not-a-real-key"}), patch("care_rag._provider_generate", return_value=unsafe):
-            draft = generate_care_plan_options(self.case, [])
-        self.assertEqual(draft["generation_mode"], "deterministic_retrieval")
-        self.assertEqual(draft["options"][0]["plan"]["activity_clearance"], "none")
+            with self.assertRaises(PatientDraftUnavailable):
+                generate_care_plan_options(self.case, [])
 
-    def test_provider_can_select_only_exact_evidence_backed_options(self):
+    def test_provider_writes_personalized_fields_without_receiving_identifiers(self):
         captured = []
         def generate(payload):
             captured.append(payload)
-            return {"options": payload["eligible_options"][:2]}
+            result = provider_fixture(payload)
+            result["options"] = result["options"][:2]
+            return result
         with patch.dict(os.environ, {"GEMINI_API_KEY": "test-not-a-real-key"}), patch("care_rag._provider_generate", side_effect=generate):
             draft = generate_care_plan_options({**self.case, "doctor_note": "SECRET NOTE", "patient_mobile": "999"}, [])
-        self.assertEqual(draft["generation_mode"], "gemini_evidence_constrained")
+        self.assertEqual(draft["generation_mode"], "gemini_patient_specific")
         self.assertEqual(len(draft["options"]), 2)
         self.assertNotIn("SECRET NOTE", str(captured))
         self.assertNotIn("patient_mobile", str(captured))
+        self.assertNotEqual(draft["options"][0]["plan"]["nutrition_guidance"], captured[0]["eligible_options"][0]["plan"]["nutrition_guidance"])
+
+    def test_missing_key_or_provider_failure_never_substitutes_static_drafts(self):
+        with patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
+            response = self.client.post(self.url, headers=self.doctor, json={})
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json["code"], "personalized_ai_unavailable")
+        self.assertEqual(self.db.care_plan_drafts.count_documents({}), 0)
+        with patch("care_rag._provider_generate", side_effect=TimeoutError):
+            with self.assertRaises(PatientDraftUnavailable):
+                generate_care_plan_options(self.case, [])
+
+    def test_partial_provider_schema_retains_server_owned_authorizations(self):
+        def partial(payload):
+            result = provider_fixture(payload)
+            for option in result["options"]:
+                option["plan"] = {k: option["plan"][k] for k in
+                    ("nutrition_guidance", "activity_restrictions", "glucose_instructions", "precautions")}
+                for key in ("title", "emphasis", "citation_ids"):
+                    option.pop(key)
+            return result
+        with patch("care_rag._provider_generate", side_effect=partial):
+            draft = generate_care_plan_options(self.case, [])
+        for option in draft["options"]:
+            self.assertEqual(option["plan"]["activity_clearance"], "none")
+            self.assertEqual(option["plan"]["approved_activities"], [])
+            self.assertIn(STRAIN_RESTRICTION, option["plan"]["activity_restrictions"])
+
+    def test_single_regeneration_uses_feedback_not_a_static_fallback(self):
+        calls = []
+        def provider(payload):
+            calls.append(copy.deepcopy(payload))
+            return {"options": []} if len(calls) == 1 else provider_fixture(payload)
+        with patch("care_rag._provider_generate", side_effect=provider):
+            draft = generate_care_plan_options(self.case, [])
+        self.assertEqual(len(calls), 2)
+        self.assertIn("validation_feedback", calls[1])
+        self.assertEqual(draft["generation_mode"], "gemini_patient_specific")
+
+    def test_static_copy_unknown_citations_targets_and_ignored_age_are_rejected(self):
+        def changed(payload, mutation):
+            result = provider_fixture(payload)
+            for option in result["options"]:
+                mutation(option, payload)
+            return result
+        mutations = [
+            lambda o,p: o["plan"].update(nutrition_guidance=p["eligible_options"][0]["plan"]["nutrition_guidance"]),
+            lambda o,p: o["field_citations"].update(nutrition_guidance=["invented-source"]),
+            lambda o,p: o["plan"].update(nutrition_guidance="Eat exactly 1200 calories each day for your eyes."),
+            lambda o,p: o.update(personalization=["clinical_notes_recorded"]),
+            lambda o,p: o["plan"].update(activity_clearance="approved"),
+            lambda o,p: o["plan"].update(glucose_instructions="Increase your insulin dose before beginning the planned physical activity."),
+        ]
+        for mutation in mutations:
+            with self.subTest(mutation=mutation), patch("care_rag._provider_generate", side_effect=lambda p: changed(p, mutation)):
+                with self.assertRaises(PatientDraftUnavailable):
+                    generate_care_plan_options(self.case, [])
+
+    def test_patient_context_changes_provider_inputs_and_returned_guidance(self):
+        profiles = [
+            {**self.case, "patient_age": 35, "ai_grade": 1, "care_context": {"dietary_pattern": "mixed"}},
+            {**self.case, "patient_age": 75, "ai_grade": 1, "care_context": {"dietary_pattern": "vegan"}},
+            {**self.case, "patient_age": 75, "ai_grade": 4, "exercise_context": {"renal_status": "specialist_review_needed"}},
+        ]
+        drafts = [generate_care_plan_options(profile, []) for profile in profiles]
+        self.assertEqual(len({d["options"][0]["plan"]["nutrition_guidance"] for d in drafts}), 3)
+        self.assertIn("Kidney assessment", drafts[2]["options"][0]["plan"]["nutrition_guidance"])
+        self.assertNotEqual(drafts[0]["options"][0]["plan"]["activity_restrictions"], drafts[2]["options"][0]["plan"]["activity_restrictions"])
+        self.assertEqual(self.provider_mock.call_args_list[-1].args[0]["clinical_context"]["patient_age"], 75)
+
+    def test_dietary_preferences_and_recorded_allergens_are_enforced(self):
+        for pattern, allergies, text in (
+            ("vegan", [], "Discuss adding paneer and vegetables to the meal plan with the care team."),
+            ("vegetarian", [], "Discuss fish as a protein source with vegetables and grains for meals."),
+            ("mixed", ["peanut"], "Discuss peanuts as a protein source alongside vegetables in meals."),
+        ):
+            def invalid(payload):
+                result = provider_fixture(payload)
+                for option in result["options"]:
+                    option["plan"]["nutrition_guidance"] = text
+                return result
+            with self.subTest(pattern=pattern), patch("care_rag._provider_generate", side_effect=invalid):
+                with self.assertRaises(PatientDraftUnavailable):
+                    generate_care_plan_options({**self.case, "care_context": {
+                        "dietary_pattern": pattern, "food_allergies": allergies}}, [])
+
+    def test_invalid_alternative_is_discarded_only_if_two_valid_options_remain(self):
+        def one_bad_option(payload):
+            result = provider_fixture(payload)
+            result["options"][0]["plan"]["activity_clearance"] = "approved"
+            return result
+        with patch("care_rag._provider_generate", side_effect=one_bad_option):
+            draft = generate_care_plan_options(self.case, [])
+        self.assertEqual(len(draft["options"]), 2)
+        self.assertNotIn("assessment", [option["id"] for option in draft["options"]])
+        self.assertTrue(all(option["plan"]["activity_clearance"] == "none" for option in draft["options"]))
+
+    def test_context_validation_and_saved_context_fingerprint(self):
+        for invalid in ({"recent_vitals": {"hba1c_percent": True}}, {"dietary_pattern": "invented"}, {"food_allergies": "nuts"}):
+            with self.assertRaises(ValueError):
+                validate_care_context(invalid)
+        context = {"dietary_pattern": "vegan", "food_allergies": ["peanut"], "current_medications": ["metformin"], "recent_vitals": {"hba1c_percent": 8.2}}
+        response = self.client.post(self.url, headers=self.doctor, json={"doctor_grade": 3, "doctor_note": "Reviewed retinal findings", "care_context": context})
+        self.assertEqual(response.status_code, 200, response.json)
+        draft = response.json
+        self.assertEqual(self.approve(draft, care_context={**context, "dietary_pattern": "mixed"}).status_code, 400)
+        saved = self.approve(draft, care_context=context)
+        self.assertEqual(saved.status_code, 200, saved.json)
+        self.assertEqual(self.db.cases.find_one({"id": "c1"})["care_context"], context)
 
     def test_only_assigned_doctor_can_generate(self):
         self.assertEqual(self.client.post(self.url, json={}).status_code, 401)

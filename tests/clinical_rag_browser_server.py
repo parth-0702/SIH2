@@ -6,14 +6,20 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "services" / "backend"))
 os.environ.update({"ENVIRONMENT": "development", "MONGODB_URI": "", "RAG_ENABLED": "false",
-    "SECRET_KEY": "clinical-rag-browser-only-secret-key", "GEMINI_API_KEY": "",
+    "SECRET_KEY": "clinical-rag-browser-only-secret-key", "GEMINI_API_KEY": "synthetic-browser-key",
     "NOTIFICATIONS_ENABLED": "false", "SMTP_HOST": "", "SENDGRID_API_KEY": ""})
 
 import mongomock
+from unittest.mock import patch
+from personalized_draft_fixture import provider_fixture
 from app import app
 from auth import make_token
 from db import init_db, set_test_db
 from flask import jsonify
+
+# Offline browser fixture only; production never installs this provider mock.
+provider_patch = patch("care_rag._provider_generate", side_effect=provider_fixture)
+provider_patch.start()
 
 db = mongomock.MongoClient().clinical_rag_browser
 set_test_db(db)

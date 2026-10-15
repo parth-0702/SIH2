@@ -1,8 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { api, type Case, type AiDraftResponse, type AiDraftOption } from '../api';
+import { api, type Case, type AiDraftResponse, type AiDraftOption, type PatientCareContext } from '../api';
 import { GRADE_LABELS } from '../dash-utils';
 import { LogoLoader } from './LogoLoader';
-import { applyTemplateDefaults, templatePlanDefaults } from '../template-prefill';
 import { clinicalDraftFields } from '../clinical-draft';
 import { ClinicalDraftDialog } from './ClinicalDraftDialog';
 import { ExerciseRecommendations } from './ExerciseRecommendations';
@@ -82,6 +81,15 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
   const [selectedOption, setSelectedOption] = useState('');
   const [approved, setApproved] = useState(false);
   const [exerciseAssessment, setExerciseAssessment] = useState(() => initialExerciseAssessment(c.exercise_context));
+  const [careContext, setCareContext] = useState<PatientCareContext>(c.care_context ?? {});
+  const [careLists, setCareLists] = useState(() => ({
+    food_allergies: (c.care_context?.food_allergies ?? []).join(', '),
+    food_preferences: (c.care_context?.food_preferences ?? []).join(', '),
+    current_medications: (c.care_context?.current_medications ?? []).join(', '),
+  }));
+  const updateCareContext = (next: PatientCareContext) => {
+    setCareContext(next); setApproved(false); setDraftStale(true);
+  };
   const touchedRef = useRef(touched);
   touchedRef.current = touched;
   const draftRequest = useRef(0);
@@ -96,6 +104,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     try {
       const value = await api.doc.generateAiDraft(c.id, {
         ...(doctorGrade === '' ? {} : {doctor_grade: doctorGrade}), doctor_note: note.trim(), exercise_context: exerciseAssessment,
+        care_context: careContext,
       });
       if (requestId !== draftRequest.current) return;
       setSuggestions(value); setShowDrafts(true);
@@ -121,10 +130,10 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     let cancelled = false;
     api.doc.templatePreview(doctorGrade).then(({template, notice}) => {
       if (cancelled) return;
-      const defaults = templatePlanDefaults(template);
-      setPlan(current => applyTemplateDefaults(current, defaults, touchedRef.current, Boolean(c.care_plan)));
-      setTemplateFields(new Set(Object.keys(defaults).filter(key => defaults[key] !== '' && !touchedRef.current.has(key) && !c.care_plan)));
-      setTemplateNotice(notice ?? '');
+      // Templates may configure app layout/features, never fill patient care advice.
+      // Diet/exercise narratives must come from the personalized generator or doctor.
+      setTemplateFields(new Set());
+      setTemplateNotice(notice || 'No generic care advice is filled automatically. Generate a patient-specific draft or enter your own plan.');
       if (!touchedRef.current.has('config') && !c.care_plan && template?.config) {
         const next = template.config as Record<string, unknown>;
         setConfigForm(configToForm(next));
@@ -172,6 +181,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
         doctor_note: note,
         referral_note: referralNote,
         exercise_context: exerciseAssessment,
+        care_context: careContext,
         care_plan: { ...planFields, approved_activities: approved_activities.split(',').map(x => x.trim()).filter(Boolean),
           ...(step_goal ? { step_goal: Number(step_goal) } : {}), ...(config ? {config} : {}) },
         ...(selectedOption ? {suggestion_option_id: selectedOption, suggestion_draft_id: selectedDraftId, approve_care_plan: approved} : {}),
@@ -222,6 +232,33 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
               placeholder="Observations, recommendations, follow-up instructions…" />
           </label>
 
+          <fieldset className="action-fieldset" disabled={generating || busy}>
+            <legend>Patient details for personalized care</legend>
+            <p>Age {c.patient_age} and retinal grades are included automatically. Record only known details, without names or contact information. Unknown details are not guessed.</p>
+            <label className="dash-label">Confirmed diagnosis
+              <input maxLength={200} value={careContext.clinician_confirmed_diagnosis ?? ''} onChange={e => updateCareContext({...careContext, clinician_confirmed_diagnosis: e.target.value})} />
+            </label>
+            <label className="dash-label">Food preference
+              <select aria-label="Food preference" value={careContext.dietary_pattern ?? 'unknown'} onChange={e => updateCareContext({...careContext, dietary_pattern: e.target.value as PatientCareContext['dietary_pattern']})}>
+                <option value="unknown">Not recorded</option><option value="vegetarian">Vegetarian</option><option value="vegan">Vegan</option><option value="mixed">Mixed diet</option>
+              </select>
+            </label>
+            {(['food_allergies', 'food_preferences', 'current_medications'] as const).map(key => <label className="dash-label" key={key}>
+              {{food_allergies: 'Food allergies (comma separated; leave blank if unknown)', food_preferences: 'Preferred or avoided foods (comma separated)', current_medications: 'Current medicines (comma separated)'}[key]}
+              <input maxLength={1000} value={careLists[key]} onChange={e => {
+                setCareLists(current => ({...current, [key]: e.target.value}));
+                updateCareContext({...careContext, [key]: e.target.value.split(',').map(v => v.trim()).filter(Boolean)});
+              }} />
+            </label>)}
+            {([['hba1c_percent', 'Lab HbA1c (%)'], ['glucose_mg_dl', 'Blood sugar (mg/dL)'], ['bp_systolic', 'Blood pressure: upper number'], ['bp_diastolic', 'Blood pressure: lower number']] as const).map(([key, label]) => <label className="dash-label" key={key}>{label} — clinician recorded
+              <input type="number" step="any" value={careContext.recent_vitals?.[key] ?? ''} onChange={e => {
+                const vitals = {...careContext.recent_vitals};
+                if (e.target.value === '') delete vitals[key]; else vitals[key] = Number(e.target.value);
+                updateCareContext({...careContext, recent_vitals: vitals});
+              }} />
+            </label>)}
+          </fieldset>
+
           {/* Action */}
           <fieldset className="action-fieldset">
             <legend>Decision</legend>
@@ -251,14 +288,14 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
             <legend>Patient care plan (doctor authored; leave unused fields blank)</legend>
             <div className="care-options" aria-label="Care-plan draft options">
               <strong>Clinical guideline drafts</strong>
-              <p>Compare cited options, apply one to this form, and edit before approval. Exercise clearance, step targets and prescriptions require clinical assessment.</p>
+              <p>Generate guidance from this patient's recorded details, compare cited options, and edit before approval. No generic plan is substituted if AI is unavailable. Exercise clearance, step targets and prescriptions require clinical assessment.</p>
               <button type="button" className="button primary" disabled={generating || busy} onClick={generateDraft}>
                 {generating ? 'Retrieving clinical evidence…' : 'Draft with Clinical RAG'}
               </button>
               {generating && <p role="status">Preparing guideline-backed options. This can take up to a minute.</p>}
               {draftError && <p className="dash-error" role="alert">{draftError}</p>}
               {selectedOption && <p role="status">Applied: {suggestions?.options.find(option => option.id === selectedOption)?.title}. Review all populated fields before approval.</p>}
-              {selectedOption && draftStale && <p className="dash-error">Grade or clinical notes changed. Generate and apply a new draft.</p>}
+              {selectedOption && draftStale && <p className="dash-error">Patient details, grade or clinical assessment changed. Generate and apply a new draft.</p>}
               {selectedOption && <button type="button" className="button" onClick={() => {setSelectedOption(''); setSelectedDraftId(''); setApproved(false);}}>Continue as a doctor-authored plan</button>}
             </div>
             {([

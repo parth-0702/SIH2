@@ -59,6 +59,7 @@ export interface AiDraftOption {
   plan: Record<string, unknown>; sources: ClinicalEvidence[];
   citation_ids: string[]; field_citations: Record<string, string[]>;
   available_context: Record<string, unknown>; missing_information: string[]; safety_status: string;
+  personalization?: Record<string, string>;
 }
 
 export interface AiDraftResponse {
@@ -127,6 +128,15 @@ export interface User {
   contact_phone: string;
 }
 
+export interface PatientCareContext {
+  dietary_pattern?: 'unknown' | 'vegetarian' | 'vegan' | 'mixed';
+  food_allergies?: string[];
+  food_preferences?: string[];
+  current_medications?: string[];
+  clinician_confirmed_diagnosis?: string;
+  recent_vitals?: Record<string, number>;
+}
+
 export interface Case {
   id: string;
   patient_id?: string;
@@ -151,6 +161,7 @@ export interface Case {
   geocoding_display_name?: string;
   patient_age: number;
   exercise_context?: ExerciseAssessment;
+  care_context?: PatientCareContext;
   diabetes_duration?: number;
   image_path?: string;
   heatmap_path?: string;
@@ -464,10 +475,11 @@ export const api = {
       suggestion_draft_id?: string;
       approve_care_plan?: boolean;
       exercise_context?: ExerciseAssessment;
+      care_context?: PatientCareContext;
     }) => req<Case>(`/doc/cases/${id}/review`, { method: "POST", body: JSON.stringify(body) }),
     carePlanOptions: (id: string) => req<{options: Array<{id: string; title: string; plan: Record<string, unknown>; sources: Array<{id: string; title: string; url: string; version_date: string}>; available_context: Record<string, unknown>; missing_information: string[]; safety_status: string}>; collection_version: string; review_due: string}>(`/doc/cases/${id}/care-plan-options`),
-    generateAiDraft: (id: string, context: {doctor_grade?: number; doctor_note?: string; exercise_context?: ExerciseAssessment} = {}) => req<AiDraftResponse>(
-      `/doc/cases/${encodeURIComponent(id)}/generate-ai-draft`, {method: 'POST', body: JSON.stringify(context)}),
+    generateAiDraft: (id: string, context: {doctor_grade?: number; doctor_note?: string; exercise_context?: ExerciseAssessment; care_context?: PatientCareContext} = {}) => req<AiDraftResponse>(
+      `/doc/cases/${encodeURIComponent(id)}/generate-ai-draft`, {method: 'POST', body: JSON.stringify(context), signal: AbortSignal.timeout(65000)}),
     exerciseOptions: (id: string, context: {doctor_grade?: number; exercise_context: ExerciseAssessment}) => req<ExerciseRecommendations>(
       `/doc/cases/${encodeURIComponent(id)}/exercise-options`, {method: 'POST', body: JSON.stringify(context)}),
     retryInvitation: (id: string) => req<{ delivery_status: string }>(`/v1/doctor/cases/${id}/retry-invitation`, { method: 'POST' }),

@@ -51,7 +51,8 @@ from pdf_report import build_pdf
 from storage import save_image_to_gridfs, get_image_from_gridfs, delete_case_images
 from patient_api import bp as patient_bp, normalize_email, validate_plan, finalize_case
 from care_suggestions import options_for, selection_record, COLLECTION_VERSION, REVIEW_DUE
-from care_rag import generate_care_plan_options, input_fingerprint, validate_retinal_activity
+from care_rag import (generate_care_plan_options, input_fingerprint, validate_retinal_activity,
+                      validate_care_context, PatientDraftUnavailable)
 from rag_indexer import start_background_index, corpus_version
 from exercise_recommendations import exercise_options, validate_exercise_context, validate_exercise_selection
 from config_api import bp as config_bp
@@ -1678,8 +1679,8 @@ def doc_generate_ai_draft(case_id):
     data = request.get_json(silent=True)
     if data is None:
         data = {}
-    if not isinstance(data, dict) or set(data) - {"doctor_grade", "doctor_note", "exercise_context"}:
-        return jsonify({"error": "Only doctor_grade, doctor_note and exercise_context may be supplied"}), 400
+    if not isinstance(data, dict) or set(data) - {"doctor_grade", "doctor_note", "exercise_context", "care_context"}:
+        return jsonify({"error": "Only doctor grade, note, exercise assessment and patient care context may be supplied"}), 400
     if "doctor_grade" in data and (type(data["doctor_grade"]) is not int or not 0 <= data["doctor_grade"] <= 4):
         return jsonify({"error": "doctor_grade must be an integer from 0 to 4"}), 400
     if "doctor_note" in data and (not isinstance(data["doctor_note"], str) or len(data["doctor_note"]) > 4000):
@@ -1691,10 +1692,17 @@ def doc_generate_ai_draft(case_id):
             data["exercise_context"] = validate_exercise_context(data["exercise_context"])
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
+    if "care_context" in data:
+        try:
+            data["care_context"] = validate_care_context(data["care_context"])
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
     draft_case = {**case, **data}
     entries = recent_care_entries(db, case)
     try:
         result = generate_care_plan_options(draft_case, entries)
+    except PatientDraftUnavailable as exc:
+        return jsonify({"error": str(exc), "code": "personalized_ai_unavailable", "retryable": True}), 503
     except ValueError:
         return jsonify({"error": "Required guideline evidence is unavailable. Enter the plan manually or retry after indexing."}), 503
     draft_id = str(uuid.uuid4())
@@ -1722,7 +1730,8 @@ def rag_selection_record(db, case, data, care_plan):
     if draft["collection_version"] != corpus_version():
         raise ValueError("Guideline evidence changed. Generate a new draft before approval.")
     review_case = {**case, "doctor_grade": data.get("doctor_grade"), "doctor_note": str(data.get("doctor_note", "")).strip(),
-        **({"exercise_context": validate_exercise_context(data["exercise_context"])} if "exercise_context" in data else {})}
+        **({"exercise_context": validate_exercise_context(data["exercise_context"])} if "exercise_context" in data else {}),
+        **({"care_context": validate_care_context(data["care_context"])} if "care_context" in data else {})}
     if (saved.get("case_updated_at") != case.get("updated_at") or
         draft["input_fingerprint"] != input_fingerprint(review_case, recent_care_entries(db, case))):
         raise ValueError("Clinical context changed. Generate a new draft before approval.")
@@ -1734,6 +1743,7 @@ def rag_selection_record(db, case, data, care_plan):
         for key in original.keys() | care_plan.keys() if original.get(key) != care_plan.get(key)}
     return {"draft_id": draft_id, "option_id": option["id"], "collection_version": draft["collection_version"],
         "sources": option["sources"], "field_citations": option["field_citations"],
+        "personalization": option.get("personalization", {}),
         "missing_information": option["missing_information"], "safety_audit": draft["safety_audit"],
         "generation_mode": draft["generation_mode"], "retrieval_engine": draft["retrieval_engine"], "edits": edits}
 
@@ -1755,6 +1765,7 @@ def doc_review(case_id):
     doctor_note = str(data.get("doctor_note", "")).strip()
     referral_note = str(data.get("referral_note", "")).strip()
     try:
+        care_context = validate_care_context(data.get("care_context", case.get("care_context", {})))
         exercise_context = validate_exercise_context(data.get("exercise_context", case.get("exercise_context"))) if "exercise_context" in data or "exercise_context" in case else None
         existing_plan = db.care_plans.find_one({"case_id": case_id}, sort=[("version", -1)])
         care_plan = validate_plan(data.get("care_plan", existing_plan["plan"] if existing_plan else {}))
@@ -1794,6 +1805,7 @@ def doc_review(case_id):
             "reviewed_at": now_iso,
             "updated_at": now_iso,
             **({"exercise_context": exercise_context} if exercise_context is not None else {}),
+            "care_context": care_context,
         }}
     )
     log_event(
@@ -1807,6 +1819,7 @@ def doc_review(case_id):
     delivery_status = finalize_case(db, case, g.user["id"], care_plan, suggestion=suggestion,
                                     exercise_assessment=exercise_context,
                                     review_snapshot={"doctor_grade": doctor_grade, "doctor_note": doctor_note,
+                                        "care_context": care_context,
                                         "referral_note": referral_note, "decision": new_status, "reviewed_at": now_iso})
     if data.get("suggestion_draft_id"):
         db.care_plan_drafts.update_one({"id": data["suggestion_draft_id"]}, {"$set": {"approved_at": now_iso}})

@@ -47,6 +47,12 @@ export function ClinicalDraftDialog({draft, onApply, onClose}: {
                   <button type="button" className="button primary" onClick={() => onApply(option)}>Apply to Form</button>
                 </div>
                 <details open>
+                  <summary>Why this fits the recorded patient details</summary>
+                  <dl>{Object.entries(option.personalization ?? {}).map(([key, reason]) => <div key={key}>
+                    <dt><strong>{key.replaceAll('_', ' ')}</strong></dt><dd>{reason}</dd>
+                  </div>)}</dl>
+                </details>
+                <details open>
                   <summary>Inspect complete draft</summary>
                   <CarePlanDraftTable option={option} draft={draft} evidenceTableId={evidenceId} />
                 </details>
