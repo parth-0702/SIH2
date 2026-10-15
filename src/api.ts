@@ -219,6 +219,8 @@ export interface EnhancementResult {
 
 export interface PublicReport {
   verified: boolean;
+  awaiting_doctor_review?: boolean;
+  message?: string;
   report_id: string;
   patient_name: string;
   patient_mobile_masked: string;
@@ -228,16 +230,16 @@ export interface PublicReport {
   submitted_at: string;
   updated_at: string;
   status: "Pending" | "Reviewed" | "Referred";
-  urgent: boolean;
+  urgent?: boolean;
   ai_grade?: number;
   ai_confidence?: number;
-  grade_label: string;
+  grade_label?: string;
   doctor_grade?: number;
   doctor_grade_label?: string;
-  doctor_name: string;
-  doctor_place: string;
-  doctor_note: string;
-  referral_note: string;
+  doctor_name?: string;
+  doctor_place?: string;
+  doctor_note?: string;
+  referral_note?: string;
   routing_note?: string;
   qc_blur?: number;
   qc_brightness?: number;
@@ -245,10 +247,10 @@ export interface PublicReport {
   qc_message?: string;
   model_version?: string;
   model_mode?: "trained" | "placeholder";
-  model_calibrated: boolean;
+  model_calibrated?: boolean;
   explanation_type?: string;
-  class_probabilities: Record<string, number>;
-  simulated: boolean;
+  class_probabilities?: Record<string, number>;
+  simulated?: boolean;
   has_photo: boolean;
   has_heatmap: boolean;
 }
@@ -373,9 +375,9 @@ export const api = {
     cases: () => req<Case[]>("/hw/cases"),
     patientSummary: (patientId: string) => req<PatientAdherence>(`/v1/health-worker/patients/${encodeURIComponent(patientId)}/summary`),
     caseDetail: (id: string) => req<Case>(`/hw/cases/${id}`),
-    geocode: (query: string) => req<{ results: { display_name: string; token: string; latitude: number; longitude: number }[]; attribution: string; usage: string }>(`/hw/geocode?q=${encodeURIComponent(query)}`),
+    geocode: (query: string) => req<{ results: { display_name: string; token: string }[]; attribution: string; usage: string }>(`/hw/geocode?q=${encodeURIComponent(query)}`),
     reverseGeocode: (lat: number, lon: number) =>
-      req<{ display_name: string; latitude: number; longitude: number; token: string; provider: string }>(
+      req<{ display_name: string; token: string; provider: string }>(
         `/hw/reverse-geocode?lat=${lat}&lon=${lon}`
       ),
     doctors: () =>
