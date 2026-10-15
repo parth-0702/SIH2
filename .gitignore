@@ -42,6 +42,11 @@ services/ml/.download-venv/
 .coverage.*
 htmlcov/
 coverage/
+.test_deps/
+check_routes.js
+scratch/
+*.apk
+*.aab
 
 # Imported comparison archive; recovery copy stays under ignored tmp/
 /SIH2-main.zip
