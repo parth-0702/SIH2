@@ -5,7 +5,9 @@ import { CarePlanDraftTable } from './CarePlanDraftTable';
 import { CarePlanEvidenceTable } from './CarePlanEvidenceTable';
 
 export function ClinicalDraftDialog({draft, onApply, onClose}: {
-  draft: AiDraftResponse; onApply: (option: AiDraftOption) => void; onClose: () => void;
+  draft: AiDraftResponse;
+  onApply: (option: AiDraftOption) => void;
+  onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -32,6 +34,13 @@ export function ClinicalDraftDialog({draft, onApply, onClose}: {
           <small>{draft.safety_audit.notice}</small>
         </div>
         <p className="clinical-draft-notice" role="status">{draft.notice}</p>
+        {draft.exercise_suggestions ? (
+          <p className="dash-alert" role="status">
+            Exercise suggestions ({draft.exercise_suggestions.suggestions?.length ?? 0} primary,
+            policy {draft.exercise_suggestions.policy_version}) appear on the review form after you close this dialog —
+            so Approve / Exclude / Override are not covered by this modal layer.
+          </p>
+        ) : null}
         <div className="clinical-draft-stack">
           {draft.options.map((option, index) => {
             const evidenceId = `care-plan-evidence-${option.id}`;

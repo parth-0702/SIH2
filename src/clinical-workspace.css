@@ -100,6 +100,10 @@
 /* Detail and review dialogs inherit the workspace palette. */
 .clinical-workspace .modal-overlay { background: #24394a66; backdrop-filter: blur(5px); }
 .clinical-workspace .modal-card { background: #fff; border-color: #d7e2e8; box-shadow: 0 24px 70px #24394a30; }
+.clinical-workspace .review-modal {
+  max-width: min(1100px, 96vw);
+  width: min(1100px, 96vw);
+}
 .clinical-workspace .modal-title { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
 .clinical-workspace .modal-header, .clinical-workspace .modal-footer-disclaimer, .clinical-workspace .modal-dl > div { border-color: var(--line); }
 .clinical-workspace .modal-note, .clinical-workspace .result-grade-block { background: #f3f6f9; }
@@ -484,7 +488,7 @@
 }
 .clinical-workspace .care-plan-summary-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 12px;
   padding: 14px 16px;
   margin-bottom: 14px;
@@ -736,6 +740,186 @@
 .clinical-workspace .care-plan-config-fieldset .admin-check-grid {
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   gap: 10px 14px;
+}
+
+.clinical-workspace .exercise-suggestions {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
+}
+.clinical-workspace .exercise-sug-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.clinical-workspace .exercise-sug-heading h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.clinical-workspace .exercise-sug-shared-gates {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #faf8f3;
+}
+.clinical-workspace .exercise-sug-shared-gates .care-plan-missing-list {
+  margin: 8px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.clinical-workspace .exercise-sug-wrap {
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+.clinical-workspace .exercise-sug-table {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 720px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.clinical-workspace .exercise-sug-table th,
+.clinical-workspace .exercise-sug-table td {
+  vertical-align: top;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+/* Row headers must not inherit admin-table column-header chrome (nowrap/uppercase),
+   which caused title/badge overlap and clipped exercise names. */
+.clinical-workspace .exercise-sug-table tbody th[scope="row"] {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+  background: transparent;
+  white-space: normal;
+  overflow: hidden;
+}
+.clinical-workspace .exercise-sug-name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.clinical-workspace .exercise-sug-name strong {
+  display: block;
+  font-size: 13px;
+  line-height: 1.35;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: normal;
+}
+.clinical-workspace .exercise-sug-name .micro {
+  white-space: normal;
+}
+.clinical-workspace .exercise-sug-table col.exercise-col-name { width: 20%; }
+.clinical-workspace .exercise-sug-table col.exercise-col-status { width: 14%; }
+.clinical-workspace .exercise-sug-table col.exercise-col-why { width: 22%; }
+.clinical-workspace .exercise-sug-table col.exercise-col-evidence { width: 24%; }
+.clinical-workspace .exercise-sug-table col.exercise-col-track { width: 5%; }
+.clinical-workspace .exercise-sug-table col.exercise-col-action { width: 15%; }
+.clinical-workspace .exercise-sug-cards {
+  display: none;
+}
+@media (max-width: 768px) {
+  .clinical-workspace .exercise-sug-wrap { display: none; }
+  .clinical-workspace .exercise-sug-cards { display: block; }
+}
+.clinical-workspace .exercise-sug-why {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  max-width: 28ch;
+}
+.clinical-workspace .exercise-sug-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.clinical-workspace .exercise-sug-excerpt {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #5a6f7c;
+  font-style: italic;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.clinical-workspace .exercise-sug-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  position: relative;
+  z-index: 2;
+}
+.clinical-workspace .exercise-sug-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.clinical-workspace .exercise-sug-action-row .button {
+  min-height: 34px;
+  font-size: 12px;
+  padding: 6px 10px;
+  pointer-events: auto;
+}
+.clinical-workspace .exercise-sug-override {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 280px;
+}
+.clinical-workspace .exercise-sug-audit-notice {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.clinical-workspace .exercise-sug-restricted {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border: 1px solid #e8d5d8;
+  border-radius: 12px;
+  background: #fbf6f7;
+}
+.clinical-workspace .exercise-sug-restricted h4 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.clinical-workspace .exercise-sug-restricted-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.clinical-workspace .exercise-sug-restricted-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 220px);
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 700px) {
+  .clinical-workspace .exercise-sug-restricted-row {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 768px) {

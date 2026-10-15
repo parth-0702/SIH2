@@ -408,7 +408,8 @@ def _validate_generated(generated, candidates, context=None, _filter_options=Tru
 
 def generate_care_plan_options(case, recent_entries):
     context, missing = clinical_context(case, recent_entries)
-    passages = retrieve_clinical_context(effective_grade(case), ["walking"])
+    grade = effective_grade(case)
+    passages = retrieve_clinical_context(grade, ["walking"])
     options = _candidates(case, context, missing, passages)
     from exercise_recommendations import exercise_options
     exercise = exercise_options(case)
@@ -441,8 +442,24 @@ def generate_care_plan_options(case, recent_entries):
     version = corpus_version()
     for option in options:
         option["plan"] = _validate_plan(option["plan"])
+    from exercise_policy import build_exercise_suggestions, retrieve_exercise_passages
+    exercise_passages = retrieve_exercise_passages(grade)
+    # Merge clinical draft passages so citation IDs stay consistent with the evidence table.
+    seen_ids = {p["id"] for p in exercise_passages}
+    for passage in passages:
+        if passage["id"] not in seen_ids:
+            exercise_passages.append(passage)
+            seen_ids.add(passage["id"])
+    plan_context = {
+        "effective_grade": grade,
+        "doctor_grade": case.get("doctor_grade"),
+        "missing_information": missing,
+        "exercise_context": case.get("exercise_context") or {},
+    }
+    exercise_suggestions = build_exercise_suggestions(plan_context, exercise_passages)
     return {"options": options, "safety_audit": safety_audit(case, missing),
         "exercise_recommendations": exercise,
+        "exercise_suggestions": exercise_suggestions,
         "collection_version": version, "review_due": REVIEW_DUE, "draft_only": True,
         "generation_mode": "gemini_patient_specific", "retrieval_engine": passages[0]["retrieval_engine"],
         "notice": "Patient-specific AI draft using recorded details and cited guidelines. Missing information is not inferred. Doctor review and approval are required.", "policy": {"id": POLICY_ID, "title": "Netra-Screen conservative Grade 2–4 safety policy",

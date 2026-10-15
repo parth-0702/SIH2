@@ -5,7 +5,15 @@ import { LogoLoader } from './LogoLoader';
 import { clinicalDraftFields } from '../clinical-draft';
 import { ClinicalDraftDialog } from './ClinicalDraftDialog';
 import { ExerciseRecommendations } from './ExerciseRecommendations';
+import { ExerciseSuggestionsTable } from './ExerciseSuggestionsTable';
 import { initialExerciseAssessment, toggleExercise } from '../exercise-context';
+import {
+  type ExerciseRowDecision,
+  approvedNamesFromDecisions,
+  buildExerciseApprovalsPayload,
+  emptyDecision,
+  validateOverride,
+} from '../exercise-suggestions';
 import {
   FEATURE_KEYS, FEATURE_LABELS, GLUCOSE_CONTEXTS, HIDDEN_TAB_OPTIONS,
   configToForm, formToConfig, type ConfigFormState,
@@ -90,8 +98,32 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
   const updateCareContext = (next: PatientCareContext) => {
     setCareContext(next); setApproved(false); setDraftStale(true);
   };
+  const [exerciseDecisions, setExerciseDecisions] = useState<Record<string, ExerciseRowDecision>>({});
   const touchedRef = useRef(touched);
   touchedRef.current = touched;
+
+  const suggestionsRef = useRef(suggestions);
+  suggestionsRef.current = suggestions;
+  const setExerciseDecision = (exerciseId: string, next: ExerciseRowDecision) => {
+    setExerciseDecisions(current => {
+      const updated = { ...current, [exerciseId]: next };
+      const block = suggestionsRef.current?.exercise_suggestions;
+      if (block) {
+        const names = approvedNamesFromDecisions(
+          block.suggestions,
+          updated,
+          block.restricted_activities ?? [],
+        );
+        setPlan(planCurrent => ({
+          ...planCurrent,
+          approved_activities: names.join(', '),
+        }));
+        setTouched(t => new Set(t).add('approved_activities'));
+      }
+      setApproved(false);
+      return updated;
+    });
+  };
   const draftRequest = useRef(0);
 
   useEffect(() => {
@@ -107,7 +139,9 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
         care_context: careContext,
       });
       if (requestId !== draftRequest.current) return;
-      setSuggestions(value); setShowDrafts(true);
+      setSuggestions(value);
+      setExerciseDecisions({});
+      setShowDrafts(true);
     } catch (err) {
       if (requestId === draftRequest.current) setDraftError(err instanceof Error ? err.message : 'Draft generation failed. Retry or enter the plan manually.');
     } finally {
@@ -169,12 +203,41 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
       setError(`Fix patient app settings JSON before saving. ${configParse.error}`);
       return;
     }
+    const suggestionBlock = suggestions?.exercise_suggestions;
+    if (suggestionBlock) {
+      const allItems = [
+        ...suggestionBlock.suggestions,
+        ...(suggestionBlock.restricted_activities ?? []),
+      ];
+      const seenIds = new Set<string>();
+      for (const item of allItems) {
+        if (seenIds.has(item.exercise_id)) continue;
+        seenIds.add(item.exercise_id);
+        const decision = exerciseDecisions[item.exercise_id] ?? emptyDecision();
+        const overrideError = validateOverride(decision, item.status);
+        if (overrideError) {
+          setError(`${item.title}: ${overrideError}`);
+          return;
+        }
+        if (decision.action === 'approve' && item.status === 'Not recommended') {
+          setError(`${item.title}: Not recommended items cannot be approved without an override.`);
+          return;
+        }
+      }
+    }
     setBusy(true);
     try {
       const config = configJsonMode
         ? (configDraft.trim() ? configParse.config ?? undefined : undefined)
         : formToConfig(configForm);
       const { step_goal, approved_activities, ...planFields } = plan;
+      const exerciseApprovals = suggestionBlock
+        ? buildExerciseApprovalsPayload(
+          suggestionBlock.suggestions,
+          exerciseDecisions,
+          suggestionBlock.restricted_activities ?? [],
+        )
+        : undefined;
       const updated = await api.doc.review(c.id, {
         action,
         doctor_grade: doctorGrade === '' ? undefined : doctorGrade,
@@ -185,6 +248,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
         care_plan: { ...planFields, approved_activities: approved_activities.split(',').map(x => x.trim()).filter(Boolean),
           ...(step_goal ? { step_goal: Number(step_goal) } : {}), ...(config ? {config} : {}) },
         ...(selectedOption ? {suggestion_option_id: selectedOption, suggestion_draft_id: selectedDraftId, approve_care_plan: approved} : {}),
+        ...(exerciseApprovals && exerciseApprovals.length ? {exercise_approvals: exerciseApprovals} : {}),
       });
       if (updated.patient_id && (treatmentTouched || literacyTouched)) {
         await api.doc.setPatientProfile(updated.patient_id, {
@@ -323,6 +387,18 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
                 <option value="limited">Limited activity</option><option value="approved">Approved as specified</option>
               </select>
             </label>
+            {/* Only render when draft dialog is closed — native <dialog> was intercepting Override clicks. */}
+            {!showDrafts && suggestions?.exercise_suggestions ? (
+              <ExerciseSuggestionsTable
+                block={suggestions.exercise_suggestions}
+                sources={suggestions.options.flatMap(option => option.sources)
+                  .filter((source, index, list) => list.findIndex(item => item.id === source.id) === index)}
+                evidenceTableId="review-exercise-evidence"
+                decisions={exerciseDecisions}
+                onDecision={setExerciseDecision}
+                disabled={generating || busy}
+              />
+            ) : null}
           </fieldset>
           {selectedOption && <label className="dash-label care-plan-approval"><input type="checkbox" checked={approved}
             onChange={e => setApproved(e.target.checked)} /> I reviewed and approve this edited care plan for the patient</label>}
@@ -517,7 +593,13 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
           </div>
         </form>
       </div>
-      {showDrafts && suggestions && <ClinicalDraftDialog draft={suggestions} onApply={applyDraft} onClose={() => setShowDrafts(false)} />}
+      {showDrafts && suggestions && (
+        <ClinicalDraftDialog
+          draft={suggestions}
+          onApply={applyDraft}
+          onClose={() => setShowDrafts(false)}
+        />
+      )}
     </div>
   );
 }

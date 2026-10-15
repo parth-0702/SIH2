@@ -3,15 +3,22 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
+  const apiTarget = env.VITE_API_TARGET || 'http://127.0.0.1:5001';
   const proxy = {
     '/api': {
-      target: env.VITE_API_TARGET || 'http://127.0.0.1:5001',
+      target: apiTarget,
       changeOrigin: true,
       configure: (proxy: any) => {
-        proxy.on('error', (_err: any, _req: any, res: any) => {
+        // Only fires on genuine proxy→backend connection failures (ECONNREFUSED, reset, etc.).
+        // HTTP 4xx/5xx from Flask are forwarded as-is and must not use this message.
+        proxy.on('error', (err: any, req: any, res: any) => {
           if (res && !res.headersSent && typeof res.writeHead === 'function') {
+            const path = typeof req?.url === 'string' ? req.url : '/api';
+            const detail = err?.code || err?.message || 'connection error';
             res.writeHead(503, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: 'Backend server is unavailable. Please verify that the Flask backend is running on port 5001.' }));
+            res.end(JSON.stringify({
+              error: `Backend server is unavailable (no response from ${apiTarget}${path}). ${detail}`,
+            }));
           }
         });
       },

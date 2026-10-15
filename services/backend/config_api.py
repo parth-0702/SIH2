@@ -147,13 +147,25 @@ def doctor_template_preview():
     if grade not in range(5):
         return _error("grade must be 0-4", 422)
     db = get_db()
-    template = db.care_templates.find_one({"scope": "grade", "grade": grade, "status": "active"})
-    if not template:
-        template = db.care_templates.find_one({"scope": "grade", "grade": grade}, sort=[("version", -1)])
-    return jsonify({"template": doc_to_dict(template),
-                    "clinically_validated": bool(template and template.get("clinically_validated")),
-                    "notice": None if template and template.get("clinically_validated") else
-                              "Template pending clinical validation"})
+    # Only active + clinically validated templates may prefill the doctor form.
+    # Unvalidated actives (ops mistake) and draft seeds must not look like usable content.
+    template = db.care_templates.find_one({
+        "scope": "grade", "grade": grade, "status": "active", "clinically_validated": True,
+    })
+    if template:
+        return jsonify({
+            "template": doc_to_dict(template),
+            "clinically_validated": True,
+            "notice": None,
+        })
+    return jsonify({
+        "template": None,
+        "clinically_validated": False,
+        "notice": (
+            "No clinically validated care-plan template for this grade yet. "
+            "Use Draft with Clinical RAG or enter the plan manually."
+        ),
+    })
 
 
 def _assigned_case(db, patient_id):
@@ -330,6 +342,8 @@ def activate_template(key, version):
         return jsonify(doc_to_dict(target))
     if target["status"] != "draft":
         return _error("Only drafts can be activated", 409)
+    if target.get("clinically_validated") is not True:
+        return _error("Validate the template clinically before activating", 409)
     with _activation_lock:
         current = db.care_templates.find_one({"key": key, "status": "active"})
         # Atlas uses a transaction; mongomock has no session support, so the

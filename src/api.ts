@@ -62,6 +62,29 @@ export interface AiDraftOption {
   personalization?: Record<string, string>;
 }
 
+export interface ExerciseSuggestionItem {
+  exercise_id: string; name: string; title: string; category: string; intensity: string;
+  app_trackable: boolean;
+  status: 'Suggested' | 'Use caution' | 'Not recommended' | 'Needs clinician decision';
+  reasons: string[]; gating_flags: string[]; citations: string[];
+  citation_excerpts?: Array<{id: string; excerpt: string}>;
+  evidence_label: string; evidence_backed: boolean; evidence_specific?: boolean;
+  rationale: string; policy_version: string;
+}
+
+export interface ExerciseSuggestionsPayload {
+  suggestions: ExerciseSuggestionItem[];
+  restricted_activities?: ExerciseSuggestionItem[];
+  shared_gating_flags?: string[];
+  policy_version: string;
+  reviewed_by: string | null;
+  header: string;
+  unsigned: boolean;
+  generated_at: string;
+  draft_only: boolean;
+  max_primary?: number;
+}
+
 export interface AiDraftResponse {
   draft_id: string; draft_only: true; options: AiDraftOption[];
   safety_audit: {
@@ -73,6 +96,7 @@ export interface AiDraftResponse {
   retrieval_engine: string; notice: string;
   policy: {id: string; title: string; kind: string; text: string};
   exercise_recommendations: ExerciseRecommendations;
+  exercise_suggestions?: ExerciseSuggestionsPayload;
 }
 
 export interface PatientAdherence {
@@ -316,33 +340,44 @@ export interface PublicReport {
   has_heatmap: boolean;
 }
 
+/** Map an HTTP error response. Never invent "unavailable" for a received status. */
+export function httpErrorMessage(status: number, body: Record<string, unknown>, requestUrl: string): string {
+  const server = typeof body.error === "string" ? body.error
+    : typeof body.message === "string" ? body.message
+    : "";
+  if (server) return `HTTP ${status}: ${server}`;
+  return `HTTP ${status}: Request failed (${requestUrl})`;
+}
+
+/** Map a transport failure (no HTTP response). Only path that may say "unavailable". */
+export function networkFailureMessage(err: unknown, requestUrl: string): string {
+  const detail = err instanceof Error ? err.message : "Network error";
+  return `Backend server is unavailable (no response from ${requestUrl}). ${detail}`;
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const token = localStorage.getItem("netra_jwt");
   const headers: HeadersInit = { "Content-Type": "application/json", ...(init?.headers || {}) };
   if (token) (headers as Record<string, string>)["Authorization"] = `Bearer ${token}`;
-  
-  // Set 35s timeout for Render cold-starts
+  const requestUrl = `${BASE}${path}`;
+
+  // Draft/RAG can exceed a short timeout; allow callers to override via init.signal.
   const signal = init?.signal ?? AbortSignal.timeout(35000);
-  
+
   try {
-    const res = await fetch(`${BASE}${path}`, { ...init, headers, signal });
+    const res = await fetch(requestUrl, { ...init, headers, signal });
     if (!res.ok) {
       handleExpiredSession(res.status, path);
-      const body = await res.json().catch(() => ({}));
-      const message = body.message || body.error || (
-        res.status >= 500
-          ? "Backend service is unavailable. If the server is on Render free tier, it may be waking from sleep. Please retry in 30 seconds."
-          : "Request failed"
-      );
-      throw new ApiError(res.status, message, body);
+      const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      throw new ApiError(res.status, httpErrorMessage(res.status, body, requestUrl), body);
     }
     return res.json();
   } catch (err: unknown) {
     if (err instanceof ApiError) throw err;
     if (err instanceof DOMException && err.name === "TimeoutError") {
-      throw new ApiError(504, "Connection timed out. The backend server on Render may be waking up from cold sleep. Please retry.");
+      throw new ApiError(504, `Connection timed out waiting for ${requestUrl}.`);
     }
-    throw new ApiError(0, err instanceof Error ? err.message : "Network error. Please verify server connection.");
+    throw new ApiError(0, networkFailureMessage(err, requestUrl));
   }
 }
 
@@ -350,19 +385,15 @@ async function reqForm<T>(path: string, form: FormData): Promise<T> {
   const token = localStorage.getItem("netra_jwt");
   const headers: HeadersInit = {};
   if (token) (headers as Record<string, string>)["Authorization"] = `Bearer ${token}`;
-  
+  const requestUrl = `${BASE}${path}`;
+
   const signal = AbortSignal.timeout(SUBMISSION_TIMEOUT_MS);
   try {
-    const res = await fetch(`${BASE}${path}`, { method: "POST", body: form, headers, signal });
+    const res = await fetch(requestUrl, { method: "POST", body: form, headers, signal });
     if (!res.ok) {
       handleExpiredSession(res.status, path);
-      const body = await res.json().catch(() => ({}));
-      const message = body.message || body.error || (
-        res.status >= 500
-          ? "Backend service is unavailable. Please verify the server is running."
-          : "Request failed"
-      );
-      throw new ApiError(res.status, message, body);
+      const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      throw new ApiError(res.status, httpErrorMessage(res.status, body, requestUrl), body);
     }
     return res.json();
   } catch (err: unknown) {
@@ -370,10 +401,10 @@ async function reqForm<T>(path: string, form: FormData): Promise<T> {
     if (err instanceof DOMException && err.name === "TimeoutError") {
       throw new ApiError(
         504,
-        "Submission is taking longer than expected and may still finish in the background. Check My Cases before retrying to avoid a duplicate."
+        `Submission timed out waiting for ${requestUrl}. It may still finish in the background. Check My Cases before retrying to avoid a duplicate.`,
       );
     }
-    throw new ApiError(0, err instanceof Error ? err.message : "Network error during upload.");
+    throw new ApiError(0, networkFailureMessage(err, requestUrl));
   }
 }
 
@@ -476,10 +507,21 @@ export const api = {
       approve_care_plan?: boolean;
       exercise_context?: ExerciseAssessment;
       care_context?: PatientCareContext;
+      exercise_approvals?: Array<{
+        exercise_id: string;
+        action: 'approve' | 'exclude' | 'override';
+        reason?: string;
+        confirmed?: boolean;
+      }>;
     }) => req<Case>(`/doc/cases/${id}/review`, { method: "POST", body: JSON.stringify(body) }),
     carePlanOptions: (id: string) => req<{options: Array<{id: string; title: string; plan: Record<string, unknown>; sources: Array<{id: string; title: string; url: string; version_date: string}>; available_context: Record<string, unknown>; missing_information: string[]; safety_status: string}>; collection_version: string; review_due: string}>(`/doc/cases/${id}/care-plan-options`),
     generateAiDraft: (id: string, context: {doctor_grade?: number; doctor_note?: string; exercise_context?: ExerciseAssessment; care_context?: PatientCareContext} = {}) => req<AiDraftResponse>(
-      `/doc/cases/${encodeURIComponent(id)}/generate-ai-draft`, {method: 'POST', body: JSON.stringify(context), signal: AbortSignal.timeout(65000)}),
+      `/doc/cases/${encodeURIComponent(id)}/generate-ai-draft`, {
+        method: 'POST',
+        body: JSON.stringify(context),
+        // RAG + exercise policy can exceed the default 35s client timeout.
+        signal: AbortSignal.timeout(120_000),
+      }),
     exerciseOptions: (id: string, context: {doctor_grade?: number; exercise_context: ExerciseAssessment}) => req<ExerciseRecommendations>(
       `/doc/cases/${encodeURIComponent(id)}/exercise-options`, {method: 'POST', body: JSON.stringify(context)}),
     retryInvitation: (id: string) => req<{ delivery_status: string }>(`/v1/doctor/cases/${id}/retry-invitation`, { method: 'POST' }),
