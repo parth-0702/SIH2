@@ -29,6 +29,10 @@ android {
 
     buildTypes {
         release {
+            // WorkManager's Room database is loaded by reflection at startup.
+            // Keep the review APK unminified so R8 cannot remove that implementation.
+            isMinifyEnabled = false
+            isShrinkResources = false
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
