@@ -77,6 +77,13 @@
 .clinical-workspace .badge-reviewed, .clinical-workspace .grade-0 { color: #427b6a; background: #eaf4ef; }
 .clinical-workspace .badge-referred { color: #7c688f; background: #f0ecf5; }
 .clinical-workspace .badge-forwarded { color: #2f6f8f; background: #e7f3f8; }
+.clinical-workspace .badge-notify-on { color: #1f6b4a; background: #e7f6ef; }
+.clinical-workspace .badge-notify-off { color: #6c7e8e; background: #eef3f6; }
+.clinical-workspace .field-hint { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; }
+.clinical-workspace .field-error { display: block; margin-top: 6px; color: #a33; font-size: 12px; }
+.clinical-workspace .patient-email-row dd { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.clinical-workspace .patient-email-edit { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.clinical-workspace .patient-email-edit-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .clinical-workspace .badge-recommended { color: #2f6f68; background: #e5f3f1; }
 .clinical-workspace .badge-current { color: #6c7e8e; background: #eef3f6; }
 .clinical-workspace .badge-busy { color: #9a6a3d; background: #f7efe4; }
@@ -183,6 +190,34 @@
   justify-content: space-between; flex-wrap: wrap;
 }
 .clinical-workspace .forward-arrival-alert .button { min-height: 34px; padding: 7px 12px; }
+.clinical-workspace .transfer-panel {
+  margin-bottom: 28px; padding: 22px; border: 1px solid var(--line); border-radius: 14px; background: #fff;
+}
+.clinical-workspace .transfer-panel-header h2 { font-size: 22px; margin: 6px 0 8px; letter-spacing: -.4px; }
+.clinical-workspace .transfer-subhead { margin: 22px 0 10px; font-size: 14px; color: #526d7f; }
+.clinical-workspace .transfer-empty { color: var(--muted); font-size: 13px; margin: 0; }
+.clinical-workspace .transfer-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.clinical-workspace .transfer-card {
+  border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; background: #f9fbfc;
+}
+.clinical-workspace .transfer-card.is-urgent { border-color: #e2b8be; background: #fbf4f5; }
+.clinical-workspace .transfer-card-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.clinical-workspace .transfer-card-meta { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 12px; }
+.clinical-workspace .transfer-note { margin: 10px 0 0; color: #3d586b; font-size: 13px; }
+.clinical-workspace .transfer-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.clinical-workspace .transfer-pending-banner {
+  display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap;
+  margin: 0 0 14px; padding: 12px 14px; border-radius: 10px; background: #f5f1e8; color: #856d3e; font-size: 13px;
+}
+.clinical-workspace .case-timeline { margin: 0 0 16px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #f7fafb; }
+.clinical-workspace .case-timeline ol { margin: 10px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 10px; }
+.clinical-workspace .case-timeline li { color: #3d586b; font-size: 12px; }
+.clinical-workspace .case-timeline strong { display: block; text-transform: capitalize; color: var(--ink); }
+.clinical-workspace .case-timeline span { color: var(--muted); font-size: 11px; }
+.clinical-workspace .case-timeline p { margin: 4px 0 0; }
+.clinical-workspace .forward-reason select {
+  border: 1px solid #cfdce5; border-radius: 8px; padding: 10px 12px; font: inherit; color: var(--ink); background: #f9fbfc;
+}
 @media (max-width: 640px) {
   .clinical-workspace .forward-summary { grid-template-columns: 1fr; margin: 0 16px 14px; }
   .clinical-workspace .forward-body, .clinical-workspace .forward-notice,

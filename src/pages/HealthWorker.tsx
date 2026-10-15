@@ -7,6 +7,7 @@ import { api, type Case, ApiError } from '../api';
 import ClinicalCaseQueue from '../components/ClinicalCaseQueue';
 import { WorkspaceIcon } from '../components/WorkspaceIcon';
 import CaseResultCard from '../components/CaseResultCard';
+import ForwardCaseModal from '../components/ForwardCaseModal';
 import HealthWorkerProfile from '../components/HealthWorkerProfile';
 import PatientAdherence from '../components/PatientAdherence';
 
@@ -24,11 +25,13 @@ export default function HealthWorker() {
   const [downloadingReport, setDownloadingReport] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [selectedCase, setSelectedCase] = useState<Case | null>(null);
+  const [forwardCase, setForwardCase] = useState<Case | null>(null);
+  const [forwardSuccess, setForwardSuccess] = useState('');
 
   // Form state
   const [form, setForm] = useState({
     patient_name: '', patient_mobile: '', patient_place: '',
-    patient_age: '', diabetes_duration: '', place_token: '', consent: false, patient_email: '', patient_email_consent: false,
+    patient_age: '', diabetes_duration: '', place_token: '', consent: false, patient_email: '', email_consent: false,
   });
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string>('');
@@ -107,7 +110,13 @@ export default function HealthWorker() {
           }));
         } catch (err) {
           setForm(f => ({ ...f, patient_place: '', place_token: '' }));
-          setSubmitError(err instanceof Error ? err.message : 'Could not identify the current location name.');
+          if (err instanceof ApiError && err.status === 403) {
+            setSubmitError(
+              'Forbidden: this browser session is not a health worker account. Sign out, then sign in again as a health worker.'
+            );
+          } else {
+            setSubmitError(err instanceof Error ? err.message : 'Could not identify the current location name.');
+          }
         } finally {
           setDetectingLocation(false);
         }
@@ -136,7 +145,13 @@ export default function HealthWorker() {
       setLocationMatches(result.results);
       if (!result.results.length) setSubmitError('No matching place was found. Add district/state details and search again.');
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Place lookup failed.');
+      if (err instanceof ApiError && err.status === 403) {
+        setSubmitError(
+          'Forbidden: this browser session is not a health worker account. Sign out, then sign in again as a health worker (Role: Health worker). If a doctor tab is open, close it or log out there first.'
+        );
+      } else {
+        setSubmitError(err instanceof Error ? err.message : 'Place lookup failed.');
+      }
     } finally { setGeocoding(false); }
   };
 
@@ -158,16 +173,30 @@ export default function HealthWorker() {
     } finally { setEnhancing(false); }
   };
 
+  const emailTrimmed = form.patient_email.trim();
+  const emailLooksValid = !emailTrimmed || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed.toLowerCase());
+  const emailHasBreaks = /[\s\r\n]/.test(form.patient_email);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!form.consent) { setSubmitError('Patient consent is required.'); return; }
     if (!form.place_token) { setSubmitError('Find and select the patient village before submitting.'); return; }
     if (!photo) { setSubmitError('Please upload an eye photo.'); return; }
     if (qcState === 'fail') { setSubmitError('Please upload a better quality photo first.'); return; }
+    if (emailTrimmed && (emailHasBreaks || !emailLooksValid)) {
+      setSubmitError('Enter a valid patient email with no spaces or line breaks.');
+      return;
+    }
+    if (emailTrimmed && !form.email_consent) {
+      setSubmitError('Tick the email consent checkbox, or clear the patient email field.');
+      return;
+    }
     setQcState('checking'); setSubmitting(true); setSubmitError(''); setSubmitResult(null);
     try {
       const fd = new FormData();
       Object.entries(form).forEach(([k, v]) => fd.append(k, String(v)));
+      // Keep legacy field name in sync for older backends.
+      fd.set('patient_email_consent', String(form.email_consent));
       const selectedPhoto = imageVariant === 'enhanced' ? enhancedPhoto : photo;
       if (!selectedPhoto) throw new Error('Selected image is unavailable.');
       fd.append('photo', selectedPhoto);
@@ -179,7 +208,7 @@ export default function HealthWorker() {
       setTab('cases');
       refresh();
       // Reset form
-      setForm({ patient_name: '', patient_mobile: '', patient_place: '', patient_age: '', diabetes_duration: '', place_token: '', consent: false, patient_email: '', patient_email_consent: false });
+      setForm({ patient_name: '', patient_mobile: '', patient_place: '', patient_age: '', diabetes_duration: '', place_token: '', consent: false, patient_email: '', email_consent: false });
       setLocationMatches([]);
       setPhoto(null); setPhotoPreview(''); setEnhancedPhoto(null); setEnhancedPreview(''); setImageVariant('original'); setEnhancementEligible(false); setQcIssues([]); setQcState('idle'); setQcMsg('');
       if (fileRef.current) fileRef.current.value = '';
@@ -305,6 +334,9 @@ export default function HealthWorker() {
                 ✓ Case submitted. {submitResult.notification}
               </div>
             )}
+            {forwardSuccess && (
+              <div className="dash-alert dash-alert-success" role="status">{forwardSuccess}</div>
+            )}
 
             <ClinicalCaseQueue error={!hasLoaded ? loadError : ''} onRetry={() => { setLoading(true); refresh(); }} cases={cases} loading={loading} onOpen={openCase} role="health_worker" />
           </div>
@@ -331,15 +363,34 @@ export default function HealthWorker() {
                     onChange={e => setForm(f => ({ ...f, patient_mobile: e.target.value }))} />
                 </label>
                 <label className="dash-label">
-                  Email for patient app invitation (optional)
-                  <input type="email" value={form.patient_email} maxLength={254}
-                    onChange={e => setForm(f => ({ ...f, patient_email: e.target.value }))} />
+                  Patient email (optional)
+                  <input
+                    type="email"
+                    value={form.patient_email}
+                    maxLength={254}
+                    autoComplete="email"
+                    aria-invalid={Boolean(emailTrimmed && (emailHasBreaks || !emailLooksValid))}
+                    onChange={e => setForm(f => ({
+                      ...f,
+                      patient_email: e.target.value,
+                      email_consent: e.target.value.trim() ? f.email_consent : false,
+                    }))}
+                  />
+                  <small className="field-hint">Patient will receive status updates by email</small>
+                  {emailTrimmed && (emailHasBreaks || !emailLooksValid) && (
+                    <small className="field-error" role="alert">Enter a valid email with no spaces or line breaks.</small>
+                  )}
                 </label>
-                <label className="consent-label">
-                  <input type="checkbox" checked={form.patient_email_consent}
-                    onChange={e => setForm(f => ({ ...f, patient_email_consent: e.target.checked }))} />
-                  Patient separately agrees to receive an app invitation and personal health information electronically at this address.
-                </label>
+                {emailTrimmed ? (
+                  <label className="consent-label">
+                    <input
+                      type="checkbox"
+                      checked={form.email_consent}
+                      onChange={e => setForm(f => ({ ...f, email_consent: e.target.checked }))}
+                    />
+                    Patient agrees to receive updates about this screening by email
+                  </label>
+                ) : null}
                 <label className="dash-label">
                   Place / Village *
                   <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
@@ -498,7 +549,7 @@ export default function HealthWorker() {
 
               <div className="form-actions">
                 <button type="submit" id="hw-submit-btn" className="button primary"
-                  disabled={submitting || !form.consent}>
+                  disabled={submitting || !form.consent || (Boolean(emailTrimmed) && !form.email_consent) || (Boolean(emailTrimmed) && !emailLooksValid)}>
                   {submitting ? 'Submitting & analysing…' : 'Submit & Analyse ↗'}
                 </button>
                 <small className="dash-note">Image-quality checks run on submit. AI results come from the configured trained-model service and require doctor review.</small>
@@ -513,7 +564,7 @@ export default function HealthWorker() {
       </main>
 
       {/* Case detail modal */}
-      {selectedCase && (
+      {selectedCase && !forwardCase && (
         <CaseResultCard
           c={selectedCase}
           role="health_worker"
@@ -522,6 +573,25 @@ export default function HealthWorker() {
           photoUrl={api.hw.imageUrl(selectedCase.id, 'photo')}
           heatmapUrl={api.hw.imageUrl(selectedCase.id, 'heatmap')}
           originalPhotoUrl={selectedCase.image_enhanced ? api.hw.imageUrl(selectedCase.id, 'original_photo') : undefined}
+          onForward={selectedCase.status === 'Pending' ? () => setForwardCase(selectedCase) : undefined}
+          onCaseUpdated={(updated) => {
+            setSelectedCase(updated);
+            setCases((prev) => prev.map((row) => (row.id === updated.id ? { ...row, ...updated } : row)));
+          }}
+        />
+      )}
+      {forwardCase && (
+        <ForwardCaseModal
+          caseItem={forwardCase}
+          onClose={() => setForwardCase(null)}
+          onSuccess={(updated, doctorName) => {
+            setForwardCase(null);
+            setSelectedCase(null);
+            setForwardSuccess(
+              `Case forwarded to ${doctorName}.${updated.warning ? ` ${updated.warning}` : ''}`
+            );
+            refresh();
+          }}
         />
       )}
     </div>

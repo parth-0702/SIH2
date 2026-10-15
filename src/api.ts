@@ -31,6 +31,39 @@ export interface PatientAdherence {
   patient_entered_observations: Record<string, Array<Record<string, unknown>>>;
 }
 
+export type TransferReasonType =
+  | "second_opinion"
+  | "specialist_needed"
+  | "overloaded"
+  | "unavailable";
+
+export type TransferRequestStatus =
+  | "pending"
+  | "accepted"
+  | "declined"
+  | "cancelled"
+  | "expired";
+
+export interface TransferRequestSummary {
+  id: string;
+  case_id: string;
+  from_doctor_id: number;
+  to_doctor_id: number;
+  from_doctor_name: string;
+  to_doctor_name: string;
+  patient_name: string;
+  patient_id?: string | null;
+  ai_grade?: number;
+  is_urgent: boolean;
+  reason_type: TransferReasonType;
+  note: string;
+  status: TransferRequestStatus;
+  decline_reason?: string;
+  created_at: string;
+  responded_at?: string | null;
+  expires_at: string;
+}
+
 export interface User {
   id: number;
   name: string;
@@ -56,6 +89,11 @@ export interface Case {
   routing_note?: string;
   routing_distance_km?: number;
   patient_name: string;
+  patient_email?: string | null;
+  email_consent?: boolean;
+  email_consent_at?: string | null;
+  email_opt_out?: boolean;
+  patient_email_consent?: boolean;
   patient_mobile: string;
   patient_place: string;
   patient_latitude?: number;
@@ -109,6 +147,12 @@ export interface Case {
   forwarded_recommended?: boolean;
   forward_count?: number;
   warning?: string;
+  transferred_from_doctor_id?: number;
+  transferred_from_doctor_name?: string;
+  transferred_at?: string;
+  transfer_reason_type?: TransferReasonType;
+  transfer_note?: string;
+  open_transfer_request?: TransferRequestSummary | null;
 }
 
 export interface CaseEvent {
@@ -143,6 +187,16 @@ export interface ForwardOptionsResponse {
   location_missing: boolean;
   overflow_threshold: number;
   doctors: ForwardDoctorOption[];
+}
+
+export interface TransferOptionsResponse extends ForwardOptionsResponse {
+  reason_types: TransferReasonType[];
+  open_transfer_request: TransferRequestSummary | null;
+}
+
+export interface TransferRequestsResponse {
+  incoming: TransferRequestSummary[];
+  outgoing: TransferRequestSummary[];
 }
 
 export interface SimulationResult {
@@ -337,6 +391,8 @@ export const api = {
     forwardOptions: (id: string) => req<ForwardOptionsResponse>(`/cases/${id}/forward-options`),
     forward: (id: string, body: { doctor_id: number; reason?: string }) =>
       req<Case>(`/cases/${id}/forward`, { method: "POST", body: JSON.stringify(body) }),
+    updatePatientContact: (id: string, body: { patient_email?: string | null; email_consent?: boolean }) =>
+      req<Case>(`/cases/${id}/patient-contact`, { method: "PATCH", body: JSON.stringify(body) }),
   },
 
   doc: {
@@ -360,6 +416,15 @@ export const api = {
     imageUrl: (id: string, type: "photo" | "original_photo" | "heatmap") =>
       `${BASE}/doc/cases/${id}/image?type=${type}`,
     downloadPdf: (id: string) => downloadAuthenticatedBlob(`${BASE}/doc/cases/${id}/pdf`, `netra_report_${id.slice(0, 8)}.pdf`),
+    transferOptions: (id: string) => req<TransferOptionsResponse>(`/cases/${id}/transfer-options`),
+    createTransferRequest: (id: string, body: { doctor_id: number; reason_type: TransferReasonType; note?: string }) =>
+      req<TransferRequestSummary>(`/cases/${id}/transfer-request`, { method: "POST", body: JSON.stringify(body) }),
+    transferRequests: () => req<TransferRequestsResponse>("/doctor/transfer-requests"),
+    acceptTransfer: (id: string) => req<Case>(`/transfer-requests/${id}/accept`, { method: "POST", body: "{}" }),
+    declineTransfer: (id: string, body?: { decline_reason?: string }) =>
+      req<TransferRequestSummary>(`/transfer-requests/${id}/decline`, { method: "POST", body: JSON.stringify(body || {}) }),
+    cancelTransfer: (id: string) =>
+      req<TransferRequestSummary>(`/transfer-requests/${id}/cancel`, { method: "POST", body: "{}" }),
   },
 
   admin: {

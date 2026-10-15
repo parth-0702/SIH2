@@ -68,10 +68,49 @@ else:
         "http://localhost:4173",
     ]
 
-# Public frontend origin embedded in signed report QR codes. Production must
-# never fall back to a loopback address because the code is opened on a phone.
-default_public_app_url = "https://netrascreen.vercel.app" if IS_PRODUCTION else "http://127.0.0.1:5173"
+# Public frontend origin. Loopback is fine for local UI, but QR codes and patient
+# emails must use a phone-reachable HTTPS origin (see PUBLIC_REPORT_BASE_URL).
+default_public_app_url = "https://netrascreen.vercel.app" if IS_PRODUCTION else "http://127.0.0.1:5174"
 PUBLIC_APP_URL = os.getenv("PUBLIC_APP_URL", default_public_app_url).strip().rstrip("/")
+# Alias used by patient notification emails (report page + unsubscribe links).
+APP_PUBLIC_URL = os.getenv("APP_PUBLIC_URL", PUBLIC_APP_URL).strip().rstrip("/") or PUBLIC_APP_URL
+# Optional absolute API origin for unsubscribe links when the frontend does not proxy /api.
+API_PUBLIC_URL = os.getenv("API_PUBLIC_URL", "").strip().rstrip("/")
+
+
+def _is_loopback_url(url: str) -> bool:
+    lowered = (url or "").lower()
+    return any(host in lowered for host in ("127.0.0.1", "localhost", "0.0.0.0", "[::1]"))
+
+
+# Patient-facing report links (PDF QR + status emails). Never emit loopback here —
+# phones outside this machine cannot open 127.0.0.1.
+_default_report_base = os.getenv("PUBLIC_REPORT_BASE_URL", "").strip().rstrip("/")
+if _default_report_base:
+    PUBLIC_REPORT_BASE_URL = _default_report_base
+elif not _is_loopback_url(PUBLIC_APP_URL):
+    PUBLIC_REPORT_BASE_URL = PUBLIC_APP_URL
+else:
+    PUBLIC_REPORT_BASE_URL = "https://netrascreen.vercel.app"
+    logger.warning(
+        "PUBLIC_APP_URL is loopback (%s). QR codes and patient emails will use %s "
+        "so links work globally. Set PUBLIC_REPORT_BASE_URL to override.",
+        PUBLIC_APP_URL,
+        PUBLIC_REPORT_BASE_URL,
+    )
+
+# ── Patient status email (optional SMTP) ─────────────────────────────────────
+# Sender defaults to the project mailbox; set SMTP_PASSWORD (app password) locally.
+SMTP_HOST = os.getenv("SMTP_HOST", "").strip()
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SMTP_USER = os.getenv("SMTP_USER", os.getenv("SMTP_USERNAME", "navixa55@gmail.com")).strip()
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "").strip()
+SMTP_FROM = os.getenv("SMTP_FROM", "navixa55@gmail.com").strip()
+SMTP_USE_TLS = os.getenv("SMTP_USE_TLS", "true").lower() in ("true", "1", "yes")
+NOTIFICATIONS_ENABLED = os.getenv("NOTIFICATIONS_ENABLED", "true").lower() in ("true", "1", "yes")
+NOTIFICATIONS_MAX_ATTEMPTS = int(os.getenv("NOTIFICATIONS_MAX_ATTEMPTS", "3"))
+# Tests set NOTIFICATIONS_SYNC=true so background threads are not required.
+NOTIFICATIONS_SYNC = os.getenv("NOTIFICATIONS_SYNC", "").lower() in ("true", "1", "yes")
 
 # ── Competition / Demo Mutation Controls ────────────────────────────────────
 # In production, simulation mutations (e.g. generating 100 fake cases) are disabled by default
@@ -110,6 +149,16 @@ MODEL_MIN_CONFIDENCE = float(os.getenv("MODEL_MIN_CONFIDENCE", "0.40"))
 
 # ── Routing ──────────────────────────────────────────────────────────────────
 OVERFLOW_THRESHOLD = 10  # max pending cases per doctor before skipping
+
+# ── Doctor-to-doctor transfer timeouts ───────────────────────────────────────
+TRANSFER_TIMEOUT_URGENT_MIN = int(os.getenv("TRANSFER_TIMEOUT_URGENT_MIN", "30"))
+TRANSFER_TIMEOUT_NORMAL_HOURS = int(os.getenv("TRANSFER_TIMEOUT_NORMAL_HOURS", "24"))
+TRANSFER_REASON_TYPES = (
+    "second_opinion",
+    "specialist_needed",
+    "overloaded",
+    "unavailable",
+)
 GEOCODING_BASE_URL = os.getenv("GEOCODING_BASE_URL", "https://nominatim.openstreetmap.org").strip().rstrip("/")
 GEOCODING_FALLBACK_URL = os.getenv("GEOCODING_FALLBACK_URL", "https://photon.komoot.io").strip().rstrip("/")
 GEOCODING_USER_AGENT = os.getenv(

@@ -8,9 +8,12 @@ interface Props {
   c: Case;
   onClose: () => void;
   onDone: (updated: Case) => void;
+  onTransfer?: () => void;
+  onCancelTransfer?: () => void | Promise<void>;
 }
 
-export default function DoctorReviewPanel({ c, onClose, onDone }: Props) {
+export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCancelTransfer }: Props) {
+  const [cancelling, setCancelling] = useState(false);
   const hasRealModelOutput = c.model_mode === 'trained';
   const [action, setAction] = useState<'review' | 'refer'>(c.status === 'Referred' ? 'refer' : 'review');
   const [doctorGrade, setDoctorGrade] = useState<number | ''>(c.doctor_grade ?? '');
@@ -175,10 +178,36 @@ export default function DoctorReviewPanel({ c, onClose, onDone }: Props) {
             </a>
           )}
 
+          {c.status === 'Pending' && c.open_transfer_request?.status === 'pending' && (
+            <div className="transfer-pending-banner" role="status">
+              <span>Transfer pending to {c.open_transfer_request.to_doctor_name}</span>
+              {onCancelTransfer && (
+                <button
+                  type="button"
+                  className="button"
+                  disabled={busy || cancelling}
+                  onClick={async () => {
+                    setCancelling(true);
+                    try { await onCancelTransfer(); }
+                    catch (err) { setError(err instanceof Error ? err.message : 'Cancel failed'); }
+                    finally { setCancelling(false); }
+                  }}
+                >
+                  {cancelling ? 'Cancelling…' : 'Cancel transfer'}
+                </button>
+              )}
+            </div>
+          )}
+
           {error && <p className="dash-error" role="alert">{error}</p>}
 
           <div className="modal-actions">
             <button type="button" className="button" onClick={onClose} disabled={busy}>Cancel</button>
+            {c.status === 'Pending' && onTransfer && !c.open_transfer_request && (
+              <button type="button" className="button" onClick={onTransfer} disabled={busy}>
+                Transfer to doctor ↗
+              </button>
+            )}
             <button type="submit" className="button primary" id="doc-submit-review" disabled={busy}>
               {busy ? 'Saving…' : action === 'refer' ? 'Save & Refer ↗' : 'Save Review ✓'}
             </button>

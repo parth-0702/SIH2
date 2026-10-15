@@ -56,9 +56,15 @@ def paging(default=30, maximum=100):
 
 
 def normalize_email(value):
-    value = str(value or "").strip().lower()
-    if value and (len(value) > 254 or not EMAIL.fullmatch(value)):
-        raise ValueError("Enter a valid email address")
+    """Lowercase/trim email; reject empty-control chars, spaces, and invalid formats."""
+    raw = str(value or "")
+    if any(ch in raw for ch in ("\n", "\r", "\0", "\t")):
+        raise ValueError("Email must not contain spaces or line breaks")
+    value = raw.strip().lower()
+    if not value:
+        return ""
+    if " " in value or len(value) > 254 or not EMAIL.fullmatch(value):
+        raise ValueError("Enter a valid email address with no spaces or line breaks")
     return value
 
 
@@ -158,7 +164,8 @@ def finalize_case(db, case, doctor_id, plan):
         db.care_plans.insert_one({"case_id": case_id, "version": version, "plan": plan,
                                   "author_id": doctor_id, "created_at": stamp()})
         db.cases.update_one({"id": case_id}, {"$set": {"care_plan_version": version}})
-    if not case.get("patient_email_consent") or not case.get("patient_email"):
+    consent = bool(case.get("email_consent") or case.get("patient_email_consent"))
+    if not consent or not case.get("patient_email") or case.get("email_opt_out"):
         patient_id = case.get("patient_id") or str(uuid.uuid4())
         db.patients.update_one({"id": patient_id}, {"$setOnInsert": {"id": patient_id, "created_at": stamp()}}, upsert=True)
         db.cases.update_one({"id": case_id, "patient_id": {"$exists": False}}, {"$set": {"patient_id": patient_id}})
