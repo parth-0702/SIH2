@@ -1,4 +1,4 @@
-/** Form helpers for care-template config (frontend only; schema unchanged). */
+/** Form helpers for care-plan config (doctor review + shared schema mapping). */
 
 export type FeatureKey =
   | 'exercise'
@@ -213,58 +213,4 @@ export function formToConfig(form: ConfigFormState): Record<string, unknown> {
   }
 
   return config;
-}
-
-export function flattenConfig(config: Record<string, unknown>, prefix = ''): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries(config)) {
-    const path = prefix ? `${prefix}.${key}` : key;
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      Object.assign(out, flattenConfig(value as Record<string, unknown>, path));
-    } else {
-      out[path] = Array.isArray(value) ? value.join(', ') : value == null ? '—' : String(value);
-    }
-  }
-  return out;
-}
-
-export function configDiff(
-  before: Record<string, unknown>,
-  after: Record<string, unknown>,
-): Array<{ path: string; before: string; after: string }> {
-  const a = flattenConfig(before);
-  const b = flattenConfig(after);
-  const keys = Array.from(new Set([...Object.keys(a), ...Object.keys(b)])).sort();
-  return keys
-    .filter(path => (a[path] ?? '—') !== (b[path] ?? '—'))
-    .map(path => ({ path, before: a[path] ?? '—', after: b[path] ?? '—' }));
-}
-
-export function plainFieldError(field: string, messages: string[]): string {
-  const joined = messages.join('; ');
-  const map: Record<string, string> = {
-    key: 'Enter a template key (1–100 characters).',
-    scope: 'Choose global, grade, or profile.',
-    grade: 'Grade templates need a doctor grade from 0 to 4.',
-    profile_tag: 'Profile templates need a profile tag.',
-    config: 'Fix the configuration values below.',
-    source: 'Add a clinical validation source (required to mark validated).',
-  };
-  if (map[field]) return `${map[field]} ${joined !== map[field] ? `(${joined})` : ''}`.trim();
-  if (field.startsWith('features') || field.startsWith('exercise') || field.startsWith('follow_up')
-    || field.startsWith('monitoring') || field.startsWith('alerts') || field.startsWith('content')
-    || field.startsWith('ui') || field === 'schema_version') {
-    return `${field.replace(/\./g, ' → ')}: ${joined}`;
-  }
-  return `${field}: ${joined}`;
-}
-
-export function formatStamp(value?: string | null): string {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat('en-IN', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date);
 }

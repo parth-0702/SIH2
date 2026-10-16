@@ -8,15 +8,8 @@ Run explicitly when desired:
 Preserves stable integer IDs. Re-runs are idempotent: existing usernames are
 left unchanged (no duplicates, no password rewrites).
 
-Admin account (login username `admin`, id 99):
-  ADMIN_PASSWORD or SEED_ADMIN_PASSWORD (default Netra@Admin1 for explicit seed runs)
-  ADMIN_EMAIL — optional contact email stored on the user document (not the login name)
-
-Startup path: ensure_admin_from_env() creates the admin only when ADMIN_PASSWORD
-or SEED_ADMIN_PASSWORD is set; it never prints the password.
-
-After seeding, import unvalidated care-template drafts as the admin actor:
-  services/backend/.venv/Scripts/python services/backend/seed_templates.py --actor-id 99 --confirm
+After account seeding, import care-template drafts + approved catalog (idempotent):
+  services/backend/.venv/Scripts/python services/backend/seed_templates.py --confirm
 """
 import os
 import sys
@@ -27,10 +20,6 @@ import bcrypt
 sys.path.insert(0, str(Path(__file__).parent))
 
 from db import init_db, get_db
-
-DEFAULT_ADMIN_PASSWORD = "Netra@Admin1"
-ADMIN_USERNAME = "admin"
-ADMIN_ID = 99
 
 HEALTH_WORKERS = [
     {
@@ -249,69 +238,6 @@ DOCTORS = [
     },
 ]
 
-def _admin_password(*, require_env: bool = False) -> str | None:
-    """Resolve admin password. Startup seeding requires an env password; seed.py may default."""
-    password = (os.getenv("ADMIN_PASSWORD") or os.getenv("SEED_ADMIN_PASSWORD") or "").strip()
-    if password:
-        return password
-    if require_env:
-        return None
-    return DEFAULT_ADMIN_PASSWORD
-
-
-def _admin_accounts():
-    """Admin login is named `admin` (same convention as priya.hw / arjun.doc); id 99."""
-    password = _admin_password(require_env=False) or DEFAULT_ADMIN_PASSWORD
-    email = (os.getenv("ADMIN_EMAIL") or "").strip()
-    doc = {
-        "id": ADMIN_ID,
-        "name": "Netra Admin",
-        "username": ADMIN_USERNAME,
-        "password": password,
-        "place_name": "Netra-Screen Operations",
-        "latitude": 23.0225,
-        "longitude": 72.5714,
-        "city": "Ahmedabad",
-        "region": "Gujarat",
-        "specialty": "Platform Administration",
-        "contact_phone": "+91 9876543299",
-    }
-    if email:
-        doc["email"] = email
-    return [doc]
-
-
-def ensure_admin_from_env(db=None):
-    """
-    Idempotent admin create for startup. Requires ADMIN_PASSWORD or SEED_ADMIN_PASSWORD.
-    Never prints the password. Skips quietly when the password env is unset or the user exists.
-    Refuses MongoDB Atlas unless ALLOW_ATLAS_SEED=1 (same guard as seed()).
-    """
-    password = _admin_password(require_env=True)
-    if not password:
-        return False
-    uri = (os.getenv("MONGODB_URI") or "").strip().lower()
-    allow = (os.getenv("ALLOW_ATLAS_SEED") or "").strip().lower() in ("1", "true", "yes")
-    atlas_scheme = "mongodb+" + "srv" + "://"
-    if uri.startswith(atlas_scheme) and not allow:
-        print("  Skipping admin env seed on Atlas (set ALLOW_ATLAS_SEED=1 to override).")
-        return False
-    if db is None:
-        db = get_db()
-    existing = db.users.find_one({"username": ADMIN_USERNAME}) or db.users.find_one({"id": ADMIN_ID})
-    if existing:
-        return False
-    account = _admin_accounts()[0]
-    hashed = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
-    doc = dict(account)
-    doc["password"] = hashed
-    doc["role"] = "admin"
-    doc["created_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    db.users.insert_one(doc)
-    print(f"  Created admin user '{ADMIN_USERNAME}' (id={ADMIN_ID}); password not logged.")
-    return True
-
-
 def _refuse_atlas_seed():
     """Block accidental writes to Atlas unless explicitly allowed."""
     uri = (os.getenv("MONGODB_URI") or "").strip().lower()
@@ -381,18 +307,19 @@ def seed():
         if _ensure_user(db, u, "doctor"):
             created += 1
 
-    print("\n  ADMINISTRATORS")
-    print("  " + "-" * 40)
-    for u in _admin_accounts():
-        if _ensure_user(db, u, "admin", log_password=False):
-            created += 1
-
     print("=" * 60)
     print("  Seeding complete on database:", db.name)
     print(f"  New accounts created: {created} (existing left unchanged)")
-    print("  Care templates (admin actor 99):")
-    print("    services/backend/.venv/Scripts/python services/backend/seed_templates.py --actor-id 99 --confirm")
+    print("  Care templates + approved catalog:")
+    print("    services/backend/.venv/Scripts/python services/backend/seed_templates.py --confirm")
     print("=" * 60 + "\n")
+
+    try:
+        from seed_templates import seed as seed_care_defaults
+        drafts, promoted = seed_care_defaults(db)
+        print(f"  Care defaults: {drafts} new drafts, {promoted} usable promotions")
+    except Exception as exc:  # noqa: BLE001
+        print(f"  Care defaults seed skipped: {exc}")
 
 
 if __name__ == "__main__":

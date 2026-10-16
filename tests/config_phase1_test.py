@@ -21,20 +21,21 @@ class ConfigPhase1Test(unittest.TestCase):
             "schema_version": 1, "monitoring": {"glucose_frequency": {"per_day": 13}}}))
         self.assertEqual(validate_config({"schema_version": 1}), {})
 
-    def test_seed_is_explicit_draft_and_index_is_unique(self):
+    def test_seed_is_idempotent_and_ensures_usable_defaults(self):
         db = mongomock.MongoClient().config_phase1
         init_db(db)
         self.assertEqual(db.care_templates.count_documents({}), 0)
-        self.assertEqual(seed(db, 7), 6)
-        self.assertEqual(seed(db, 7), 0)
-        self.assertEqual(db.care_templates.count_documents({"clinically_validated": False,
-                                                            "status": "draft", "source": ""}), 6)
-        first = db.care_templates.find_one({"key": "global_default"})
-        db.care_templates.insert_one({**{k: v for k, v in first.items() if k != "_id"},
-                                      "id": "second", "version": 2, "status": "active"})
+        self.assertEqual(seed(db, 7), (6, 6))
+        self.assertEqual(seed(db, 7), (0, 0))
+        # Seed JSON starts as drafts, then ensure_usable_defaults promotes each key.
+        self.assertEqual(db.care_templates.count_documents({
+            "clinically_validated": True, "status": "active",
+        }), 6)
+        first = db.care_templates.find_one({"key": "global_default", "status": "active"})
+        # Only one active version per key (unique index).
         with self.assertRaises(DuplicateKeyError):
             db.care_templates.insert_one({**{k: v for k, v in first.items() if k != "_id"},
-                                          "id": "third", "version": 3, "status": "active"})
+                                          "id": "second", "version": 2, "status": "active"})
 
 
 if __name__ == "__main__":

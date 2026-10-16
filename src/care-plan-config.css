@@ -1,0 +1,95 @@
+/* Shared care-plan / clinical table tokens (formerly admin.css shared rules).
+   Class names kept for compatibility with DoctorReviewPanel and draft tables. */
+
+.admin-table-wrap {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 12px 14px;
+  text-align: left;
+  border-bottom: 1px solid #eaf0f3;
+  vertical-align: middle;
+}
+
+.admin-table th {
+  font-size: 10px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: #708391;
+  background: #f7fafc;
+  white-space: nowrap;
+}
+
+.admin-table tr:last-child td { border-bottom: 0; }
+
+.admin-table button.linkish {
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+}
+
+.admin-table button.linkish:hover { text-decoration: underline; }
+.admin-table button.linkish:focus-visible { outline: 3px solid #51929e; outline-offset: 2px; }
+
+.admin-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+}
+
+.admin-editor-grid .span-2 { grid-column: 1 / -1; }
+
+.admin-check-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px 12px;
+}
+
+.admin-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #526d7f;
+}
+
+.admin-check input { width: 16px; height: 16px; accent-color: var(--accent); }
+
+.admin-advanced {
+  margin-top: 12px;
+  border: 1px dashed #d6e0e7;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #fafcfd;
+}
+
+.admin-advanced summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: #526d7f;
+}
+
+.admin-advanced textarea {
+  width: 100%;
+  margin-top: 10px;
+  min-height: 180px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}

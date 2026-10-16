@@ -16,7 +16,7 @@ import {
 import {
   FEATURE_KEYS, FEATURE_LABELS, GLUCOSE_CONTEXTS, HIDDEN_TAB_OPTIONS,
   configToForm, formToConfig, type ConfigFormState,
-} from './admin/adminConfig';
+} from '../care-plan-config';
 import { isReviewSaveDisabled, reviewSaveDisabledReason } from '../review-save-reason';
 
 const TREATMENT_LABELS: Record<string, string> = {

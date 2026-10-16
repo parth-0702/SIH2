@@ -456,8 +456,8 @@ def login():
     password = str(data.get("password", ""))
     role = data.get("role")
 
-    if role not in ("health_worker", "doctor", "admin"):
-        return jsonify({"error": "Select health_worker, doctor, or admin role"}), 400
+    if role not in ("health_worker", "doctor"):
+        return jsonify({"error": "Select health_worker or doctor role"}), 400
     if len(password.encode("utf-8")) > 72:
         return jsonify({"error": "Invalid credentials"}), 401
     if not username or not password:
@@ -2067,13 +2067,16 @@ def init_app():
     try:
         init_db()
         logger.info("Application startup and database index verification successful.")
-        # Idempotent admin create when ADMIN_PASSWORD or SEED_ADMIN_PASSWORD is set.
         try:
-            from seed import ensure_admin_from_env
-            if ensure_admin_from_env():
-                logger.info("Admin account seeded from environment (password not logged).")
+            from seed_templates import seed as seed_care_defaults
+            created, promoted = seed_care_defaults(get_db())
+            if created or promoted:
+                logger.info(
+                    "Care defaults seed: %s new drafts, %s usable promotions (catalog upserted).",
+                    created, promoted,
+                )
         except Exception as seed_exc:
-            logger.warning("Admin env seed skipped: %s", seed_exc)
+            logger.warning("Care template/catalog seed skipped: %s", seed_exc)
     except Exception as e:
         logger.warning("Database not initialized on import: %s (will retry on readiness)", e)
 
