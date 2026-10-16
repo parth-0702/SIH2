@@ -1,4 +1,4 @@
-"""Role, lifecycle, ETag, and server-enforced patient configuration tests."""
+"""Patient/doctor config routes and catalog gates (admin HTTP surface removed)."""
 import os
 import sys
 import unittest
@@ -15,6 +15,7 @@ import mongomock
 from app import app
 from auth import make_token
 from db import init_db, set_test_db
+from seed_templates import seed as seed_care_defaults
 
 
 class ConfigApiTest(unittest.TestCase):
@@ -27,7 +28,6 @@ class ConfigApiTest(unittest.TestCase):
             {"id": 2, "username": "patient", "role": "patient", "patient_id": "p-1",
              "patient_email": "p@example.com", "activated_at": "2026-01-01", "name": "Patient"},
             {"id": 3, "username": "other", "role": "doctor", "name": "Other Doctor"},
-            {"id": 99, "username": "admin", "role": "admin", "name": "Admin"},
             {"id": 5, "username": "worker", "role": "health_worker", "name": "Worker"},
         ])
         self.db.cases.insert_one({"id": "c-1", "patient_id": "p-1", "assigned_doctor_id": 1,
@@ -40,82 +40,28 @@ class ConfigApiTest(unittest.TestCase):
         self.patient = {"Authorization": f"Bearer {make_token(2, 'patient')}"}
         self.doctor = {"Authorization": f"Bearer {make_token(1, 'doctor')}"}
         self.other = {"Authorization": f"Bearer {make_token(3, 'doctor')}"}
-        self.admin = {"Authorization": f"Bearer {make_token(99, 'admin')}"}
         self.worker = {"Authorization": f"Bearer {make_token(5, 'health_worker')}"}
 
     def tearDown(self):
         set_test_db(None)
 
-    def create_grade(self, config=None):
-        return self.client.post("/api/v1/admin/templates", headers=self.admin, json={
-            "key": "grade_2_default", "scope": "grade", "grade": 2,
-            "config": config or {"schema_version": 1, "features": {"exercise": False}}})
+    def test_admin_http_surface_removed(self):
+        for path in (
+            "/api/v1/admin/templates",
+            "/api/v1/admin/catalog",
+            "/api/v1/admin/config-audit",
+            "/api/v1/admin/templates/preview-resolved?grade=2&treatment_type=unspecified",
+        ):
+            self.assertEqual(self.client.get(path, headers=self.doctor).status_code, 404)
 
-    def test_template_lifecycle_validation_and_audit(self):
-        preview = self.client.post("/api/v1/admin/templates/validate-draft", headers=self.admin,
-            json={"key": "grade_2_default", "scope": "grade", "grade": 2,
-                  "config": {"schema_version": 1, "unknown": True}})
-        self.assertEqual(preview.status_code, 200)
-        self.assertFalse(preview.json["valid"])
-        self.assertIn("config", preview.json["fields"])
-        invalid = self.create_grade({"schema_version": 1, "monitoring": {"glucose_frequency": {"per_day": 13}}})
-        self.assertEqual(invalid.status_code, 422)
-        self.assertIn("monitoring.glucose_frequency.per_day", invalid.json["fields"])
-        made = self.create_grade()
-        self.assertEqual(made.status_code, 201, made.json)
-        self.assertEqual(made.json["status"], "draft")
-        self.assertFalse(made.json["clinically_validated"])
-        self.assertEqual(self.client.post("/api/v1/admin/templates/grade_2_default/1/validate",
-            headers=self.admin, json={"source": ""}).status_code, 422)
-        self.assertEqual(self.client.post("/api/v1/admin/templates/grade_2_default/1/validate",
-            headers=self.admin, json={"source": "Clinic review record 1"}).status_code, 200)
-        self.assertEqual(self.client.post("/api/v1/admin/templates/grade_2_default/1/activate",
-            headers=self.admin).status_code, 200)
-        revised = self.client.put("/api/v1/admin/templates/grade_2_default", headers=self.admin,
-            json={"config": {"schema_version": 1, "ui": {"hidden_tabs": ["activity"]}}})
-        self.assertEqual(revised.status_code, 201, revised.json)
-        self.assertEqual(revised.json["version"], 2)
-        self.assertEqual(self.db.care_templates.find_one({"key": "grade_2_default", "version": 1})["status"], "active")
-        # Unvalidated drafts cannot be activated (defense in depth with the admin UI gate).
-        self.assertEqual(self.client.post("/api/v1/admin/templates/grade_2_default/2/activate",
-            headers=self.admin).status_code, 409)
-        self.assertEqual(self.client.post("/api/v1/admin/templates/grade_2_default/2/validate",
-            headers=self.admin, json={"source": "Clinic review record 2"}).status_code, 200)
-        self.client.post("/api/v1/admin/templates/grade_2_default/2/activate", headers=self.admin)
-        self.assertEqual(self.db.care_templates.find_one({"key": "grade_2_default", "version": 1})["status"], "retired")
-        self.assertEqual(self.db.care_templates.count_documents({"key": "grade_2_default", "status": "active"}), 1)
-        self.assertGreaterEqual(self.db.config_audit.count_documents({}), 4)
-        self.assertEqual(self.client.post("/api/v1/admin/templates/grade_2_default/2/activate",
-            headers=self.doctor).status_code, 403)
-
-    def test_doctor_template_preview_requires_validated_active(self):
-        # Unvalidated active must not surface as usable doctor prefill.
-        self.db.care_templates.insert_one({
-            "id": "unvalidated-g3", "key": "guide_unvalidated_g3", "scope": "grade", "grade": 3,
-            "version": 1, "status": "active", "clinically_validated": False, "source": "",
-            "config": {"schema_version": 1, "features": {"exercise": True}},
-        })
-        pending = self.client.get("/api/v1/doctor/templates/preview?grade=3", headers=self.doctor)
-        self.assertEqual(pending.status_code, 200, pending.json)
-        self.assertIsNone(pending.json["template"])
-        self.assertFalse(pending.json["clinically_validated"])
-        self.assertIn("No clinically validated care-plan template", pending.json["notice"])
-
-        self.create_grade({"schema_version": 1, "features": {"exercise": True, "steps": True}})
-        # create_grade writes grade_2_default — also seed a validated grade 3.
-        self.client.post("/api/v1/admin/templates", headers=self.admin, json={
-            "key": "grade_3_default", "scope": "grade", "grade": 3,
-            "config": {"schema_version": 1, "features": {"exercise": True, "steps": True}}})
-        self.assertEqual(self.client.post("/api/v1/admin/templates/grade_3_default/1/validate",
-            headers=self.admin, json={"source": "SIH demo clinical review"}).status_code, 200)
-        self.assertEqual(self.client.post("/api/v1/admin/templates/grade_3_default/1/activate",
-            headers=self.admin).status_code, 200)
-        ok = self.client.get("/api/v1/doctor/templates/preview?grade=3", headers=self.doctor)
-        self.assertEqual(ok.status_code, 200, ok.json)
-        self.assertTrue(ok.json["clinically_validated"])
-        self.assertIsNone(ok.json["notice"])
-        self.assertEqual(ok.json["template"]["key"], "grade_3_default")
-        self.assertTrue(ok.json["template"]["config"]["features"]["exercise"])
+    def test_seed_makes_templates_usable_without_admin(self):
+        created, promoted = seed_care_defaults(self.db, actor_id=0)
+        self.assertGreaterEqual(created + promoted, 1)
+        preview = self.client.get("/api/v1/doctor/templates/preview?grade=2", headers=self.doctor)
+        self.assertEqual(preview.status_code, 200, preview.json)
+        self.assertTrue(preview.json["clinically_validated"])
+        self.assertIsNone(preview.json["notice"])
+        self.assertEqual(preview.json["template"]["key"], "grade_2_default")
 
     def test_patient_etag_profile_and_doctor_ownership(self):
         first = self.client.get("/api/v1/patient/config", headers=self.patient)
@@ -141,29 +87,35 @@ class ConfigApiTest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/v1/doctor/patients/p-1/summary", headers=self.other).status_code, 404)
         self.assertEqual(self.client.get("/api/v1/doctor/patients/p-1/summary", headers=self.doctor).status_code, 200)
         self.assertEqual(self.client.get("/api/v1/health-worker/patients/p-1/summary", headers=self.worker).status_code, 200)
-        self.assertEqual(self.client.get("/api/v1/admin/templates", headers=self.patient).status_code, 403)
 
     def test_message_catalog_version_and_review_gate(self):
-        pending = self.client.put("/api/v1/admin/catalog/hi/contact_care_team", headers=self.admin,
-            json={"text": "Pending reviewed translation", "needs_review": True, "source": ""})
-        self.assertEqual(pending.status_code, 201)
+        # Unapproved messages are hidden from patients (insert directly; no admin HTTP).
+        self.db.message_catalog.insert_one({
+            "language": "hi", "key": "contact_care_team", "version": 1,
+            "text": "Pending reviewed translation", "needs_review": True,
+            "created_by": 0, "created_at": "2026-01-01T00:00:00+00:00",
+        })
         self.assertNotIn("contact_care_team", self.client.get(
             "/api/v1/patient/catalog?language=hi", headers=self.patient).json["messages"])
-        self.assertEqual(self.client.put("/api/v1/admin/catalog/hi/contact_care_team", headers=self.admin,
-            json={"text": "Reviewed translation", "needs_review": False, "source": ""}).status_code, 422)
-        reviewed = self.client.put("/api/v1/admin/catalog/hi/contact_care_team", headers=self.admin,
-            json={"text": "Reviewed translation", "needs_review": False, "source": "Clinic review record"})
-        self.assertEqual(reviewed.status_code, 201)
-        self.assertEqual(reviewed.json["version"], 2)
+        self.db.message_catalog.insert_one({
+            "language": "hi", "key": "contact_care_team", "version": 2,
+            "text": "Reviewed translation", "needs_review": False,
+            "source": "Clinic review record",
+            "created_by": 0, "created_at": "2026-01-02T00:00:00+00:00",
+        })
         self.assertEqual(self.client.get("/api/v1/patient/catalog?language=hi",
             headers=self.patient).json["messages"]["contact_care_team"], "Reviewed translation")
 
-    def test_template_change_reaches_patient_and_blocks_exercise(self):
+    def test_template_denial_reaches_patient_without_admin_http(self):
         before = self.client.get("/api/v1/patient/config", headers=self.patient).json
-        self.create_grade()
-        self.client.post("/api/v1/admin/templates/grade_2_default/1/validate", headers=self.admin,
-            json={"source": "Clinic review record 1"})
-        self.client.post("/api/v1/admin/templates/grade_2_default/1/activate", headers=self.admin)
+        self.db.care_templates.insert_one({
+            "id": "g2-deny", "key": "grade_2_default", "scope": "grade", "grade": 2,
+            "profile_tag": None, "version": 1, "status": "active",
+            "clinically_validated": True, "source": "test",
+            "config": {"schema_version": 1, "features": {"exercise": False}},
+            "created_by": 0, "created_at": "2026-01-01T00:00:00+00:00",
+            "validated_by": 0, "validated_at": "2026-01-01T00:00:00+00:00",
+        })
         after = self.client.get("/api/v1/patient/config", headers=self.patient).json
         self.assertNotEqual(before["config_version"], after["config_version"])
         self.assertFalse(after["config"]["features"]["exercise"])

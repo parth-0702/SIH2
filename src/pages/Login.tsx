@@ -33,9 +33,6 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
   { label: 'Dr. Sunita Patel — Warangal (Warangal Eye Care)', username: 'sunita.doc', password: 'Netra@Doc2', role: 'doctor' },
   { label: 'Dr. Mohammed Irfan — Nalgonda (District Eye Hospital)', username: 'irfan.doc', password: 'Netra@Doc3', role: 'doctor' },
   { label: 'Dr. Kavitha Reddy — Karimnagar (Retina Clinic)', username: 'kavitha.doc', password: 'Netra@Doc4', role: 'doctor' },
-
-  // Administrator
-  { label: 'Netra Admin — Platform operations', username: 'admin', password: 'Netra@Admin1', role: 'admin' },
 ];
 
 export default function Login() {
@@ -55,7 +52,11 @@ export default function Login() {
     setBusy(true);
     try {
       const authenticatedRole = await login(username.trim(), password, role);
-      navigate(authenticatedRole === 'health_worker' ? '/health-worker' : authenticatedRole === 'admin' ? '/admin' : '/doctor', { replace: true });
+      if (authenticatedRole !== 'health_worker' && authenticatedRole !== 'doctor') {
+        setError('This account role is not supported. Sign in as a health worker or doctor.');
+        return;
+      }
+      navigate(authenticatedRole === 'health_worker' ? '/health-worker' : '/doctor', { replace: true });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
@@ -96,7 +97,6 @@ export default function Login() {
             >
               <option value="health_worker">Health worker</option>
               <option value="doctor">Doctor</option>
-              <option value="admin">Administrator</option>
             </select>
           </label>
 

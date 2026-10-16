@@ -17,7 +17,7 @@ function handleExpiredSession(status: number, path = ''): void {
   window.dispatchEvent(new CustomEvent('netra:session-expired'));
 }
 
-export type Role = "health_worker" | "doctor" | "admin";
+export type Role = "health_worker" | "doctor";
 
 export interface CareTemplate {
   id: string; key: string; scope: string; grade: number | null; profile_tag: string | null;
@@ -541,19 +541,6 @@ export const api = {
       req<TransferRequestSummary>(`/transfer-requests/${id}/decline`, { method: "POST", body: JSON.stringify(body || {}) }),
     cancelTransfer: (id: string) =>
       req<TransferRequestSummary>(`/transfer-requests/${id}/cancel`, { method: "POST", body: "{}" }),
-  },
-
-  admin: {
-    templates: () => req<{templates: CareTemplate[]}>("/v1/admin/templates?limit=100"),
-    create: (body: {key: string; scope: string; grade: number | null; profile_tag: string | null; config: Record<string, unknown>}) => req<CareTemplate>("/v1/admin/templates", {method: 'POST', body: JSON.stringify(body)}),
-    validateDraft: (body: {key: string; scope: string; grade: number | null; profile_tag: string | null; config: Record<string, unknown>}) => req<{valid: boolean; fields: Record<string, string[]>}>("/v1/admin/templates/validate-draft", {method: 'POST', body: JSON.stringify(body)}),
-    revise: (key: string, config: Record<string, unknown>) => req<CareTemplate>(`/v1/admin/templates/${encodeURIComponent(key)}`, {method: 'PUT', body: JSON.stringify({config})}),
-    validate: (key: string, version: number, source: string) => req<CareTemplate>(`/v1/admin/templates/${encodeURIComponent(key)}/${version}/validate`, {method: 'POST', body: JSON.stringify({source})}),
-    activate: (key: string, version: number) => req<CareTemplate>(`/v1/admin/templates/${encodeURIComponent(key)}/${version}/activate`, {method: 'POST'}),
-    audit: () => req<{events: Record<string, unknown>[]}>("/v1/admin/config-audit"),
-    preview: (grade: number, treatment: string) => req<Record<string, unknown>>(`/v1/admin/templates/preview-resolved?grade=${grade}&treatment_type=${encodeURIComponent(treatment)}`),
-    catalog: () => req<{messages: Array<{language: string; key: string; version: number; text: string; needs_review: boolean}>}>("/v1/admin/catalog"),
-    saveMessage: (language: string, key: string, body: {text: string; needs_review: boolean; source: string}) => req(`/v1/admin/catalog/${language}/${encodeURIComponent(key)}`, {method: 'PUT', body: JSON.stringify(body)}),
   },
 
   simulate: () => req<SimulationResult>("/simulate", { method: "POST" }),

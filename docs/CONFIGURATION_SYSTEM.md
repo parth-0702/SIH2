@@ -42,23 +42,15 @@ All paths below are relative to `/api/v1`. Bearer authentication and role checks
 | Doctor | `PUT /doctor/patients/{id}/profile` | Assigned doctor sets `treatment_type` and `literacy_support` |
 | Doctor | `GET /doctor/patients/{id}/summary` | Assigned patient, last seven days of observations, activation and sync state |
 | Health worker | `GET /health-worker/patients/{id}/summary` | Own reviewed case, same read-only summary |
-| Admin | `GET /admin/templates` and `POST /admin/templates` | List versions and create draft |
-| Admin | `PUT /admin/templates/{key}` | Create a new draft version from submitted config |
-| Admin | `POST /admin/templates/{key}/{version}/validate` | Record required source and reviewer |
-| Admin | `POST /admin/templates/{key}/{version}/activate` | Retire previous active version and activate draft |
-| Admin | `GET /admin/templates/preview-resolved` | Preview a sample grade and treatment profile |
-| Admin | `GET /admin/config-audit` | Paginated configuration write audit |
-| Admin | `GET /admin/catalog` and `PUT /admin/catalog/{language}/{key}` | List and version localized text |
 
-Invalid template writes return 422 with `fields` keyed by the offending path. Patient attempts to set treatment type return 403. Patient and clinician summary reads are recorded in `patient_audit`; configuration writes are recorded in `config_audit`. The server rejects entries whose resolved feature flag is disabled, including exercise.
+Patient attempts to set treatment type return 403. Patient and clinician summary reads are recorded in `patient_audit`; profile writes are recorded in `config_audit`. The server rejects entries whose resolved feature flag is disabled, including exercise. There is no `/admin` HTTP surface; templates and catalog text are managed via seed files.
 
-## Admin runbook
+## Seed runbook (templates and messages)
 
-1. Deploy the backend with the updated [requirements.txt](../services/backend/requirements.txt). Run its existing `init_db` startup path to create indexes. The new feature needs no new environment variable; existing MongoDB, JWT, secret, CORS, and mail settings still apply.
-2. Provision an admin account through the controlled user management process. Assign `role: admin` to an authenticated account with an existing secure password hash. No default admin credential is created.
-3. From `services/backend`, run `python seed_templates.py --actor-id <admin-user-id> --confirm` against the intended MongoDB. This is an explicit, repeatable import; startup never seeds templates.
-4. In `/admin`, create or revise a draft, inspect backend field errors, obtain a clinician review record/source, mark the version validated, then activate it. The doctor still reviews every patient plan. Use Preview to inspect provenance before activation.
-5. Edit localized text through the admin catalog. Mark unreviewed translations `needs_review`; only reviewed text with a recorded source reaches the patient. The patient app retains the last good catalog for offline use.
+1. Deploy the backend with the updated [requirements.txt](../services/backend/requirements.txt). Run its existing `init_db` startup path to create indexes. Existing MongoDB, JWT, secret, CORS, and mail settings still apply.
+2. From `services/backend`, run `python seed_templates.py --confirm` (also invoked from `seed.py` and backend startup when Mongo is available). Atlas SRV URIs are refused unless `ALLOW_ATLAS_SEED=1`.
+3. Edit `seed/care_templates.json` and `seed/message_catalog.json`, then re-run seed. Inserts never overwrite existing `(key, version)` template documents; catalog rows for the seeded version are upserted. Each seed key is promoted to **active + clinically_validated** only when no usable active template already exists for that key.
+4. Only catalog rows with `needs_review: false` reach the patient API. The patient app retains the last good catalog for offline use. Doctors still review every patient plan.
 
 ## Patient app behavior and offline operation
 
@@ -71,4 +63,4 @@ The Flutter repository refreshes config on sign-in, app resume, and case refresh
 - The app currently applies catalog keys to configurable banners, warning signs, and content; much of its existing navigation and form wording remains English. Literacy support adds icon-led summaries but does not yet provide platform read-aloud because no TTS dependency exists.
 - Existing clinic follow-up still depends on patient polling; there is no server push. Invitation onboarding still depends on email, and old cases are not retroactively linked.
 - The separate demo server uses synthetic data. It does not demonstrate live MongoDB template editing or real case delivery.
-- MongoDB multi-document transactions require a replica set. The activation route uses a transaction when available; its local mongomock fallback is serialized by a process lock and rollback, but is not a cross-process transaction.
+- There is no runtime admin UI for templates or messages; change seed JSON and re-seed.
