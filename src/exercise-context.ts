@@ -20,3 +20,12 @@ export function toggleExercise(current: string, activity: string, selected: bool
   const values = current.split(',').map(value => value.trim()).filter(Boolean);
   return (selected ? [...new Set([...values, activity])] : values.filter(value => value.toLowerCase() !== activity.toLowerCase())).join(', ');
 }
+
+export function hasUnavailableExerciseSelection(
+  selected: string,
+  options: Array<{name: string; selectable: boolean}>,
+): boolean {
+  const eligible = new Set(options.filter(option => option.selectable).map(option => option.name.toLowerCase()));
+  return selected.split(',').map(value => value.trim().toLowerCase()).filter(Boolean)
+    .some(name => !eligible.has(name));
+}

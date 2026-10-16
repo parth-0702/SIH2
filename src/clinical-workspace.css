@@ -101,9 +101,33 @@
 .clinical-workspace .modal-overlay { background: #24394a66; backdrop-filter: blur(5px); }
 .clinical-workspace .modal-card { background: #fff; border-color: #d7e2e8; box-shadow: 0 24px 70px #24394a30; }
 .clinical-workspace .review-modal {
-  max-width: min(1100px, 96vw);
-  width: min(1100px, 96vw);
+  max-width: min(860px, 96vw);
+  width: min(860px, 96vw);
 }
+.clinical-workspace .review-form { gap: 14px; }
+.clinical-workspace .review-step-title {
+  display: flex; align-items: center; gap: 10px; margin: 12px 0 0;
+  color: #243f49; font-size: 16px; font-weight: 700;
+}
+.clinical-workspace .review-step-title span {
+  display: inline-grid; place-items: center; width: 27px; height: 27px;
+  border-radius: 50%; background: #e3f1ed; color: #286a5c; font-size: 13px;
+}
+.clinical-workspace .review-collapsible,
+.clinical-workspace .review-note {
+  border: 1px solid #d6e0e7; border-radius: 10px; background: #fafcfc;
+  padding: 0 14px; min-width: 0;
+}
+.clinical-workspace .review-collapsible > summary,
+.clinical-workspace .review-note > summary {
+  cursor: pointer; padding: 15px 0; color: #244d50; font-size: 14px; font-weight: 650;
+}
+.clinical-workspace .review-collapsible > summary small { display: block; margin-top: 3px; color: #627b82; font-size: 11px; font-weight: 400; }
+.clinical-workspace .review-collapsible[open], .clinical-workspace .review-note[open] { padding-bottom: 14px; }
+.clinical-workspace .review-collapsible > .dash-label,
+.clinical-workspace .review-app-settings > .dash-label { margin: 12px 0; }
+.clinical-workspace .review-helper { color: #5b747e; font-size: 13px; line-height: 1.5; margin: 6px 0 14px; }
+.clinical-workspace .review-note p { color: #5b747e; font-size: 12px; line-height: 1.5; }
 .clinical-workspace .modal-title { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
 .clinical-workspace .modal-header, .clinical-workspace .modal-footer-disclaimer, .clinical-workspace .modal-dl > div { border-color: var(--line); }
 .clinical-workspace .modal-note, .clinical-workspace .result-grade-block { background: #f3f6f9; }
@@ -264,6 +288,8 @@
 .clinical-workspace .exercise-candidate { padding: 13px; border: 1px solid #d5e4de; background: white; border-radius: 10px; min-width: 0; }
 .clinical-workspace .exercise-candidate.withheld { background: #faf6f3; border-color: #e6d2c2; }
 .clinical-workspace .exercise-candidate small { display: block; color: #617b70; margin-top: 4px; font-size: 10px; }
+.clinical-workspace .exercise-candidate-details { margin-top: 10px; }
+.clinical-workspace .exercise-candidate-details summary { color: #2d6f63; cursor: pointer; font-size: 12px; font-weight: 650; }
 .clinical-workspace .exercise-warning { color: #785829; }
 .clinical-workspace .exercise-hold { color: #923d2d; }
 .clinical-workspace .exercise-source-links { display: block; font-size: 11px; line-height: 1.6; margin-top: 12px; color: #526e64; }
@@ -467,6 +493,10 @@
 }
 .clinical-workspace .clinical-draft-option-wide {
   width: 100%;
+}
+.clinical-workspace .clinical-draft-option-wide .clinical-draft-preview {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  line-clamp: 2; overflow: hidden; margin: 8px 0 0;
 }
 .clinical-workspace .clinical-draft-option-intro {
   display: flex;

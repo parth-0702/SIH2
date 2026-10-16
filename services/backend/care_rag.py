@@ -41,6 +41,8 @@ checked rather than inventing a complete menu. Food examples are optional discus
 never an automatic patient prescription. Do not name or recommend a listed food allergen;
 refer to recorded allergies instead. Do not name meat/fish in vegetarian or vegan meal ideas,
 or dairy/eggs/honey in vegan meal ideas, even if these occur in a general guideline example.
+For vegetarian or vegan patients, do not name excluded foods anywhere in nutrition_guidance,
+including in warnings, comparisons, or phrases telling the patient to avoid them.
 If kidney status needs review, defer individualized portions/protein/fluid/mineral advice.
 If exercise_candidates has holds or missing assessments, explain them and do not recommend
 starting exercise. Otherwise discuss only selectable candidates and why they suit this patient;
@@ -286,16 +288,33 @@ def _provider_generate(payload):
                         "required": context_keys, "properties": {key: {"type": "string",
                             "minLength": 20, "maxLength": 400} for key in context_keys}}
                 }}}}}
+    primary_model = os.getenv("GEMINI_CARE_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+    # The larger model can return a transient 5xx while the reviewed, smaller
+    # model remains available. Keep the same evidence and schema on fallback.
+    models = [primary_model]
+    if primary_model != "gemini-3.5-flash-lite":
+        models.append("gemini-3.5-flash-lite")
     with genai.Client(api_key=os.environ["GEMINI_API_KEY"],
                       http_options=types.HttpOptions(timeout=25000,
                           retry_options=types.HttpRetryOptions(attempts=1))) as client:
-        response = client.models.generate_content(
-            model=os.getenv("GEMINI_CARE_MODEL", "gemini-3.5-flash-lite"),
-            contents=json.dumps(payload, ensure_ascii=False),
-            config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT,
-                response_mime_type="application/json", response_json_schema=schema, temperature=0,
-                max_output_tokens=10000))
-        return json.loads(response.text)
+        for index, model in enumerate(models):
+            try:
+                response = client.models.generate_content(
+                    model=model, contents=json.dumps(payload, ensure_ascii=False),
+                    config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT,
+                        response_mime_type="application/json", response_json_schema=schema, temperature=0,
+                        max_output_tokens=10000))
+                if not response.text:
+                    raise ValueError("Provider returned no draft text")
+                return json.loads(response.text)
+            except Exception as exc:
+                transient = (getattr(exc, "code", None) in (429, 500, 502, 503, 504)
+                             or isinstance(exc, TimeoutError)
+                             or type(exc).__name__ in ("ReadTimeout", "ConnectTimeout"))
+                if index == len(models) - 1 or not transient:
+                    raise
+                logger.warning("Clinical draft provider %s failed (%s, status %s); trying fallback model",
+                               model, type(exc).__name__, getattr(exc, "code", None))
 
 
 def _validate_generated(generated, candidates, context=None, _filter_options=True):
@@ -425,9 +444,7 @@ def generate_care_plan_options(case, recent_entries):
                     options = _validate_generated(generated, options, context)
                     break
                 except Exception as exc:
-                    retryable = (isinstance(exc, (ValueError, TimeoutError)) or
-                                 type(exc).__name__ in ("ReadTimeout", "ConnectTimeout") or
-                                 getattr(exc, "code", None) in (429, 500, 502, 503, 504))
+                    retryable = isinstance(exc, ValueError)
                     if attempt or not retryable:
                         raise
                     # One bounded regeneration, never a template substitution.
@@ -435,7 +452,13 @@ def generate_care_plan_options(case, recent_entries):
                     if isinstance(exc, ValueError):
                         payload["validation_feedback"] = str(exc) + ". Regenerate every option and follow the response schema and all safety constraints."
         except Exception as exc:
-            logger.warning("Personalized provider output rejected (%s)", type(exc).__name__)
+            status = getattr(exc, "code", None)
+            logger.warning("Personalized provider output rejected (%s, status %s)", type(exc).__name__, status)
+            if status in (429, 500, 502, 503, 504) or isinstance(exc, TimeoutError) \
+                    or type(exc).__name__ in ("ReadTimeout", "ConnectTimeout"):
+                raise PatientDraftUnavailable(
+                    "AI draft service is temporarily unavailable. Retry shortly or enter a doctor-authored plan."
+                ) from exc
             raise PatientDraftUnavailable("Personalized AI draft could not be verified. Retry or enter a doctor-authored plan; no generic plan was substituted.") from exc
     else:
         raise PatientDraftUnavailable("Personalized AI requires GEMINI_API_KEY on the backend. Configure it and retry, or enter a doctor-authored plan. No generic plan was substituted.")

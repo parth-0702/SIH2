@@ -37,6 +37,18 @@ const {
 const { CarePlanDraftTable } = require('../src/components/CarePlanDraftTable.tsx');
 const { CarePlanEvidenceTable } = require('../src/components/CarePlanEvidenceTable.tsx');
 const { reviewSaveDisabledReason, isReviewSaveDisabled } = require('../src/review-save-reason.ts');
+const { hasUnavailableExerciseSelection } = require('../src/exercise-context.ts');
+
+test('old exercise choices are flagged when current assessment withdraws permission', () => {
+  const options = [
+    {name: 'walking', selectable: true},
+    {name: 'chair stand', selectable: false},
+  ];
+  assert.equal(hasUnavailableExerciseSelection('walking', options), false);
+  assert.equal(hasUnavailableExerciseSelection('walking, chair stand', options), true);
+  assert.equal(hasUnavailableExerciseSelection('seated exercise', options), true);
+  assert.equal(hasUnavailableExerciseSelection('', options), false);
+});
 
 const samplePlan = {
   clinical_findings: 'Moderate NPDR findings. Missing or unverified: hba1c, blood pressure.',

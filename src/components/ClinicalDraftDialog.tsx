@@ -20,8 +20,8 @@ export function ClinicalDraftDialog({draft, onApply, onClose}: {
       onCancel={event => {event.preventDefault(); onClose();}}>
       <div className="clinical-draft-heading">
         <div><span className="clinical-draft-eyebrow">DOCTOR WORKSPACE · DRAFT ONLY</span>
-          <h2 id="clinical-draft-title">Guideline-backed care options</h2>
-          <p>Apply an option to the editable form, review every field, then approve the final plan.</p></div>
+          <h2 id="clinical-draft-title">Choose a care-plan draft</h2>
+          <p>Compare the options, choose one, then edit and approve it on the review page.</p></div>
         <button className="button" type="button" onClick={onClose} aria-label="Close care options">Close ✕</button>
       </div>
       <div className="clinical-draft-content">
@@ -34,13 +34,7 @@ export function ClinicalDraftDialog({draft, onApply, onClose}: {
           <small>{draft.safety_audit.notice}</small>
         </div>
         <p className="clinical-draft-notice" role="status">{draft.notice}</p>
-        {draft.exercise_suggestions ? (
-          <p className="dash-alert" role="status">
-            Exercise suggestions ({draft.exercise_suggestions.suggestions?.length ?? 0} primary,
-            policy {draft.exercise_suggestions.policy_version}) appear on the review form after you close this dialog —
-            so Approve / Exclude / Override are not covered by this modal layer.
-          </p>
-        ) : null}
+        {draft.exercise_suggestions ? <p className="dash-alert" role="status">Exercise decisions are made separately on the review page.</p> : null}
         <div className="clinical-draft-stack">
           {draft.options.map((option, index) => {
             const evidenceId = `care-plan-evidence-${option.id}`;
@@ -53,19 +47,21 @@ export function ClinicalDraftDialog({draft, onApply, onClose}: {
                     <p>{option.emphasis}</p>
                     <span className="clinical-draft-badge">{option.safety_status}</span>
                   </div>
-                  <button type="button" className="button primary" onClick={() => onApply(option)}>Apply to Form</button>
+                  <button type="button" className="button primary" onClick={() => onApply(option)}>Use this draft</button>
                 </div>
-                <details open>
+                <p className="clinical-draft-preview"><strong>Nutrition:</strong> {String(option.plan.nutrition_guidance ?? '')}</p>
+                <p className="clinical-draft-preview"><strong>Activity:</strong> {String(option.plan.activity_restrictions ?? '')}</p>
+                <details>
                   <summary>Why this fits the recorded patient details</summary>
                   <dl>{Object.entries(option.personalization ?? {}).map(([key, reason]) => <div key={key}>
                     <dt><strong>{key.replaceAll('_', ' ')}</strong></dt><dd>{reason}</dd>
                   </div>)}</dl>
                 </details>
-                <details open>
+                <details>
                   <summary>Inspect complete draft</summary>
                   <CarePlanDraftTable option={option} draft={draft} evidenceTableId={evidenceId} />
                 </details>
-                <details className="clinical-draft-evidence" open>
+                <details className="clinical-draft-evidence">
                   <summary>Cited evidence · {option.sources.length} passages</summary>
                   <CarePlanEvidenceTable sources={option.sources} tableId={evidenceId} />
                 </details>

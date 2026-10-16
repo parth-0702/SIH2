@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, type Case, type AiDraftResponse, type AiDraftOption, type PatientCareContext } from '../api';
 import { GRADE_LABELS } from '../dash-utils';
 import { LogoLoader } from './LogoLoader';
@@ -9,7 +9,6 @@ import { ExerciseSuggestionsTable } from './ExerciseSuggestionsTable';
 import { initialExerciseAssessment, toggleExercise } from '../exercise-context';
 import {
   type ExerciseRowDecision,
-  approvedNamesFromDecisions,
   buildExerciseApprovalsPayload,
   emptyDecision,
   validateOverride,
@@ -53,7 +52,6 @@ interface Props {
 
 export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCancelTransfer }: Props) {
   const [cancelling, setCancelling] = useState(false);
-  const hasRealModelOutput = c.model_mode === 'trained';
   const [action, setAction] = useState<'review' | 'refer'>(c.status === 'Referred' ? 'refer' : 'review');
   const [doctorGrade, setDoctorGrade] = useState<number | ''>(c.doctor_grade ?? '');
   const [note, setNote] = useState(c.doctor_note ?? '');
@@ -64,6 +62,9 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     approved_activities: '', step_goal: '',
     ...Object.fromEntries(Object.entries(c.care_plan?.plan ?? {}).filter(([key]) => key !== 'config').map(([key, value]) =>
       [key, Array.isArray(value) ? value.join(', ') : String(value ?? '')])) });
+  const [additionalPlanOpen, setAdditionalPlanOpen] = useState(() =>
+    ['follow_up_date', 'follow_up_interval', 'referral_instructions', 'prescription', 'medication_schedule']
+      .some(key => Boolean(String((c.care_plan?.plan as Record<string, unknown> | undefined)?.[key] ?? '').trim())));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [touched, setTouched] = useState<Set<string>>(new Set());
@@ -99,30 +100,13 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     setCareContext(next); setApproved(false); setDraftStale(true);
   };
   const [exerciseDecisions, setExerciseDecisions] = useState<Record<string, ExerciseRowDecision>>({});
+  const [exerciseSelectionNotice, setExerciseSelectionNotice] = useState('');
   const touchedRef = useRef(touched);
   touchedRef.current = touched;
 
-  const suggestionsRef = useRef(suggestions);
-  suggestionsRef.current = suggestions;
   const setExerciseDecision = (exerciseId: string, next: ExerciseRowDecision) => {
-    setExerciseDecisions(current => {
-      const updated = { ...current, [exerciseId]: next };
-      const block = suggestionsRef.current?.exercise_suggestions;
-      if (block) {
-        const names = approvedNamesFromDecisions(
-          block.suggestions,
-          updated,
-          block.restricted_activities ?? [],
-        );
-        setPlan(planCurrent => ({
-          ...planCurrent,
-          approved_activities: names.join(', '),
-        }));
-        setTouched(t => new Set(t).add('approved_activities'));
-      }
-      setApproved(false);
-      return updated;
-    });
+    setExerciseDecisions(current => ({...current, [exerciseId]: next}));
+    setApproved(false);
   };
   const draftRequest = useRef(0);
 
@@ -156,6 +140,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     setTouched(current => new Set([...current, ...Object.keys(fields), 'config']));
     setTemplateFields(new Set());
     setSelectedOption(option.id); setSelectedDraftId(suggestions.draft_id);
+    setAdditionalPlanOpen(true);
     setApproved(false); setDraftStale(false); setShowDrafts(false);
   };
 
@@ -193,6 +178,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    setExerciseSelectionNotice('');
     if (generating) return;
     if (selectedOption && draftStale) { setError('Clinical context changed. Generate and apply a new draft before saving.'); return; }
     if (selectedOption && !approved) { setError('Review every field and approve the selected draft before saving.'); return; }
@@ -201,6 +187,16 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     }
     if (configJsonMode && configDraft.trim() && configParse.error) {
       setError(`Fix patient app settings JSON before saving. ${configParse.error}`);
+      return;
+    }
+    if (plan.approved_activities.trim() && !['limited', 'approved'].includes(plan.activity_clearance)) {
+      setExerciseSelectionNotice('Choose Limited activity or Approved as specified before saving selected exercises.');
+      document.getElementById('review-activity-section')?.scrollIntoView({behavior: 'smooth', block: 'start'});
+      return;
+    }
+    if (!plan.approved_activities.trim() && ['limited', 'approved'].includes(plan.activity_clearance)) {
+      setExerciseSelectionNotice('Select an available activity or choose No exercise clearance.');
+      document.getElementById('review-activity-section')?.scrollIntoView({behavior: 'smooth', block: 'start'});
       return;
     }
     const suggestionBlock = suggestions?.exercise_suggestions;
@@ -258,11 +254,27 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
       }
       onDone(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Review failed');
+      const message = err instanceof Error ? err.message : 'Review failed';
+      if (message.includes('Exercise selection requires')) {
+        setExerciseSelectionNotice('Activity was not saved. Complete the clinical factors, then select an available exercise and set clearance.');
+        document.getElementById('review-activity-section')?.scrollIntoView({behavior: 'smooth', block: 'start'});
+      } else {
+        setError(message);
+      }
     } finally {
       setBusy(false);
     }
   };
+
+  const renderPlanField = (key: keyof typeof plan, label: string) => (
+    <label className="dash-label" key={key}>{label} {templateFields.has(key) && <small>Template suggestion</small>}
+      {(['follow_up_date', 'follow_up_interval', 'step_goal'] as string[]).includes(key)
+        ? <input aria-label={label} type={key === 'step_goal' ? 'number' : key === 'follow_up_date' ? 'date' : 'text'} value={plan[key]}
+            onChange={e => { setApproved(false); setTouched(x => new Set(x).add(key)); setTemplateFields(x => { const next = new Set(x); next.delete(key); return next; }); setPlan(p => ({ ...p, [key]: e.target.value })); }} />
+        : <textarea aria-label={label} rows={3} value={plan[key]}
+            onChange={e => { setApproved(false); setTouched(x => new Set(x).add(key)); setTemplateFields(x => { const next = new Set(x); next.delete(key); return next; }); setPlan(p => ({ ...p, [key]: e.target.value })); }} />}
+    </label>
+  );
 
   return (
     <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
@@ -270,35 +282,42 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
       <div className="modal-card review-modal" role="dialog" aria-modal="true">
         <div className="modal-header">
           <div>
-            <h2 className="modal-title">Review: {c.patient_name}</h2>
-            <p className="modal-meta">{hasRealModelOutput ? 'AI screening grade' : 'Placeholder grade'}: {c.ai_grade} — {GRADE_LABELS[c.ai_grade ?? 0]} · {hasRealModelOutput ? 'Uncalibrated model' : 'Dummy'} confidence: {((c.ai_confidence ?? 0) * 100).toFixed(1)}%</p>
+            <h2 className="modal-title">Review {c.patient_name}</h2>
+            <p className="modal-meta">Screening: Grade {c.ai_grade} — {GRADE_LABELS[c.ai_grade ?? 0]}. Confirm the grade yourself before saving.</p>
           </div>
           <button className="modal-close" onClick={onClose} aria-label="Close">✕</button>
         </div>
 
         <form className="review-form" onSubmit={handleSubmit} >
+          <h3 className="review-step-title"><span>1</span> Confirm the assessment</h3>
+          <details className="review-note">
+            <summary>Screening model details</summary>
+            <p>{c.model_mode === 'trained' ? 'AI screening result' : 'Placeholder result'} · Uncalibrated confidence: {((c.ai_confidence ?? 0) * 100).toFixed(1)}%. This result does not replace your assessment.</p>
+          </details>
           {/* Grade */}
           <label className="dash-label">
-            Doctor grade (independently assess, then confirm or override)
-            <select required disabled={generating} value={doctorGrade} onChange={e => { setDoctorGrade(e.target.value === '' ? '' : Number(e.target.value)); setApproved(false); setDraftStale(true); setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none'})); }}>
+            Your retinal grade
+            <select required disabled={generating} value={doctorGrade} onChange={e => { setDoctorGrade(e.target.value === '' ? '' : Number(e.target.value)); setApproved(false); setDraftStale(true); setExerciseDecisions({}); setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none'})); }}>
               <option value="">Select your grade</option>
               {[0,1,2,3,4].map(g => (
                 <option key={g} value={g}>Grade {g} — {GRADE_LABELS[g]}</option>
               ))}
             </select>
           </label>
-          {templateNotice && <p className="dash-alert" role="note">{templateNotice}</p>}
+          {templateNotice && <details className="review-note"><summary>About care-plan templates</summary><p>{templateNotice}</p></details>}
 
           {/* Clinical note */}
           <label className="dash-label">
-            Clinical Note
+            Clinical note
             <textarea aria-label="Clinical Note" rows={4} disabled={generating} value={note} onChange={e => { setNote(e.target.value); setApproved(false); setDraftStale(true); }}
               placeholder="Observations, recommendations, follow-up instructions…" />
           </label>
 
+          <details className="review-collapsible">
+            <summary>Patient details for a more specific draft <small>Optional · only enter known facts</small></summary>
           <fieldset className="action-fieldset" disabled={generating || busy}>
-            <legend>Patient details for personalized care</legend>
-            <p>Age {c.patient_age} and retinal grades are included automatically. Record only known details, without names or contact information. Unknown details are not guessed.</p>
+            <legend>Known clinical details</legend>
+            <p>Age {c.patient_age} and retinal grades are included automatically. Do not enter names or contact details.</p>
             <label className="dash-label">Confirmed diagnosis
               <input maxLength={200} value={careContext.clinician_confirmed_diagnosis ?? ''} onChange={e => updateCareContext({...careContext, clinician_confirmed_diagnosis: e.target.value})} />
             </label>
@@ -322,10 +341,11 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
               }} />
             </label>)}
           </fieldset>
+          </details>
 
           {/* Action */}
           <fieldset className="action-fieldset">
-            <legend>Decision</legend>
+            <legend>What will you do?</legend>
             <div className="action-radio-group">
               <label className={`action-radio ${action === 'review' ? 'action-radio-selected' : ''}`}>
                 <input type="radio" name="action" value="review" checked={action === 'review'}
@@ -348,47 +368,71 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
             </label>
           )}
 
+          <h3 className="review-step-title"><span>2</span> Write the care plan</h3>
           <fieldset className="action-fieldset">
-            <legend>Patient care plan (doctor authored; leave unused fields blank)</legend>
+            <legend>Care plan for this patient</legend>
             <div className="care-options" aria-label="Care-plan draft options">
-              <strong>Clinical guideline drafts</strong>
-              <p>Generate guidance from this patient's recorded details, compare cited options, and edit before approval. No generic plan is substituted if AI is unavailable. Exercise clearance, step targets and prescriptions require clinical assessment.</p>
+              <strong>Need a starting point?</strong>
+              <p>Get a patient-specific draft with cited evidence, then check and edit it. You can also write the plan yourself.</p>
               <button type="button" className="button primary" disabled={generating || busy} onClick={generateDraft}>
-                {generating ? 'Retrieving clinical evidence…' : 'Draft with Clinical RAG'}
+                {generating ? 'Generating draft…' : 'Generate draft'}
               </button>
-              {generating && <p role="status">Preparing guideline-backed options. This can take up to a minute.</p>}
+              {generating && <p role="status">Checking clinical evidence and preparing draft options. The AI provider may take up to a minute.</p>}
               {draftError && <p className="dash-error" role="alert">{draftError}</p>}
               {selectedOption && <p role="status">Applied: {suggestions?.options.find(option => option.id === selectedOption)?.title}. Review all populated fields before approval.</p>}
               {selectedOption && draftStale && <p className="dash-error">Patient details, grade or clinical assessment changed. Generate and apply a new draft.</p>}
               {selectedOption && <button type="button" className="button" onClick={() => {setSelectedOption(''); setSelectedDraftId(''); setApproved(false);}}>Continue as a doctor-authored plan</button>}
             </div>
             {([
-              ['clinical_findings', 'Clinical findings'], ['follow_up_date', 'Follow-up date (YYYY-MM-DD)'],
-              ['follow_up_interval', 'Follow-up interval'], ['referral_instructions', 'Referral instructions'],
-              ['activity_restrictions', 'Activity restrictions'], ['approved_activities', 'Approved activities (comma separated)'],
-              ['step_goal', 'Patient-specific step goal'], ['glucose_instructions', 'Glucose monitoring instructions'],
-              ['nutrition_guidance', 'Nutrition guidance'], ['precautions', 'Precautions'],
-              ['prescription', 'Entered prescription'], ['medication_schedule', 'Medication reminder schedule'],
-            ] as const).map(([key, label]) => <Fragment key={key}><label className="dash-label">{label} {templateFields.has(key) && <small>Template suggestion</small>}
-              {(['follow_up_date', 'follow_up_interval', 'step_goal', 'approved_activities'] as string[]).includes(key)
-                ? <input aria-label={label} type={key === 'step_goal' ? 'number' : key === 'follow_up_date' ? 'date' : 'text'} value={plan[key]}
-                    onChange={e => { setApproved(false); setTouched(x => new Set(x).add(key)); setTemplateFields(x => { const next = new Set(x); next.delete(key); return next; }); setPlan(p => ({ ...p, [key]: e.target.value })); }} />
-                : <textarea aria-label={label} rows={3} value={plan[key]}
-                    onChange={e => { setApproved(false); setTouched(x => new Set(x).add(key)); setTemplateFields(x => { const next = new Set(x); next.delete(key); return next; }); setPlan(p => ({ ...p, [key]: e.target.value })); }} />}
-            </label>{key === 'activity_restrictions' && <ExerciseRecommendations caseId={c.id} grade={doctorGrade}
-              assessment={exerciseAssessment} selected={plan.approved_activities} disabled={generating || busy}
-              onAssessment={value => {setExerciseAssessment(value); setApproved(false); setDraftStale(true);
-                setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none'}));}}
-              onSelect={(name, selected) => {setApproved(false); setTouched(current => new Set(current).add('approved_activities'));
-                setPlan(current => ({...current, approved_activities: toggleExercise(current.approved_activities, name, selected)}));}} />}</Fragment>)}
+              ['clinical_findings', 'Clinical findings'], ['nutrition_guidance', 'Nutrition guidance'],
+              ['glucose_instructions', 'Glucose monitoring instructions'], ['precautions', 'Precautions'],
+              ['activity_restrictions', 'Activity restrictions'],
+            ] as const).map(([key, label]) => renderPlanField(key, label))}
+            <details className="review-collapsible" open={additionalPlanOpen}
+              onToggle={e => setAdditionalPlanOpen((e.target as HTMLDetailsElement).open)}>
+              <summary>Follow-up, referral and medicines <small>Fill in what applies</small></summary>
+              {([
+                ['follow_up_date', 'Follow-up date'], ['follow_up_interval', 'Follow-up interval'],
+                ['referral_instructions', 'Referral instructions'], ['prescription', 'Entered prescription'],
+                ['medication_schedule', 'Medication reminder schedule'],
+              ] as const).map(([key, label]) => renderPlanField(key, label))}
+            </details>
+          </fieldset>
+
+          <h3 className="review-step-title"><span>3</span> Decide whether activity is safe</h3>
+          <fieldset className="action-fieldset" id="review-activity-section">
+            <legend>Exercise clearance</legend>
+            <p className="review-helper">No activity is approved by the draft. Assess the patient, select an eligible activity, then set clearance.</p>
+            {exerciseSelectionNotice && <p className="exercise-warning" role="status">{exerciseSelectionNotice}</p>}
             <label className="dash-label">Activity clearance
               <select aria-label="Activity clearance" value={plan.activity_clearance} onChange={e => { setApproved(false); setPlan(p => ({ ...p, activity_clearance: e.target.value })); }}>
                 <option value="">Not assessed</option><option value="none">No exercise clearance</option>
                 <option value="limited">Limited activity</option><option value="approved">Approved as specified</option>
               </select>
             </label>
+            <p className="review-helper">Selected: <strong>{plan.approved_activities || 'None'}</strong></p>
+            <ExerciseRecommendations caseId={c.id} grade={doctorGrade}
+              assessment={exerciseAssessment} selected={plan.approved_activities} disabled={generating || busy}
+              onAssessment={value => {setExerciseAssessment(value); setApproved(false); setDraftStale(true);
+                setExerciseDecisions({});
+                setExerciseSelectionNotice('Clinical factors changed. Select activities again after reassessment.');
+                setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none'}));}}
+              onSelect={(name, selected) => {setApproved(false); setTouched(current => new Set(current).add('approved_activities'));
+                setExerciseSelectionNotice('');
+                setPlan(current => ({...current, approved_activities: toggleExercise(current.approved_activities, name, selected)}));}}
+              onInvalidSelection={() => {setApproved(false);
+                setExerciseDecisions({});
+                setExerciseSelectionNotice('Previous activity choices were removed because the current assessment does not permit them.');
+                setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none'}));}} />
+            <details className="review-collapsible">
+              <summary>Set a step goal <small>Only after individual assessment</small></summary>
+              {renderPlanField('step_goal', 'Patient-specific step goal')}
+            </details>
             {/* Only render when draft dialog is closed — native <dialog> was intercepting Override clicks. */}
             {!showDrafts && suggestions?.exercise_suggestions ? (
+              <details className="review-collapsible">
+                <summary>Review exercise policy suggestions <small>Optional, includes exclusions and overrides</small></summary>
+                <p className="review-helper">These decisions are recorded for review. Only activities selected in the patient-specific list above can reach the patient.</p>
               <ExerciseSuggestionsTable
                 block={suggestions.exercise_suggestions}
                 sources={suggestions.options.flatMap(option => option.sources)
@@ -398,10 +442,13 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
                 onDecision={setExerciseDecision}
                 disabled={generating || busy}
               />
+              </details>
             ) : null}
           </fieldset>
           {selectedOption && <label className="dash-label care-plan-approval"><input type="checkbox" checked={approved}
             onChange={e => setApproved(e.target.checked)} /> I reviewed and approve this edited care plan for the patient</label>}
+          <details className="review-collapsible review-app-settings">
+            <summary>Patient app settings <small>Optional · features, reminders and display</small></summary>
           <label className="dash-label">Patient treatment type
             <select value={treatmentType} onChange={e => { setTreatmentTouched(true); setTreatmentType(e.target.value); }}>
               <option value="unspecified">Unspecified</option><option value="insulin">Insulin</option>
@@ -546,6 +593,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
               <div><dt>Urgency</dt><dd>{configForm.urgencyLevel || 'Not set'}</dd></div>
             </dl>
           </section>
+          </details>
 
           {/* Call patient — use Boolean so urgent:0 does not render a stray "0" */}
           {c.urgent ? (
