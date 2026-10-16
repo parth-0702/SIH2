@@ -72,8 +72,18 @@ import 'package:flutter/material.dart';
 }
 
 class ExerciseGuideCard extends StatelessWidget {
-  const ExerciseGuideCard({super.key, required this.activity, this.onCamera});
+  const ExerciseGuideCard({
+    super.key,
+    required this.activity,
+    this.video,
+    this.restrictions,
+    this.onWatch,
+    this.onCamera,
+  });
   final String activity;
+  final Map<String, dynamic>? video;
+  final String? restrictions;
+  final Future<void> Function(String url)? onWatch;
   final VoidCallback? onCamera;
   @override
   Widget build(BuildContext context) {
@@ -108,8 +118,49 @@ class ExerciseGuideCard extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Text('${i + 1}. ${guide.steps[i]}'),
               ),
+            if (restrictions != null && restrictions!.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Your doctor’s restrictions: $restrictions',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+            if (video != null && onWatch != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Demonstration: ${video!['title']} • ${video!['source']} (${video!['language']})',
+              ),
+              Text('${video!['demonstrated_movement']}'),
+              Text('${video!['cautions']}'),
+              const Text(
+                'Form demonstration only. Your doctor’s limits and restrictions take priority.',
+              ),
+              const SizedBox(height: 8),
+              Semantics(
+                label: 'Watch how to do $activity. Opens YouTube externally.',
+                button: true,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 52),
+                  ),
+                  onPressed: () => onWatch!(video!['url'] as String),
+                  icon: const Icon(Icons.play_circle_outline),
+                  label: const Text('Watch how to do this • Opens YouTube'),
+                ),
+              ),
+            ] else
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  'Video demonstration unavailable. Ask your care team for a demonstration.',
+                ),
+              ),
             if (guide.camera && onCamera != null)
               OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 48),
+                ),
                 onPressed: onCamera,
                 icon: const Icon(Icons.videocam_outlined),
                 label: const Text('Camera-assisted chair rises'),

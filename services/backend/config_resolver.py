@@ -10,13 +10,14 @@ import json
 
 from config_schema import validate_config
 from db import get_db
+from exercise_videos import videos_for_activities
 
 SAFE_FALLBACK = {
     "schema_version": 1,
     "features": {"exercise": False, "meal_logging": True, "glucose_logging": True,
                  "hba1c_logging": True, "steps": True, "assistant": False, "reminders": False},
     "exercise": {"allowed_activities": [], "requires_doctor_clearance": True,
-                 "max_session_seconds": None},
+                 "max_session_seconds": None, "videos": {}, "review_needed": False},
     "monitoring": {"glucose_frequency": {"per_day": 0, "contexts": []},
                    "hba1c_interval_days": None, "steps_goal_source": "care_plan",
                    "steps_goal_default": None},
@@ -95,7 +96,14 @@ def resolve_documents(case=None, profile=None, global_template=None, grade_templ
                 provenance[key] = {"layer": "doctor_plan", "id": care_plan.get("case_id"),
                                    "version": care_plan.get("version")}
 
-    doctor_approved = plan.get("activity_clearance") == "approved"
+    # A changed assessment or doctor grade invalidates the prior clearance until
+    # the doctor finalizes a new plan against that information.
+    review_needed = bool(case and care_plan and (
+        ((bool(case.get("exercise_context")) or bool(care_plan.get("exercise_assessment"))) and
+         case.get("exercise_context") != care_plan.get("exercise_assessment")) or
+        ("review_snapshot" in care_plan and
+         case.get("doctor_grade") != care_plan["review_snapshot"].get("doctor_grade"))))
+    doctor_approved = plan.get("activity_clearance") == "approved" and not review_needed
     # A grade template never establishes a patient-specific step target.
     config["monitoring"]["steps_goal_source"] = "care_plan"
     config["monitoring"]["steps_goal_default"] = None
@@ -107,6 +115,8 @@ def resolve_documents(case=None, profile=None, global_template=None, grade_templ
         allowed = doctor_activities
     config["exercise"]["allowed_activities"] = allowed if doctor_approved else []
     config["features"]["exercise"] = bool(doctor_approved and allowed and "exercise" not in explicit_denials)
+    config["exercise"]["review_needed"] = review_needed
+    config["exercise"]["videos"] = videos_for_activities(config["exercise"]["allowed_activities"]) if config["features"]["exercise"] else {}
     if not doctor_approved or "exercise" in explicit_denials:
         provenance["exercise"] = {"layer": "doctor_plan" if not doctor_approved else "template_denial",
                                   "id": care_plan.get("case_id") if care_plan else None,
@@ -139,6 +149,10 @@ def resolve_patient_config(patient_id, case=None, db=None):
         case = None
     profile = database.patient_profiles.find_one({"patient_id": patient_id})
     plan = database.care_plans.find_one({"case_id": case["id"]}, sort=[("version", -1)]) if case else None
+    # Finalization writes approved_at. Legacy plans without that field remain
+    # readable; an explicitly unfinalized record must never grant access.
+    if plan and plan.get("status") in ("draft", "pending"):
+        plan = None
     grade = case.get("doctor_grade") if case else None
     grade_template = database.care_templates.find_one({"scope": "grade", "grade": grade,
         "status": "active"}) if type(grade) is int and 0 <= grade <= 4 else None

@@ -9,6 +9,7 @@ sys.path.insert(0, str(ROOT / "services" / "backend"))
 
 import mongomock
 from config_resolver import resolve_documents, resolve_patient_config
+from exercise_videos import video_for_activity, _REVIEWED
 from db import init_db
 
 
@@ -68,6 +69,49 @@ class ConfigResolverTest(unittest.TestCase):
         changed = resolve_patient_config("patient-1", db=db)
         self.assertEqual(changed["config"]["ui"]["hidden_tabs"], ["activity"])
         self.assertNotEqual(first["config_version"], changed["config_version"])
+
+    def test_patient_specific_videos_follow_latest_plan_and_clearance(self):
+        db = mongomock.MongoClient().video_test
+        init_db(db)
+        db.cases.insert_many([self.case, {**self.case, "id": "case-2", "patient_id": "patient-2"}])
+        db.care_plans.insert_many([
+            {"case_id": "case-1", "version": 1, "plan": {"activity_clearance": "approved",
+                "approved_activities": ["walking", "chair stand"]}},
+            {"case_id": "case-2", "version": 1, "plan": {"activity_clearance": "approved",
+                "approved_activities": ["seated exercise"]}},
+        ])
+        a = resolve_patient_config("patient-1", db=db)["config"]
+        b = resolve_patient_config("patient-2", db=db)["config"]
+        self.assertEqual(set(a["exercise"]["allowed_activities"]), {"walking", "chair stand"})
+        self.assertEqual(set(a["exercise"]["videos"]), {"chair stand"})
+        self.assertEqual(set(b["exercise"]["videos"]), {"seated exercise"})
+        db.care_plans.insert_one({"case_id": "case-1", "version": 2,
+            "plan": {"activity_clearance": "approved", "approved_activities": ["walking"]}})
+        changed = resolve_patient_config("patient-1", db=db)
+        self.assertEqual(changed["config"]["exercise"]["videos"], {})
+        self.assertNotEqual(a, changed["config"])
+        db.care_plans.insert_one({"case_id": "case-1", "version": 3,
+            "plan": {"activity_clearance": "none", "approved_activities": []}})
+        withdrawn = resolve_patient_config("patient-1", db=db)["config"]
+        self.assertFalse(withdrawn["features"]["exercise"])
+        self.assertEqual(withdrawn["exercise"]["allowed_activities"], [])
+
+    def test_changed_assessment_requires_review_and_bad_video_falls_back(self):
+        case = {**self.case, "exercise_context": {"mobility": "reduced"}}
+        plan = {**self.plan, "exercise_assessment": {"mobility": "independent"}}
+        resolved = resolve_documents(case, care_plan=plan)["config"]
+        self.assertTrue(resolved["exercise"]["review_needed"])
+        self.assertFalse(resolved["features"]["exercise"])
+        self.assertEqual(resolved["exercise"]["videos"], {})
+        self.assertTrue(resolve_documents(case, care_plan=self.plan)["config"]["exercise"]["review_needed"])
+        self.assertIsNone(video_for_activity("walking"))
+        self.assertIsNone(video_for_activity("mystery movement"))
+        original = _REVIEWED["chair-stand"]["video_id"]
+        try:
+            _REVIEWED["chair-stand"]["video_id"] = "https://bad.example/"
+            self.assertIsNone(video_for_activity("chair stand"))
+        finally:
+            _REVIEWED["chair-stand"]["video_id"] = original
 
 
 if __name__ == "__main__":

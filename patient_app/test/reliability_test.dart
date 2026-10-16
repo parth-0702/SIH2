@@ -306,6 +306,7 @@ void main() {
       'chair stand',
       'walking',
     ];
+    repo.exerciseConfigCurrent = true;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -318,6 +319,20 @@ void main() {
     expect(find.textContaining('Use a stable chair'), findsOneWidget);
     expect(find.text('Camera-assisted chair rises'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    repo.requireFreshExerciseConfig();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ActivityPage(api: api, configRepo: repo),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Camera-assisted chair rises'), findsNothing);
+    expect(
+      find.textContaining('Checking your latest care plan'),
+      findsOneWidget,
+    );
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(

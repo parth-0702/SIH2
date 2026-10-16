@@ -279,6 +279,8 @@ const safePatientConfig = <String, dynamic>{
     'allowed_activities': <String>[],
     'requires_doctor_clearance': true,
     'max_session_seconds': null,
+    'videos': <String, dynamic>{},
+    'review_needed': false,
   },
   'monitoring': {
     'glucose_frequency': {'per_day': 0, 'contexts': <String>[]},
@@ -326,6 +328,12 @@ class ConfigRepository extends ChangeNotifier {
   Future<void> _preferenceQueue = Future.value();
   Future<void>? _refreshing;
   DateTime? _lastRefresh;
+  bool exerciseConfigCurrent = false;
+  void requireFreshExerciseConfig() {
+    exerciseConfigCurrent = false;
+    notifyListeners();
+  }
+
   String get language {
     final value = _localLanguage ?? section('profile')['preferred_language'];
     return patientWords.containsKey(value) ? value as String : 'en';
@@ -452,6 +460,30 @@ class ConfigRepository extends ChangeNotifier {
           )) {
         return null;
       }
+      if (exercise['review_needed'] is! bool || exercise['videos'] is! Map) {
+        return null;
+      }
+      final videos = exercise['videos'] as Map;
+      final allowedNames = (exercise['allowed_activities'] as List).toSet();
+      if (videos.keys.any(
+            (key) => key is! String || !allowedNames.contains(key),
+          ) ||
+          videos.values.any(
+            (value) =>
+                value is! Map ||
+                value['exercise_id'] is! String ||
+                value['title'] is! String ||
+                value['source'] is! String ||
+                value['language'] is! String ||
+                value['demonstrated_movement'] is! String ||
+                value['cautions'] is! String ||
+                value['url'] is! String ||
+                !RegExp(
+                  r'^https://www\.youtube\.com/watch\?v=[A-Za-z0-9_-]{11}$',
+                ).hasMatch(value['url']),
+          )) {
+        return null;
+      }
       final ui = next['ui'] as Map;
       for (final key in ['tab_order', 'hidden_tabs']) {
         if (ui[key] is! List ||
@@ -476,6 +508,7 @@ class ConfigRepository extends ChangeNotifier {
   Future<String> _prefix() async =>
       'patient_config_${await api.patientId ?? 'anonymous'}';
   Future<void> loadCached() async {
+    requireFreshExerciseConfig();
     final savedLanguage = await api.storage.read(key: 'patient_ui_language');
     if (patientWords.containsKey(savedLanguage)) _localLanguage = savedLanguage;
     final prefix = await _prefix();
@@ -519,6 +552,7 @@ class ConfigRepository extends ChangeNotifier {
         DateTime.now().difference(_lastRefresh!).inSeconds < 30) {
       return;
     }
+    requireFreshExerciseConfig();
     final task = _refresh();
     _refreshing = task;
     try {
@@ -543,8 +577,16 @@ class ConfigRepository extends ChangeNotifier {
             },
           )
           .timeout(const Duration(seconds: 20));
-      if (response.statusCode == 304) return;
-      if (response.statusCode != 200) return;
+      if (response.statusCode == 304) {
+        exerciseConfigCurrent = true;
+        _lastRefresh = DateTime.now();
+        notifyListeners();
+        return;
+      }
+      if (response.statusCode != 200) {
+        requireFreshExerciseConfig();
+        return;
+      }
       final payload = jsonDecode(response.body);
       if (payload is! Map || payload['config_version'] is! String) return;
       final parsed = parse(jsonEncode(payload['config']));
@@ -552,6 +594,7 @@ class ConfigRepository extends ChangeNotifier {
       final nextVersion = payload['config_version'] as String;
       final changed = version != null && version != nextVersion;
       config = parsed;
+      exerciseConfigCurrent = true;
       version = nextVersion;
       updatedNotice = changed;
       _lastRefresh = DateTime.now();
@@ -562,7 +605,7 @@ class ConfigRepository extends ChangeNotifier {
       await _refreshCatalog();
       if (changed) await onVersionChanged?.call(parsed);
     } catch (_) {
-      /* Retain last good config or restrictive fallback. */
+      requireFreshExerciseConfig();
     }
   }
 
@@ -668,6 +711,7 @@ class ConfigRepository extends ChangeNotifier {
   }
 
   void reset() {
+    exerciseConfigCurrent = false;
     _localDisplay = {};
     preferencesPending = false;
     _lastRefresh = null;

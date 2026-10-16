@@ -11,6 +11,7 @@ import 'clinical_text.dart';
 import 'patient_language.dart';
 import 'patient_widgets.dart';
 import 'exercise_guide.dart';
+import 'exercise_video_link.dart';
 import 'reminder_page.dart';
 import 'reminder_service.dart';
 import 'config_repository.dart';
@@ -18,6 +19,7 @@ import 'config_reminders.dart';
 import 'netra_brand.dart';
 import 'trend_card.dart';
 import 'package:health/health.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 void main() => runApp(NetraPatientApp(api: PatientApi()));
 const blue = Color(0xff43b77a);
@@ -591,7 +593,10 @@ class _PatientShellState extends State<PatientShell>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) widget.configRepo.refresh();
+    if (state == AppLifecycleState.resumed) {
+      widget.configRepo.requireFreshExerciseConfig();
+      unawaited(widget.configRepo.refresh(force: true));
+    }
   }
 
   @override
@@ -689,10 +694,18 @@ class _PatientShellState extends State<PatientShell>
         ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: tab,
-          onDestinationSelected: (x) => setState(() {
-            visited.add(tabs[x]);
-            tab = x;
-          }),
+          onDestinationSelected: (x) {
+            if (tabs[x] == 'activity') {
+              repo.requireFreshExerciseConfig();
+              unawaited(repo.refresh(force: true));
+              widget.api.invalidateReads();
+              pageRefresh['activity'] = (pageRefresh['activity'] ?? 0) + 1;
+            }
+            setState(() {
+              visited.add(tabs[x]);
+              tab = x;
+            });
+          },
           destinations: [
             for (final key in tabs)
               NavigationDestination(
@@ -2061,20 +2074,69 @@ class _ActivityPageState extends State<ActivityPage> {
     future = widget.api.cases();
   }
 
+  Future<void> _watch(String activity, String url) async {
+    final messenger = ScaffoldMessenger.of(context);
+    widget.configRepo.requireFreshExerciseConfig();
+    await widget.configRepo.refresh(force: true);
+    final exercise = widget.configRepo.section('exercise');
+    final videos = exercise['videos'] as Map? ?? {};
+    final current = videos[activity] as Map?;
+    if (!mounted) return;
+    if (!widget.configRepo.exerciseConfigCurrent ||
+        !widget.configRepo.enabled('exercise') ||
+        !(exercise['allowed_activities'] as List? ?? []).contains(activity) ||
+        current?['url'] != url) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Your current care plan could not be confirmed. Refresh when connected or ask your care team.',
+          ),
+        ),
+      );
+      return;
+    }
+    final uri = reviewedYoutubeUri(url);
+    if (uri == null) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'This video is unavailable. Ask your care team for a demonstration.',
+          ),
+        ),
+      );
+      return;
+    }
+    try {
+      if (!await reviewedVideoAvailable(widget.api.client, url)) {
+        throw StateError('Video metadata unavailable');
+      }
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        throw StateError('No external viewer');
+      }
+    } catch (_) {
+      if (mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'This video could not be verified or opened. Check your connection and ask your care team for a demonstration.',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: future,
     builder: (context, snapshot) {
-      final rows = snapshot.data ?? [];
-      final plan = rows.isNotEmpty && rows.first['care_plan'] != null
-          ? rows.first['care_plan']['plan'] as Map<String, dynamic>
-          : <String, dynamic>{};
-      final allowed = widget.configRepo.enabled('exercise');
-      final activities =
-          (widget.configRepo.section('exercise')['allowed_activities']
-                      as List? ??
-                  [])
-              .whereType<String>();
+      final plan = widget.configRepo.section('doctor_plan');
+      final exercise = widget.configRepo.section('exercise');
+      final allowed =
+          widget.configRepo.exerciseConfigCurrent &&
+          widget.configRepo.enabled('exercise');
+      final activities = (exercise['allowed_activities'] as List? ?? [])
+          .whereType<String>();
       return PageFrame(
         children: [
           PageTitle(
@@ -2098,6 +2160,12 @@ class _ActivityPageState extends State<ActivityPage> {
                 compact: true,
               ),
             )
+          else if (!widget.configRepo.exerciseConfigCurrent)
+            const CardBlock(
+              child: Text(
+                'Checking your latest care plan. Exercise videos and sessions are unavailable until it can be confirmed. Pull to refresh when connected.',
+              ),
+            )
           else if (!allowed)
             CardBlock(
               tint: mintSurface,
@@ -2111,7 +2179,9 @@ class _ActivityPageState extends State<ActivityPage> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    widget.configRepo.tr('activity_locked'),
+                    exercise['review_needed'] == true
+                        ? 'Your health assessment changed. Your doctor needs to review your activity plan before exercises resume.'
+                        : widget.configRepo.tr('activity_locked'),
                     style: const TextStyle(fontSize: 16, height: 1.45),
                   ),
                 ],
@@ -2132,9 +2202,29 @@ class _ActivityPageState extends State<ActivityPage> {
                   for (final item in activities)
                     ExerciseGuideCard(
                       activity: item,
+                      video: (exercise['videos'] as Map?)?[item] is Map
+                          ? Map<String, dynamic>.from(
+                              (exercise['videos'] as Map)[item] as Map,
+                            )
+                          : null,
+                      restrictions: '${plan['activity_restrictions'] ?? ''}',
+                      onWatch: (url) => _watch(item, url),
                       onCamera: () async {
+                        widget.configRepo.requireFreshExerciseConfig();
+                        await widget.configRepo.refresh(force: true);
+                        if (!mounted ||
+                            !widget.configRepo.exerciseConfigCurrent ||
+                            !widget.configRepo.enabled('exercise') ||
+                            !(widget.configRepo.section(
+                                          'exercise',
+                                        )['allowed_activities']
+                                        as List? ??
+                                    [])
+                                .contains(item)) {
+                          return;
+                        }
                         await Navigator.push(
-                          context,
+                          this.context,
                           MaterialPageRoute(
                             builder: (_) => PoseSession(api: widget.api),
                           ),
