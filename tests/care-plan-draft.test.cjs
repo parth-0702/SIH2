@@ -37,7 +37,7 @@ const {
 const { CarePlanDraftTable } = require('../src/components/CarePlanDraftTable.tsx');
 const { CarePlanEvidenceTable } = require('../src/components/CarePlanEvidenceTable.tsx');
 const { reviewSaveDisabledReason, isReviewSaveDisabled } = require('../src/review-save-reason.ts');
-const { hasUnavailableExerciseSelection } = require('../src/exercise-context.ts');
+const { clearanceForSelectedActivities, hasUnavailableExerciseSelection } = require('../src/exercise-context.ts');
 
 test('old exercise choices are flagged when current assessment withdraws permission', () => {
   const options = [
@@ -48,6 +48,13 @@ test('old exercise choices are flagged when current assessment withdraws permiss
   assert.equal(hasUnavailableExerciseSelection('walking, chair stand', options), true);
   assert.equal(hasUnavailableExerciseSelection('seated exercise', options), true);
   assert.equal(hasUnavailableExerciseSelection('', options), false);
+});
+
+test('activity clearance is withdrawn when the last selected activity is removed', () => {
+  assert.equal(clearanceForSelectedActivities('approved', ''), 'none');
+  assert.equal(clearanceForSelectedActivities('limited', '  '), 'none');
+  assert.equal(clearanceForSelectedActivities('approved', 'walking'), 'approved');
+  assert.equal(clearanceForSelectedActivities('none', ''), 'none');
 });
 
 const samplePlan = {

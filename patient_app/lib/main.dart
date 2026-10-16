@@ -286,28 +286,34 @@ class _GateState extends State<Gate> {
           configRepo: widget.configRepo,
           initialToken: activationToken,
           resetToken: resetToken,
-          onSignIn: () async {
-            try {
-              await widget.configRepo.savePreferences(
-                language: widget.configRepo.language,
-              );
-            } catch (_) {
-              /* Keep the locally selected language. */
-            }
-            if (claimToken != null) {
-              try {
-                await widget.api.claim(claimToken!);
-              } catch (_) {
-                /* case remains unlinked; clinic can retry */
-              }
-              claimToken = null;
-            }
+          onSignIn: () {
+            final pendingClaim = claimToken;
             if (mounted) {
               setState(() {
                 signedIn = true;
                 activationToken = null;
                 resetToken = null;
               });
+            }
+            // Display preferences are optional and can take longer than login
+            // when the service wakes. Never hold the signed-in screen for them.
+            unawaited(
+              widget.configRepo
+                  .savePreferences(language: widget.configRepo.language)
+                  .catchError((_) {}),
+            );
+            if (pendingClaim != null) {
+              unawaited(
+                widget.api
+                    .claim(pendingClaim)
+                    .then((_) async {
+                      claimToken = null;
+                      await widget.api.cases();
+                    })
+                    .catchError((_) {
+                      // Keep the invitation for another attempt or a fresh link.
+                    }),
+              );
             }
           },
         );

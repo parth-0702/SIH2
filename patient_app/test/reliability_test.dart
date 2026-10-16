@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -175,6 +176,44 @@ void main() {
       expect(reloaded.enabled('exercise'), isFalse);
       await repo.savePreferences(simplified: false);
       expect(repo.simplified, isFalse);
+    },
+  );
+  test(
+    'slow display preference sync does not delay clinical configuration',
+    () async {
+      const storage = FlutterSecureStorage();
+      await storage.write(
+        key: 'patient_config_test-patient_preferences_pending',
+        value: 'true',
+      );
+      final profileResponse = Completer<http.Response>();
+      var configFetched = false;
+      final api = PatientApi(
+        client: MockClient((request) async {
+          if (request.url.path.endsWith('/profile')) {
+            return profileResponse.future;
+          }
+          if (request.url.path.endsWith('/config')) {
+            configFetched = true;
+            return http.Response(
+              jsonEncode({
+                'config': safePatientConfig,
+                'config_version': 'current-plan',
+              }),
+              200,
+            );
+          }
+          return http.Response('{"messages":{}}', 200);
+        }),
+      );
+      final repo = ConfigRepository(api);
+      await repo.loadCached();
+      await repo.refresh(force: true).timeout(const Duration(seconds: 2));
+      expect(configFetched, isTrue);
+      expect(repo.exerciseConfigCurrent, isTrue);
+      expect(repo.preferencesPending, isTrue);
+      profileResponse.complete(http.Response('{}', 200));
+      await Future<void>.delayed(Duration.zero);
     },
   );
   test(

@@ -29,3 +29,7 @@ export function hasUnavailableExerciseSelection(
   return selected.split(',').map(value => value.trim().toLowerCase()).filter(Boolean)
     .some(name => !eligible.has(name));
 }
+
+export function clearanceForSelectedActivities(clearance: string, selected: string): string {
+  return selected.trim() || !['limited', 'approved'].includes(clearance) ? clearance : 'none';
+}

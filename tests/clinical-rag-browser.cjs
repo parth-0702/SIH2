@@ -44,6 +44,7 @@ const {spawn} = require('node:child_process');
     const exercises = page.getByRole('region', {name: 'Patient-specific exercise candidates'});
     await exercises.getByText('No activities are selectable yet', {exact: false}).waitFor();
     assert.equal(await exercises.getByRole('checkbox', {name: 'Select Gentle walking', exact: true}).count(), 0);
+    assert.equal(await page.getByLabel('Activity clearance').locator('option[value="approved"]').evaluate(el => el.disabled), true);
     await exercises.locator('summary').filter({hasText: 'Assess clinical factors'}).click();
     const assessments = {
       'Baseline activity': 'sedentary', 'Mobility': 'independent', 'Fall risk': 'assessed_low',
@@ -73,6 +74,11 @@ const {spawn} = require('node:child_process');
     await exercises.getByRole('checkbox', {name: 'Select Gentle walking', exact: true}).check();
     await page.getByText('Selected: walking', {exact: true}).waitFor();
     assert.equal(await page.getByLabel('Activity clearance', {exact: true}).inputValue(), 'none');
+    await page.getByLabel('Activity clearance', {exact: true}).selectOption('approved');
+    await exercises.getByRole('checkbox', {name: 'Select Gentle walking', exact: true}).uncheck();
+    assert.equal(await page.getByLabel('Activity clearance', {exact: true}).inputValue(), 'none');
+    assert.equal(await page.getByLabel('Activity clearance').locator('option[value="approved"]').evaluate(el => el.disabled), true);
+    await exercises.getByRole('checkbox', {name: 'Select Gentle walking', exact: true}).check();
     await page.getByLabel('Activity clearance', {exact: true}).selectOption('approved');
     await page.getByText('Patient app settings', {exact: false}).first().click();
     const literacy = page.getByLabel('Show icon-led summaries in the patient app');

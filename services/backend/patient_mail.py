@@ -54,13 +54,20 @@ def build_patient_mail(raw, kind):
     download = onboarding_settings()["download_url"]
     install = f"Install the Android app: {download}" if download else "Need the Android app? Ask your clinic for its trusted installation link."
     fallback = {
-        "activation": f"If the link does not open, select Have an invitation? Activate account in the app and paste this activation token: {raw}",
+        "activation": "If the link does not open, select Have an invitation? Activate account in the app and paste the activation token shown below.",
         "claim": "If linking does not complete, sign in first and reopen this invitation. If the link has expired, ask your clinic for a new invitation.",
-        "reset": "If the app does not open, check it is installed and try again. You can request a fresh reset email using Forgot password? in the app.",
+        "reset": "If the link does not open, select Forgot password? in the app and paste the reset token shown below. You can request a fresh reset email if this one expires.",
     }[kind]
+    token_label = {"activation": "Activation token", "reset": "Reset token"}.get(kind)
+    token_text = f"\n\n{token_label} (copy only the line below):\n{raw}" if token_label else ""
+    token_html = f'''<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 20px;border:1px solid #c9dfd4;border-radius:12px;background:#f4faf6"><tr><td style="padding:16px">
+<p style="margin:0 0 8px;font-size:14px;font-weight:bold">{escape(token_label)}</p>
+<p style="margin:0 0 10px;font-size:13px;line-height:1.5">Copy only the token below and paste it into the Netra-Screen app.</p>
+<div dir="ltr" lang="en" style="padding:12px;background:#ffffff;border:1px solid #dbeae1;border-radius:8px;color:#163d32;font-family:Consolas,Monaco,monospace;font-size:17px;line-height:1.5;overflow-wrap:anywhere;word-break:break-all;user-select:all;-webkit-user-select:all">{escape(raw)}</div>
+</td></tr></table>''' if token_label else ""
     safety = f"This private link can be used once and expires in {expiry}. Do not forward this email or share its link or token."
     text = f"Netra-Screen\n\n{heading}\n{intro}\n\n" + "\n".join(f"{i}. {step}" for i, step in enumerate(steps, 1))
-    text += f"\n\n{button}: {link}\n\n{install}\n\n{fallback}\n\n{safety}\nIf you did not expect this email, ignore it and contact your clinic. No clinical report or password is included."
+    text += f"\n\n{button}: {link}\n\n{fallback}{token_text}\n\n{install}\n\n{safety}\nIf you did not expect this email, ignore it and contact your clinic. No clinical report or password is included."
     rows = "".join(f'<tr><td style="vertical-align:top;padding:10px 12px 10px 0;color:#237d68;font-weight:bold">{i:02}</td><td style="padding:10px 0;line-height:1.6">{escape(step)}</td></tr>' for i, step in enumerate(steps, 1))
     install_html = f'<a href="{escape(download, quote=True)}" style="color:#237d68">Get the Android app</a>' if download else escape(install)
     html = f'''<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(subject)}</title></head>
@@ -73,6 +80,7 @@ def build_patient_mail(raw, kind):
 <h2 style="font-size:18px;margin-top:26px">{'New to Netra-Screen?' if kind == 'activation' else 'Your next steps'}</h2>
 <table role="presentation" cellspacing="0" cellpadding="0">{rows}</table>
 <table role="presentation" cellspacing="0" cellpadding="0" style="margin:24px 0"><tr><td bgcolor="#237d68" style="border-radius:12px"><a href="{escape(link, quote=True)}" style="display:inline-block;padding:16px 24px;color:#ffffff;text-decoration:none;font-weight:bold">{escape(button)} &rarr;</a></td></tr></table>
+{token_html}
 <p style="font-size:13px;color:#526960;line-height:1.6">{escape(safety)}</p>
 <p style="border-top:1px solid #e2ece6;padding-top:20px;font-size:14px;line-height:1.6">{install_html}</p>
 <p style="font-size:13px;line-height:1.6;overflow-wrap:anywhere"><strong>Button not working?</strong><br>{escape(fallback)}</p>

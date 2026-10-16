@@ -6,7 +6,7 @@ import { clinicalDraftFields } from '../clinical-draft';
 import { ClinicalDraftDialog } from './ClinicalDraftDialog';
 import { ExerciseRecommendations } from './ExerciseRecommendations';
 import { ExerciseSuggestionsTable } from './ExerciseSuggestionsTable';
-import { initialExerciseAssessment, toggleExercise } from '../exercise-context';
+import { clearanceForSelectedActivities, initialExerciseAssessment, toggleExercise } from '../exercise-context';
 import {
   type ExerciseRowDecision,
   buildExerciseApprovalsPayload,
@@ -56,12 +56,15 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
   const [doctorGrade, setDoctorGrade] = useState<number | ''>(c.doctor_grade ?? '');
   const [note, setNote] = useState(c.doctor_note ?? '');
   const [referralNote, setReferralNote] = useState(c.referral_note ?? '');
-  const [plan, setPlan] = useState({ clinical_findings: '', follow_up_date: '', follow_up_interval: '',
+  const [plan, setPlan] = useState(() => {
+    const initial = { clinical_findings: '', follow_up_date: '', follow_up_interval: '',
     referral_instructions: '', activity_clearance: '', activity_restrictions: '', glucose_instructions: '',
     nutrition_guidance: '', precautions: '', prescription: '', medication_schedule: '',
     approved_activities: '', step_goal: '',
     ...Object.fromEntries(Object.entries(c.care_plan?.plan ?? {}).filter(([key]) => key !== 'config').map(([key, value]) =>
-      [key, Array.isArray(value) ? value.join(', ') : String(value ?? '')])) });
+      [key, Array.isArray(value) ? value.join(', ') : String(value ?? '')])) };
+    return {...initial, activity_clearance: clearanceForSelectedActivities(initial.activity_clearance, initial.approved_activities)};
+  });
   const [additionalPlanOpen, setAdditionalPlanOpen] = useState(() =>
     ['follow_up_date', 'follow_up_interval', 'referral_instructions', 'prescription', 'medication_schedule']
       .some(key => Boolean(String((c.care_plan?.plan as Record<string, unknown> | undefined)?.[key] ?? '').trim())));
@@ -404,13 +407,6 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
             <legend>Exercise clearance</legend>
             <p className="review-helper">No activity is approved by the draft. Assess the patient, select an eligible activity, then set clearance.</p>
             {exerciseSelectionNotice && <p className="exercise-warning" role="status">{exerciseSelectionNotice}</p>}
-            <label className="dash-label">Activity clearance
-              <select aria-label="Activity clearance" value={plan.activity_clearance} onChange={e => { setApproved(false); setPlan(p => ({ ...p, activity_clearance: e.target.value })); }}>
-                <option value="">Not assessed</option><option value="none">No exercise clearance</option>
-                <option value="limited">Limited activity</option><option value="approved">Approved as specified</option>
-              </select>
-            </label>
-            <p className="review-helper">Selected: <strong>{plan.approved_activities || 'None'}</strong></p>
             <ExerciseRecommendations caseId={c.id} grade={doctorGrade}
               assessment={exerciseAssessment} selected={plan.approved_activities} disabled={generating || busy}
               onAssessment={value => {setExerciseAssessment(value); setApproved(false); setDraftStale(true);
@@ -419,11 +415,24 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
                 setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none'}));}}
               onSelect={(name, selected) => {setApproved(false); setTouched(current => new Set(current).add('approved_activities'));
                 setExerciseSelectionNotice('');
-                setPlan(current => ({...current, approved_activities: toggleExercise(current.approved_activities, name, selected)}));}}
+                setPlan(current => {
+                  const activities = toggleExercise(current.approved_activities, name, selected);
+                  return {...current, approved_activities: activities,
+                    activity_clearance: clearanceForSelectedActivities(current.activity_clearance, activities)};
+                });}}
               onInvalidSelection={() => {setApproved(false);
                 setExerciseDecisions({});
                 setExerciseSelectionNotice('Previous activity choices were removed because the current assessment does not permit them.');
                 setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none'}));}} />
+            <p className="review-helper">Selected: <strong>{plan.approved_activities || 'None'}</strong></p>
+            <label className="dash-label">Activity clearance
+              <select aria-label="Activity clearance" value={plan.activity_clearance} onChange={e => { setApproved(false); setExerciseSelectionNotice(''); setPlan(p => ({ ...p, activity_clearance: e.target.value })); }}>
+                <option value="">Not assessed</option><option value="none">No exercise clearance</option>
+                <option value="limited" disabled={!plan.approved_activities.trim()}>Limited activity</option>
+                <option value="approved" disabled={!plan.approved_activities.trim()}>Approved as specified</option>
+              </select>
+            </label>
+            {!plan.approved_activities.trim() && <p className="review-helper">Select an eligible activity above to enable clearance.</p>}
             <details className="review-collapsible">
               <summary>Set a step goal <small>Only after individual assessment</small></summary>
               {renderPlanField('step_goal', 'Patient-specific step goal')}

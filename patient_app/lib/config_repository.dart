@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'api.dart';
@@ -567,7 +568,12 @@ class ConfigRepository extends ChangeNotifier {
     try {
       final token = await api.token;
       if (token == null) return;
-      if (preferencesPending) await _syncPreferences();
+      if (preferencesPending) {
+        _preferenceQueue = _preferenceQueue.catchError((_) {}).then((_) async {
+          if (preferencesPending) await _syncPreferences();
+        });
+        unawaited(_preferenceQueue.catchError((_) {}));
+      }
       final response = await api.client
           .get(
             Uri.parse('${api.baseUrl}/api/v1/patient/config'),

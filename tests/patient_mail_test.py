@@ -27,6 +27,9 @@ class PatientMailTest(unittest.TestCase):
         self.assertEqual(urlsplit(link).query, "")
         self.assertEqual(parse_qs(urlsplit(link).fragment)["token"], ["demo-token-not-valid"])
         self.assertIn("Ask your clinic", plain)
+        self.assertIn("\nActivation token (copy only the line below):\ndemo-token-not-valid\n", plain)
+        self.assertIn('>demo-token-not-valid</div>', html)
+        self.assertIn('user-select:all', html)
 
     def test_claim_is_existing_account_not_new_registration(self):
         _, plain, html = build_patient_mail("demo-token-not-valid", "claim")
@@ -35,12 +38,15 @@ class PatientMailTest(unittest.TestCase):
         self.assertIn("1 hour", html)
         self.assertNotIn("Choose a password", plain)
         self.assertNotIn("activation token", plain)
+        self.assertNotIn('user-select:all', html)
 
     def test_reset_instructions(self):
-        _, plain, _ = build_patient_mail("demo-token-not-valid", "reset")
+        _, plain, html = build_patient_mail("demo-token-not-valid", "reset")
         self.assertIn("new password", plain)
         self.assertIn("Forgot password?", plain)
         self.assertIn("1 hour", plain)
+        self.assertIn("\nReset token (copy only the line below):\ndemo-token-not-valid\n", plain)
+        self.assertIn('>demo-token-not-valid</div>', html)
 
     def test_html_escapes_token(self):
         _, _, html = build_patient_mail('<img src=x onerror="alert(1)">', "activation")
