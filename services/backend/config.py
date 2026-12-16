@@ -3,6 +3,7 @@ config.py — Netra-Screen backend configuration.
 Supports MongoDB Atlas, GridFS image persistence, Render WSGI deployment, and CORS origin controls.
 """
 import os
+import secrets
 import sys
 import logging
 from pathlib import Path
@@ -49,9 +50,8 @@ if not SECRET_KEY:
             "Generate a secure key with: python -c 'import secrets; print(secrets.token_hex(32))'"
         )
     else:
-        # Predictable stable key for local development to keep sessions valid across restarts
-        SECRET_KEY = "dev-secret-key-netrascreen-local-change-in-production"
-        logger.warning("Using development fallback SECRET_KEY. Configure SECRET_KEY in production.")
+        SECRET_KEY = secrets.token_hex(32)
+        logger.warning("Using ephemeral development key. Sessions and report links expire on restart.")
 
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRY_HOURS = int(os.getenv("JWT_EXPIRY_HOURS", "12"))

@@ -9,11 +9,12 @@ from config import SECRET_KEY, JWT_ALGORITHM, JWT_EXPIRY_HOURS
 from db import get_db, doc_to_dict
 
 
-def make_token(user_id: int, role: str) -> str:
+def make_token(user_id: int, role: str, session_version: int = 0) -> str:
     """Generate a signed JWT token containing user_id in 'sub' and role."""
     payload = {
         "sub": str(user_id),
         "role": role,
+        "session_version": session_version,
         "exp": datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=JWT_EXPIRY_HOURS),
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=JWT_ALGORITHM)
@@ -21,7 +22,8 @@ def make_token(user_id: int, role: str) -> str:
 
 def decode_token(token: str) -> dict:
     """Decode and verify a signed JWT token using SECRET_KEY."""
-    return jwt.decode(token, SECRET_KEY, algorithms=[JWT_ALGORITHM])
+    return jwt.decode(token, SECRET_KEY, algorithms=[JWT_ALGORITHM],
+                      options={"require": ["exp", "sub", "role"]})
 
 
 def _get_token() -> str | None:
@@ -58,6 +60,9 @@ def login_required(f):
         if not user:
             return jsonify({"error": "User not found"}), 401
 
+        if (payload["role"] != user.get("role") or
+                payload.get("session_version", 0) != user.get("session_version", 0)):
+            return jsonify({"error": "Session expired"}), 401
         g.user = doc_to_dict(user)
         return f(*args, **kwargs)
     return decorated

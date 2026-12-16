@@ -45,6 +45,12 @@ def error(message, status=400):
     return jsonify({"error": message}), status
 
 
+@bp.before_request
+def validate_json_body():
+    if request.is_json and not isinstance(request.get_json(silent=True), dict):
+        return error("JSON object required")
+
+
 def paging(default=30, maximum=100):
     try:
         limit = int(request.args.get("limit", default))
@@ -117,9 +123,13 @@ def validate_plan(value):
 
 def _token(db, patient_id, kind, case_id=None):
     raw = secrets.token_urlsafe(32)
+    binding = {}
+    if kind == "reset":
+        user = db.users.find_one({"patient_id": patient_id, "role": "patient"}, {"session_version": 1})
+        binding["session_version"] = (user or {}).get("session_version", 0)
     db.patient_tokens.insert_one({"token_hash": digest(raw), "patient_id": patient_id, "kind": kind,
                                   "expires_at": now() + dt.timedelta(hours=24 if kind == "activation" else 1),
-                                  "used_at": None, "case_id": case_id})
+                                  "used_at": None, "case_id": case_id, **binding})
     return raw
 
 
@@ -262,8 +272,10 @@ def activate():
     token = _consume(db, data.get("token"), "activation")
     if not token:
         return error("Activation link expired or already used", 400)
-    db.users.update_one({"patient_id": token["patient_id"], "role": "patient"},
-                        {"$set": {"password": hashed, "activated_at": stamp()}})
+    result = db.users.update_one({"patient_id": token["patient_id"], "role": "patient", "activated_at": None},
+                                 {"$set": {"password": hashed, "activated_at": stamp()}})
+    if not result.matched_count:
+        return error("Activation link expired or already used")
     db.patient_invitations.update_one({"patient_id": token["patient_id"]},
                                       {"$set": {"status": "activated", "updated_at": stamp()}})
     return jsonify({"ok": True})
@@ -302,7 +314,8 @@ def patient_login():
     password = data.get("password", "")
     if not user or not user.get("activated_at") or not isinstance(password, str) or len(password.encode()) > 72 or not bcrypt.checkpw(password.encode(), user["password"].encode()):
         return error("Invalid credentials or account not activated", 401)
-    return jsonify({"token": make_token(user["id"], "patient"), "patient_id": user["patient_id"]})
+    return jsonify({"token": make_token(user["id"], "patient", user.get("session_version", 0)),
+                    "patient_id": user["patient_id"]})
 
 
 @bp.post("/patient/recovery")
@@ -325,15 +338,25 @@ def recovery():
 @bp.post("/patient/reset")
 def reset():
     data = request.get_json(silent=True) or {}
+    db = get_db()
+    if _throttle(db, f"reset:{request.remote_addr}"):
+        return error("Try again later", 429)
     try:
         hashed = _password(data)
     except ValueError as exc:
         return error(str(exc))
-    db = get_db()
     token = _consume(db, data.get("token"), "reset")
     if not token:
         return error("Reset link expired or already used")
-    db.users.update_one({"patient_id": token["patient_id"], "role": "patient"}, {"$set": {"password": hashed}})
+    # Two outstanding links can be consumed concurrently. Only the first
+    # password change for the version that issued them may succeed.
+    version = token.get("session_version", 0)
+    result = db.users.update_one(
+        {"patient_id": token["patient_id"], "role": "patient",
+         "session_version": version if version else {"$in": [0, None]}},
+        {"$set": {"password": hashed}, "$inc": {"session_version": 1}})
+    if not result.matched_count:
+        return error("Reset link expired or already used")
     return jsonify({"ok": True})
 
 

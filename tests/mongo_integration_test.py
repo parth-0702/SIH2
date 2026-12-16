@@ -31,6 +31,9 @@ os.environ["SECRET_KEY"] = "integration-test-secret-key-32-bytes-long"
 os.environ["ALLOW_DEMO_MUTATIONS"] = "true"
 
 TEST_MONGO_URI = os.getenv("TEST_MONGODB_URI", os.getenv("MONGODB_URI", ""))
+# Prevent app import from initializing the configured database. Only the
+# explicitly selected temporary database below should receive writes.
+os.environ["MONGODB_URI"] = ""
 
 
 def load_retina_test_image() -> bytes:
@@ -47,13 +50,14 @@ class TestMongoIntegration(unittest.TestCase):
 
         cls.test_db_name = f"netrascreen_test_{uuid.uuid4().hex[:8]}"
         from db import set_test_db, init_db
-        from app import app
 
         # Discovery imports the backend before this class runs. Never reuse its
         # process-global (possibly production) client or change runtime settings.
         cls.mongo_client = MongoClient(TEST_MONGO_URI, serverSelectionTimeoutMS=5000)
         cls.test_db = cls.mongo_client[cls.test_db_name]
+        cls.addClassCleanup(cls.cleanup_database)
         set_test_db(cls.test_db)
+        from app import app
         init_db(cls.test_db)
 
         # Seed accounts
@@ -68,7 +72,7 @@ class TestMongoIntegration(unittest.TestCase):
         cls.other_doc_token = cls.login("sunita.doc", "Netra@Doc2", "doctor")
 
     @classmethod
-    def tearDownClass(cls):
+    def cleanup_database(cls):
         if hasattr(cls, "mongo_client") and hasattr(cls, "test_db_name"):
             from db import set_test_db
             set_test_db(None)

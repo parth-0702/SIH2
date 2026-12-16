@@ -82,6 +82,15 @@ CORS(
 )
 
 
+@app.after_request
+def protect_api_response(response):
+    if request.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "private, no-store")
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
 @app.errorhandler(413)
 def upload_too_large(error):
     return jsonify({"error": "Upload too large (photo limit 15 MB)"}), 413
@@ -103,6 +112,7 @@ def healthz():
     return jsonify({
         "status": "ok",
         "service": "netrascreen-backend",
+        "revision": os.getenv("RENDER_GIT_COMMIT", "")[:12] or None,
         "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     }), 200
 
@@ -472,7 +482,7 @@ def login():
     if not bcrypt.checkpw(password.encode("utf-8"), stored_pw.encode("utf-8")):
         return jsonify({"error": "Invalid credentials"}), 401
 
-    token = make_token(user["id"], user["role"])
+    token = make_token(user["id"], user["role"], user.get("session_version", 0))
     resp = jsonify({
         "token": token,
         "role": user["role"],

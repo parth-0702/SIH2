@@ -58,6 +58,15 @@ class PatientHandoffTest(unittest.TestCase):
     def tearDown(self):
         set_test_db(None)
 
+    def test_patient_login_rejects_non_object_and_disables_caching(self):
+        response = self.client.post("/api/v1/patient/login", json=["invalid"])
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(response.cache_control.no_store)
+
+    def test_changed_role_requires_new_session(self):
+        self.db.users.update_one({"id": 1}, {"$set": {"role": "patient"}})
+        self.assertEqual(self.client.get("/api/v1/patient/me", headers=self.doc_headers).status_code, 401)
+
     def review(self, **overrides):
         body = {"action": "review", "doctor_grade": 3, "doctor_note": "Reviewed independently",
                 "care_plan": {"follow_up_interval": "In 2 weeks", "activity_clearance": "none"}}
@@ -165,8 +174,15 @@ class PatientHandoffTest(unittest.TestCase):
             recovery = self.client.post("/api/v1/patient/recovery", json={"email": "a@example.com"})
             self.assertEqual(recovery.status_code, 200)
             self.assertEqual(len(resets), 1)
+        sibling = _token(self.db, login.json["patient_id"], "reset")
         changed = self.client.post("/api/v1/patient/reset", json={"token": resets[0], "password": "another-long-password-456"})
         self.assertEqual(changed.status_code, 200)
+        self.assertEqual(self.client.post("/api/v1/patient/reset", json={
+            "token": sibling, "password": "another-long-password-789"}).status_code, 400)
+        self.assertEqual(self.client.get("/api/v1/patient/cases", headers=headers).status_code, 401)
+        fresh = self.client.post("/api/v1/patient/login", json={"email": "a@example.com", "password": "another-long-password-456"})
+        self.assertEqual(self.client.get("/api/v1/patient/cases", headers={
+            "Authorization": f"Bearer {fresh.json['token']}"}).status_code, 200)
         self.assertEqual(self.client.post("/api/v1/patient/reset", json={"token": resets[0], "password": "another-long-password-456"}).status_code, 400)
 
     def test_entry_validation_and_idempotent_retry(self):
