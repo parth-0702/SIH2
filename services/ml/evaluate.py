@@ -110,6 +110,8 @@ def main():
                 results.append({'image': str(record['image']), 'truth': record['grade'], 'predicted': p['predictedClass'], 'referableProbability': p['referableProbability'], 'confidence':p['confidence'], 'probabilities':p['classProbabilities']})
             report = {'metrics': classification(results), 'modelVersion': engine.model_version, 'checkpointSha256': engine.checkpoint_hash, 'rejected': rejected,
                       'coverage': ratio(len(results), len(records)), 'metricScope': 'Gradeable images only; all quality exclusions listed'}
+            report['metrics']['calibration']['calibrated'] = engine.calibration is not None
+            report['calibrationProfile'] = engine.calibration
         else:
             import base64, io
             from structures import analyze

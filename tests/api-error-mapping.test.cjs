@@ -25,6 +25,31 @@ function networkFailureMessage(err, requestUrl) {
 }
 
 describe('api error mapping', () => {
+  it('keeps credentials within the API and ignores an earlier session’s 401', async () => {
+    const ts = require('typescript');
+    const code = ts.transpileModule(apiSrc.replaceAll('import.meta.env', 'env'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    let token = 'first';
+    let requests = 0;
+    const context = {
+      exports: {}, env: { VITE_API_BASE_URL: 'https://care.example.test' }, URL,
+      window: { location: { href: 'https://app.example.test/' } },
+      localStorage: { getItem: () => token, removeItem: () => { token = null; } },
+      fetch: async (_, options) => {
+        requests++;
+        assert.equal(options.headers.Authorization, 'Bearer first');
+        token = 'second';
+        return { ok: false, status: 401 };
+      },
+    };
+    require('node:vm').runInNewContext(code, context);
+    const read = context.exports.fetchAuthenticatedImageBlob;
+    await assert.rejects(read('https://other.example.test/api/image'), { status: 400 });
+    await assert.rejects(read('https://care.example.test/api/image'), { status: 401 });
+    assert.equal(requests, 1);
+    assert.equal(token, 'second');
+  });
   it('keeps HTTP 500 as HTTP status text, not unavailable', () => {
     const msg = httpErrorMessage(500, { error: 'The care service could not finish this request.' }, '/api/doc/cases/x/generate-ai-draft');
     assert.match(msg, /^HTTP 500:/);

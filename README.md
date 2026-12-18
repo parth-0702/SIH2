@@ -1,3 +1,17 @@
+# Netra-Screen — Tele-Ophthalmology Triage & Referral System
+
+[![Build & Tests](https://img.shields.io/badge/Tests-Passing%20(8%20domain%2C%2025%20research)-brightgreen.svg)]()
+[![Model](https://img.shields.io/badge/Architecture-EfficientNet--B4%20%2B%20Grad--CAM-blue.svg)]()
+[![Clinical RAG](https://img.shields.io/badge/Guidelines-ICMR%20%7C%20WHO%20%7C%20ADA-orange.svg)]()
+[![Privacy](https://img.shields.io/badge/Compliance-DPDP%20Act%202023%20Aligned-success.svg)]()
+[![License](https://img.shields.io/badge/License-MIT-lightgrey.svg)]()
+
+> **Live Demo & Test Credentials:**
+> - **Health Worker Portal:** `priya.hw` | Password: `Netra@HW1` (Anandpur PHC)
+> - **Doctor Specialist Portal:** `arjun.doc` | Password: `Netra@Doc1` (Hyderabad District Hospital)
+> - **Local Run:** `npm run dev` (Frontend) & `npm run backend` (API) & `npm run ml` (Inference)
+
+
 # Netra-Screen — Diabetic Retinopathy Screening & Referral System
 ### Screening, case assignment and clinician review
 
@@ -185,7 +199,7 @@ When an upload is underexposed, the health-worker UI can request a deterministic
 
 Blur is never repaired or bypassed. If blur is present, the UI offers only retake/replace because enhancement cannot reconstruct retinal detail that was not captured.
 
-The repository includes the hash-verified EfficientNet-B4 research checkpoint, its provenance sidecar, and the Grad-CAM path. The recorded evaluation does not establish clinical validation, and the model reports `calibrated: false`; keep clinician review mandatory. See [services/ml/README.md](services/ml/README.md).
+The repository includes the hash-verified EfficientNet-B4 research checkpoint, its provenance sidecar, and the Grad-CAM path. The bundled checkpoint uses a separate IDRiD temperature profile. The model reports whether scaling ran. Doctor review remains mandatory. See [calibration results and limitations](docs/calibration.md). See [services/ml/README.md](services/ml/README.md).
 
 ---
 
@@ -233,3 +247,17 @@ Screening support tool. Not a diagnosis. The doctor makes the final decision.
 ## ML service and research tooling
 
 New submissions require the private ML service and a compatible trained checkpoint; otherwise the API returns a clear service-unavailable response. Training tools, setup, immutable runs, resume requirements, and limitations are documented in [services/ml/README.md](services/ml/README.md). Current integration verification is recorded in [AUDIT.md](AUDIT.md).
+
+### Bilateral retinal screening
+
+In **Health worker → New screening**, select or capture the patient's right (OD) and left (OS) photos. The camera control requests the rear camera on supported mobile browsers. Use a compatible retinal imaging setup. Choose a single eye and document why the other eye is missing when both cannot be captured.
+
+Verify the sides against the capture record. Filename tokens such as OD, OS, right and left are hints. A conflict requires swapping, replacing or recording a reason. Changing images resets confirmation. Verification depends on the operator. No anatomical laterality classifier is installed. The browser compares preview pixels. The backend checks both submitted photos and originals for duplicates before inference. It compares resized pixels in rotated and mirrored orientations and checks for matching image details under geometric alignment. The checks can miss altered copies or flag unusually similar photos. Verify and retake flagged captures.
+
+The multipart endpoint `POST /api/hw/submit` uses `capture_mode=both|right|left`, `eyes_confirmed=true`, and side-prefixed fields such as `right_photo`, `right_image_variant` and `right_original_photo` (when enhanced). Use `missing_eye_reason` for single-eye capture and `laterality_override` for conflicting filenames. Each file is limited to 15 MB. Allow up to 61 MB at the proxy when sending two originals and two enhanced files. Legacy clients can still send the original unlabelled photo contract. These submissions do not establish laterality.
+
+Each eye passes QC and inference independently. A failed eye returns its side and prevents submission of the pair. Both eyes share one assignment and one review. The case summary uses the highest predicted grade and its associated confidence, with right first on ties. Either eye can trigger priority. Doctor review requires `eye_grades` for exactly the captured sides and a `doctor_grade` matching their maximum. This aggregation is a project workflow choice requiring clinical evaluation. Existing single-image reports remain readable.
+
+Authenticated images and reviewed QR reports support `eye=right` or `eye=left`. Omit the query parameter for the summary image. The combined PDF includes both captured photographs and per-eye grades.
+
+Run `services/backend/.venv/Scripts/python.exe tests/bilateral_test.py` for isolated MongoDB/GridFS tests with mock predictions. After `npm run build`, run `node tests/bilateral-browser.cjs` with Playwright and Edge installed for the mocked intake and review browser test.

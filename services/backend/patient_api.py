@@ -180,7 +180,7 @@ def finalize_case(db, case, doctor_id, plan, suggestion=None, exercise_assessmen
     latest = db.care_plans.find_one({"case_id": case_id}, sort=[("version", -1)])
     review_changed = review_snapshot is not None and any(
         ((latest or {}).get("review_snapshot") or {}).get(key) != review_snapshot.get(key)
-        for key in ("doctor_grade", "doctor_note", "referral_note", "decision"))
+        for key in ("doctor_grade", "eye_grades", "doctor_note", "referral_note", "decision"))
     if not latest or latest["plan"] != plan or suggestion is not None or review_changed or (exercise_assessment is not None and latest.get("exercise_assessment") != exercise_assessment):
         version = (latest["version"] + 1) if latest else 1
         approved_at = stamp()
@@ -415,6 +415,7 @@ def cases():
                    if plan["plan"].get(key) != previous["plan"].get(key)] if previous else []
         result.append({"id": row["id"], "submitted_at": row["submitted_at"], "status": row["status"],
                        "doctor_name": doctor.get("name") if doctor else None,
+                       "primary_eye": row.get("primary_eye"), "eye_grades": row.get("eye_grades"),
                        "ai_grade": row.get("ai_grade"), "doctor_grade": row["doctor_grade"],
                        "doctor_note": row.get("doctor_note", ""), "referral_note": row.get("referral_note", ""),
                        "reviewed_at": row.get("reviewed_at"), "care_plan": doc_to_dict(plan) if plan else None,
@@ -462,7 +463,7 @@ def export_data():
     cases = []
     for case in db.cases.find({"patient_id": patient_id}, {"_id": 0, "public_report_access_token": 0,
                                                        "image_file_id": 0, "heatmap_file_id": 0,
-                                                       "original_image_file_id": 0}):
+                                                       "original_image_file_id": 0, "eyes": 0}):
         if case.get("status") in ("Reviewed", "Referred"):
             plans = [doc_to_dict(p) for p in db.care_plans.find({"case_id": case["id"]}).sort("version", 1)]
             cases.append({"case": doc_to_dict(case), "care_plan_versions": plans})
@@ -505,7 +506,12 @@ def image(case_id):
                               "status": {"$in": ["Reviewed", "Referred"]}})
     if not case or not case.get("image_file_id"):
         return error("Not found", 404)
-    found = get_image_from_gridfs(db, file_id=case.get("image_file_id"), case_id=case_id, image_type="photo")
+    side = request.args.get("eye")
+    if side is not None and side not in case.get("eyes", {}):
+        return error("Not found", 404)
+    source = case["eyes"][side] if side else case
+    found = get_image_from_gridfs(db, file_id=source.get("image_file_id"), case_id=case_id,
+                                  image_type=f"{side}_photo" if side else "photo")
     if not found:
         return error("Not found", 404)
     _audit(db, "read_image", case_id)

@@ -161,7 +161,8 @@ def _image_flowable(raw: bytes, max_width=78 * mm, max_height=56 * mm) -> Image:
 
 
 def build_pdf(case: dict, output_target: Union[str, io.BytesIO], photo_bytes: Optional[bytes] = None,
-              heatmap_bytes: Optional[bytes] = None, verify_url: Optional[str] = None) -> Union[str, io.BytesIO]:
+              heatmap_bytes: Optional[bytes] = None, verify_url: Optional[str] = None,
+              eye_photos: Optional[dict] = None) -> Union[str, io.BytesIO]:
     is_trained_output = case.get('model_mode') == 'trained'
     grade = case.get('ai_grade')
     grade_color = GRADE_COLORS.get(grade, MUTED)
@@ -245,6 +246,38 @@ def build_pdf(case: dict, output_target: Union[str, io.BytesIO], photo_bytes: Op
     detail_table.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('GRID', (0, 0), (-1, -1), .45, LINE), ('ROWBACKGROUNDS', (0, 0), (-1, -1), [colors.white, PANEL]), ('LEFTPADDING', (0, 0), (-1, -1), 7), ('RIGHTPADDING', (0, 0), (-1, -1), 7), ('TOPPADDING', (0, 0), (-1, -1), 7), ('BOTTOMPADDING', (0, 0), (-1, -1), 7)]))
     story.append(detail_table)
 
+    if case.get("eyes"):
+        panels = []
+        for side in ("right", "left"):
+            eye = case["eyes"].get(side)
+            if not eye:
+                continue
+            panel = [p(side.title() + " eye" + (" (OD)" if side == "right" else " (OS)"), "FieldValue")]
+            photo = (eye_photos or {}).get(side)
+            if photo:
+                panel.append(_image_flowable(photo))
+            final = (case.get("eye_grades") or {}).get(side, "Pending")
+            panel.append(p(f"AI grade {eye['ai_grade']} | Doctor grade: {final}", "FieldValue"))
+            panel.append(p(f"{eye['image_variant'].title()} image, QC passed" +
+                           (" (priority)" if eye.get("urgent") else ""), "SmallMuted"))
+            score_type = 'Adjusted' if eye.get('model_calibrated') else 'Raw'
+            panel.append(p(f"{score_type} model score {eye['ai_confidence']:.1%}", "SmallMuted"))
+            if eye.get("uncertainty", {}).get("flagged"):
+                panel.append(p("Uncertain prediction. Use the doctor's assessment.", "FieldValue"))
+            panels.append(panel)
+        pair = Table([panels], colWidths=[87 * mm] * len(panels), hAlign="LEFT")
+        pair.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
+        story.append(KeepTogether([p("Eye assessments", "Section"), pair]))
+        if case.get("missing_eye_reason"):
+            story.append(p("Single-eye capture. " + case["missing_eye_reason"], "SmallMuted"))
+        story.append(p("The summary uses the highest grade for each assessment. "
+                       "The model details below describe the " + case["primary_eye"] + " eye.", "SmallMuted"))
+    if case.get("uncertain_eyes"):
+        story.append(p("Model uncertainty flagged for " + ", ".join(case["uncertain_eyes"]) +
+                       ". This review flag alone does not establish severity.", "FieldValue"))
+    if case.get("calibration"):
+        story.append(p("IDRiD temperature scaling. Raw model score " +
+                       f"{case['raw_confidence']:.1%}. Clinical calibration is unverified.", "SmallMuted"))
     story.append(p('AI retinal screening panel', 'Section'))
     screening_rows = [[p('TEST / CHECK', 'TableHeader'), p('RESULT', 'TableHeader'), p('INTERPRETATION', 'TableHeader'), p('REFERENCE', 'TableHeader')]]
     screening_rows.extend([

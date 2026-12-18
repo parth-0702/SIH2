@@ -29,6 +29,10 @@ ML_SERVICE_URL = os.getenv("ML_SERVICE_URL", "").strip().rstrip("/")
 ML_SERVICE_TIMEOUT_SECONDS = float(os.getenv("ML_SERVICE_TIMEOUT_SECONDS", "90"))
 
 
+class ImageQualityError(ValueError):
+    """The ML image-quality gate explicitly rejected a photograph."""
+
+
 class ModelUnavailableError(RuntimeError):
     """Raised when verified model output cannot be obtained."""
 
@@ -88,6 +92,27 @@ def _validate_prediction(payload: object) -> dict:
         probability_values[key] = float(value)
     if not math.isclose(sum(probability_values.values()), 1.0, rel_tol=1e-5, abs_tol=1e-5):
         raise ModelUnavailableError("Model service returned unnormalised class probabilities.")
+    if (not math.isclose(confidence, probability_values[str(grade)], abs_tol=1e-6)
+            or confidence + 1e-6 < max(probability_values.values())):
+        raise ModelUnavailableError("Grade and probability distribution disagree.")
+    calibrated = payload.get("calibrated", False)
+    profile = payload.get("calibration")
+    raw = payload.get("rawConfidence", confidence)
+    if (type(calibrated) is not bool or type(raw) not in (int, float) or not 0 <= raw <= 1):
+        raise ModelUnavailableError("Invalid calibration status or raw confidence.")
+    if calibrated:
+        if (not isinstance(profile, dict) or profile.get("method") != "temperature-v1"
+                or profile.get("dataset") != "IDRiD"
+                or not isinstance(profile.get("id"), str) or len(profile["id"]) != 64
+                or version != "efficientnet-b4:" + str(payload.get("checkpointSha256"))
+                or type(profile.get("temperature")) not in (int, float)
+                or not .25 <= profile["temperature"] <= 10 or "rawConfidence" not in payload):
+            raise ModelUnavailableError("Missing or incompatible calibration provenance.")
+        unscaled = [v ** profile["temperature"] for v in probability_values.values()]
+        if not math.isclose(max(unscaled) / sum(unscaled), raw, abs_tol=1e-5):
+            raise ModelUnavailableError("Raw and calibrated probabilities disagree.")
+    elif profile is not None or raw != confidence:
+        raise ModelUnavailableError("Unexpected scaling on raw prediction.")
     method = payload.get("attentionMethod")
     if method not in ("gradcam", "retina_bounded_gradcam", "retina_bounded_gradcam_v2"):
         raise ModelUnavailableError("Model service returned an unsupported explanation type.")
@@ -103,7 +128,7 @@ def _validate_prediction(payload: object) -> dict:
         "model_version": version.strip(),
         "class_probabilities": probability_values,
         "explanation_type": method,
-        "model_calibrated": bool(payload.get("calibrated", False)),
+        "model_calibrated": calibrated, "raw_confidence": raw, "calibration": profile,
         "lesion_aware_grading": lesion_aware,
         "lesion_model_version": lesion_version.strip() if isinstance(lesion_version, str) and lesion_version.strip() else None,
     }
@@ -131,6 +156,8 @@ def predict(image_input: Union[bytes, str, Path]) -> dict:
             detail = json.loads(exc.read().decode("utf-8")).get("detail")
         except (ValueError, AttributeError):
             detail = None
+        if exc.code == 422 and isinstance(detail, dict) and detail.get("code") == "not_retinal_or_ungradable":
+            raise ImageQualityError(detail.get("message") or "Retake the fundus photograph.") from exc
         raise ModelUnavailableError(detail or f"Model service failed with HTTP {exc.code}.") from exc
     except (URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
         raise ModelUnavailableError("Real AI model service is unavailable or returned invalid data.") from exc

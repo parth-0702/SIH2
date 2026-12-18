@@ -455,7 +455,7 @@ def create_pdf(output_path: str):
     # ── ETHICAL SAFEGUARDS & GOVERNANCE ──
     story.append(Paragraph("6. Clinical Governance, Privacy & Ethical Safeguards", h1_style))
     gov_text = (
-        "• <b>Mandatory Human Review:</b> The AI model explicitly reports <code>calibrated: false</code> and includes a clear disclaimer that AI grades are screening aids, not independent medical diagnoses.<br/>"
+        "• <b>Mandatory Human Review:</b> The AI model reports its calibration status and includes a clear disclaimer that AI grades are screening aids, not independent medical diagnoses.<br/>"
         "• <b>Immutable Audit Logging:</b> Every decision step (image upload, AI prediction, quality score, triage flag, doctor assignment, doctor override) is recorded in the MongoDB <code>case_events</code> ledger.<br/>"
         "• <b>Zero Cloud Leakage & Privacy:</b> All machine learning inference, Grad-CAM generation, and geospatial routing execute entirely locally on private infrastructure without exporting patient imagery to third-party commercial APIs.<br/>"
         "• <b>Role-Based Access Control (RBAC):</b> Server-side JWT authentication with cryptographic bcrypt password hashing enforces strict role segregation between health workers and doctors."

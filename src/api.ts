@@ -11,8 +11,8 @@ const SUBMISSION_TIMEOUT_MS = Number.isFinite(configuredSubmissionTimeout) && co
   ? configuredSubmissionTimeout
   : 110_000;
 
-function handleExpiredSession(status: number, path = ''): void {
-  if (status !== 401 || path === '/login' || !localStorage.getItem('netra_jwt')) return;
+function handleExpiredSession(status: number, path: string, token: string | null): void {
+  if (status !== 401 || path === '/login' || !token || token !== localStorage.getItem('netra_jwt')) return;
   localStorage.removeItem('netra_jwt');
   window.dispatchEvent(new CustomEvent('netra:session-expired'));
 }
@@ -161,7 +161,23 @@ export interface PatientCareContext {
   recent_vitals?: Record<string, number>;
 }
 
-export interface Case {
+export type Eye = 'right' | 'left';
+export type EyeGrades = Partial<Record<Eye, number>>;
+export interface ScoreInfo {
+  raw_confidence?: number;
+  model_calibrated?: boolean;
+  calibration?: { method: string; temperature: number; dataset: string; id: string } | null;
+  uncertainty?: { flagged: boolean; reasons: string[]; margin: number | null; normalized_entropy: number | null };
+}
+export interface Case extends ScoreInfo {
+  uncertain_eyes?: string[];
+  severity_priority?: boolean;
+  primary_eye?: Eye;
+  capture_mode?: Eye | 'both';
+  eyes?: Partial<Record<Eye, ScoreInfo & { ai_grade: number; ai_confidence: number; urgent: boolean; image_enhanced: boolean; enhancement_version?: string }>>;
+  eye_grades?: EyeGrades;
+  missing_eye_reason?: string;
+  laterality_override?: string;
   id: string;
   patient_id?: string;
   health_worker_id: number;
@@ -302,7 +318,15 @@ export interface EnhancementResult {
   warning: string;
 }
 
-export interface PublicReport {
+export interface PublicReport extends ScoreInfo {
+  uncertain_eyes?: string[];
+  severity_priority?: boolean;
+  eye_results?: Partial<Record<Eye, ScoreInfo & {
+    ai_grade: number; ai_confidence: number; grade_label: string; image_enhanced: boolean;
+    qc_blur: number; qc_brightness: number; qc_circle: number; qc_message: string;
+  }>>;
+  primary_eye?: Eye;
+  eye_grades?: EyeGrades;
   verified: boolean;
   awaiting_doctor_review?: boolean;
   message?: string;
@@ -362,12 +386,12 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const requestUrl = `${BASE}${path}`;
 
   // Draft/RAG can exceed a short timeout; allow callers to override via init.signal.
-  const signal = init?.signal ?? AbortSignal.timeout(35000);
+  const signal = init?.signal ?? AbortSignal.timeout(path === '/login' ? 120000 : 35000);
 
   try {
     const res = await fetch(requestUrl, { ...init, headers, signal });
     if (!res.ok) {
-      handleExpiredSession(res.status, path);
+      handleExpiredSession(res.status, path, token);
       const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       throw new ApiError(res.status, httpErrorMessage(res.status, body, requestUrl), body);
     }
@@ -391,7 +415,7 @@ async function reqForm<T>(path: string, form: FormData): Promise<T> {
   try {
     const res = await fetch(requestUrl, { method: "POST", body: form, headers, signal });
     if (!res.ok) {
-      handleExpiredSession(res.status, path);
+      handleExpiredSession(res.status, path, token);
       const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       throw new ApiError(res.status, httpErrorMessage(res.status, body, requestUrl), body);
     }
@@ -414,17 +438,29 @@ export class ApiError extends Error {
   }
 }
 
-/** Authenticated binary blob downloader with automatic Object URL cleanup. */
-export async function downloadAuthenticatedBlob(url: string, filename: string): Promise<void> {
+async function authenticatedBlob(url: string, label: string, signal?: AbortSignal): Promise<Blob> {
+  const target = new URL(url, window.location.href);
+  const api = new URL(BASE, window.location.href);
+  if (target.origin !== api.origin || !target.pathname.startsWith(api.pathname + '/')) {
+    throw new ApiError(400, 'Unexpected file location.');
+  }
   const token = localStorage.getItem("netra_jwt");
   const headers: Record<string, string> = {};
   if (token) headers["Authorization"] = `Bearer ${token}`;
 
-  const res = await fetch(url, { headers });
+  const res = await fetch(target, { headers, signal, redirect: 'error', cache: 'no-store' });
   if (!res.ok) {
-    throw new ApiError(res.status, `Failed to download file (HTTP ${res.status}).`);
+    handleExpiredSession(res.status, target.pathname, token);
+    throw new ApiError(res.status, `${label} (HTTP ${res.status}).`);
   }
   const blob = await res.blob();
+  if (token !== localStorage.getItem('netra_jwt')) throw new ApiError(401, 'Session changed.');
+  return blob;
+}
+
+/** Authenticated binary blob downloader with automatic Object URL cleanup. */
+export async function downloadAuthenticatedBlob(url: string, filename: string): Promise<void> {
+  const blob = await authenticatedBlob(url, 'Failed to download file');
   const blobUrl = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = blobUrl;
@@ -437,15 +473,7 @@ export async function downloadAuthenticatedBlob(url: string, filename: string): 
 
 /** Fetch an authenticated image as a Blob Object URL with Bearer token. */
 export async function fetchAuthenticatedImageBlob(url: string, signal?: AbortSignal): Promise<string> {
-  const token = localStorage.getItem("netra_jwt");
-  const headers: Record<string, string> = {};
-  if (token) headers["Authorization"] = `Bearer ${token}`;
-
-  const res = await fetch(url, { headers, signal });
-  if (!res.ok) {
-    throw new ApiError(res.status, `Image could not be retrieved (HTTP ${res.status}).`);
-  }
-  const blob = await res.blob();
+  const blob = await authenticatedBlob(url, 'Image could not be retrieved', signal);
   return URL.createObjectURL(blob);
 }
 
@@ -499,6 +527,7 @@ export const api = {
     review: (id: string, body: {
       action: "review" | "refer";
       doctor_grade?: number;
+      eye_grades?: EyeGrades;
       doctor_note?: string;
       referral_note?: string;
       care_plan?: Record<string, unknown>;

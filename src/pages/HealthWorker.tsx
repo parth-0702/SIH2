@@ -1,15 +1,17 @@
 import { LogoLoader } from '../components/LogoLoader';
 import { Brand } from '../components/Brand';
-import { useState, useEffect, useRef, type FormEvent, type ChangeEvent } from 'react';
+import { useState, useEffect, type FormEvent } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth-context';
-import { api, type Case, ApiError } from '../api';
+import { api, type Case, type Eye, ApiError } from '../api';
 import ClinicalCaseQueue from '../components/ClinicalCaseQueue';
 import { WorkspaceIcon } from '../components/WorkspaceIcon';
 import CaseResultCard from '../components/CaseResultCard';
 import ForwardCaseModal from '../components/ForwardCaseModal';
 import HealthWorkerProfile from '../components/HealthWorkerProfile';
 import PatientAdherence from '../components/PatientAdherence';
+
+import { EyeCapture, emptyCapture, appendCapture, type Capture } from '../components/EyeCapture';
 
 export default function HealthWorker() {
   const { user, logout } = useAuth();
@@ -33,25 +35,14 @@ export default function HealthWorker() {
     patient_name: '', patient_mobile: '', patient_place: '',
     patient_age: '', diabetes_duration: '', place_token: '', consent: false, patient_email: '', email_consent: false,
   });
-  const [photo, setPhoto] = useState<File | null>(null);
-  const [photoPreview, setPhotoPreview] = useState<string>('');
-  const [enhancedPhoto, setEnhancedPhoto] = useState<File | null>(null);
-  const [enhancedPreview, setEnhancedPreview] = useState<string>('');
-  const [imageVariant, setImageVariant] = useState<'original' | 'enhanced'>('original');
-  const [enhancing, setEnhancing] = useState(false);
-  const [enhancementEligible, setEnhancementEligible] = useState(false);
-  const [qcIssues, setQcIssues] = useState<string[]>([]);
+  const [capture, setCapture] = useState<Capture>(emptyCapture);
+  const [eyeError, setEyeError] = useState<{side: Eye; message: string; issues: string[]}>();
   const [geocoding, setGeocoding] = useState(false);
   const [locationMatches, setLocationMatches] = useState<{ display_name: string; token: string }[]>([]);
   const [detectingLocation, setDetectingLocation] = useState(false);
-  const [photoDecoding, setPhotoDecoding] = useState(false);
-  const [qcState, setQcState] = useState<'idle' | 'checking' | 'pass' | 'fail'>('idle');
-  const [qcMsg, setQcMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitResult, setSubmitResult] = useState<Case | null>(null);
   const [submitError, setSubmitError] = useState('');
-  const fileRef = useRef<HTMLInputElement>(null);
-
   const refresh = () => {
     api.hw.cases()
       .then(data => { setHasLoaded(true); setCases(data); setLoadError(''); setSelectedCase(current => current ? data.find(c => c.id === current.id) ?? null : null); })
@@ -64,26 +55,6 @@ export default function HealthWorker() {
     const t = setInterval(refresh, 15000);
     return () => clearInterval(t);
   }, []);
-
-  useEffect(() => {
-    return () => { if (photoPreview) URL.revokeObjectURL(photoPreview); };
-  }, [photoPreview]);
-
-  const handlePhotoChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    setPhoto(null); setPhotoPreview(''); setEnhancedPhoto(null); setEnhancedPreview(''); setImageVariant('original'); setEnhancementEligible(false); setQcIssues([]); setPhotoDecoding(false);
-    if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/jpg'].includes(file.type)) {
-      setQcState('fail'); setQcMsg('Only JPEG/PNG files accepted.'); return;
-    }
-    if (file.size > 15 * 1024 * 1024) {
-      setQcState('fail'); setQcMsg('File too large (max 15 MB).'); return;
-    }
-    setPhoto(file);
-    setPhotoDecoding(true);
-    setPhotoPreview(URL.createObjectURL(file));
-    setQcState('idle'); setQcMsg('');
-  };
 
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {
@@ -155,24 +126,6 @@ export default function HealthWorker() {
     } finally { setGeocoding(false); }
   };
 
-  const enhancePhoto = async () => {
-    if (!photo) return;
-    setEnhancing(true); setSubmitError('');
-    try {
-      const data = new FormData(); data.append('photo', photo);
-      const result = await api.hw.enhance(data);
-      const response = await fetch(result.image); const blob = await response.blob();
-      const derivative = new File([blob], `enhanced-${photo.name.replace(/\.[^.]+$/, '')}.png`, { type: 'image/png' });
-      setEnhancedPhoto(derivative); setEnhancedPreview(result.image); setImageVariant(result.eligibleForInference ? 'enhanced' : 'original');
-      setEnhancementEligible(result.eligibleForInference);
-      setQcIssues(result.enhancedQc.issue_codes);
-      setQcState(result.eligibleForInference ? 'pass' : 'fail');
-      setQcMsg(result.eligibleForInference ? `${result.enhancedQc.message} ${result.warning}` : `${result.enhancedQc.message} Retake required because enhancement cannot bypass: ${result.blockingIssues.join(', ') || 'quality failure'}.`);
-    } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Image enhancement failed.');
-    } finally { setEnhancing(false); }
-  };
-
   const emailTrimmed = form.patient_email.trim();
   const emailLooksValid = !emailTrimmed || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed.toLowerCase());
   const emailHasBreaks = /[\s\r\n]/.test(form.patient_email);
@@ -181,8 +134,6 @@ export default function HealthWorker() {
     e.preventDefault();
     if (!form.consent) { setSubmitError('Patient consent is required.'); return; }
     if (!form.place_token) { setSubmitError('Find and select the patient village before submitting.'); return; }
-    if (!photo) { setSubmitError('Please upload an eye photo.'); return; }
-    if (qcState === 'fail') { setSubmitError('Please upload a better quality photo first.'); return; }
     if (emailTrimmed && (emailHasBreaks || !emailLooksValid)) {
       setSubmitError('Enter a valid patient email with no spaces or line breaks.');
       return;
@@ -191,17 +142,13 @@ export default function HealthWorker() {
       setSubmitError('Tick the email consent checkbox, or clear the patient email field.');
       return;
     }
-    setQcState('checking'); setSubmitting(true); setSubmitError(''); setSubmitResult(null);
+    setEyeError(undefined); setSubmitting(true); setSubmitError(''); setSubmitResult(null);
     try {
       const fd = new FormData();
       Object.entries(form).forEach(([k, v]) => fd.append(k, String(v)));
       // Keep legacy field name in sync for older backends.
       fd.set('patient_email_consent', String(form.email_consent));
-      const selectedPhoto = imageVariant === 'enhanced' ? enhancedPhoto : photo;
-      if (!selectedPhoto) throw new Error('Selected image is unavailable.');
-      fd.append('photo', selectedPhoto);
-      fd.append('image_variant', imageVariant);
-      if (imageVariant === 'enhanced') fd.append('original_photo', photo);
+      appendCapture(fd, capture);
       const result = await api.hw.submit(fd);
       setSubmitResult(result);
       setSelectedCase(result);
@@ -210,19 +157,15 @@ export default function HealthWorker() {
       // Reset form
       setForm({ patient_name: '', patient_mobile: '', patient_place: '', patient_age: '', diabetes_duration: '', place_token: '', consent: false, patient_email: '', email_consent: false });
       setLocationMatches([]);
-      setPhoto(null); setPhotoPreview(''); setEnhancedPhoto(null); setEnhancedPreview(''); setImageVariant('original'); setEnhancementEligible(false); setQcIssues([]); setQcState('idle'); setQcMsg('');
-      if (fileRef.current) fileRef.current.value = '';
+      setCapture(emptyCapture());
     } catch (err) {
-      if (err instanceof ApiError && err.status === 422) {
-        const body = err.body as { message?: string; qc?: { issue_codes?: string[] } } | undefined;
-        setQcState('fail');
-        setQcIssues(body?.qc?.issue_codes || []);
-        setQcMsg(body?.message || 'Image quality check failed.');
-        setSubmitError('Image quality check failed. Please upload a better photo.');
-      } else {
-        setQcState('idle');
-        setSubmitError(err instanceof Error ? err.message : 'Submission failed.');
+      const body = err instanceof ApiError ? err.body as {code?: string; eye?: string; error?: string; message?: string; qc?: {issue_codes?: string[]}} : undefined;
+      if (body?.code === 'duplicate_eye') {
+        setCapture(prev => ({...prev, confirmed: false}));
       }
+      const message = body?.message || body?.error || (err instanceof Error ? err.message : 'Submission failed.');
+      if (body?.eye === "left" || body?.eye === "right") setEyeError({side: body.eye, message, issues: body.qc?.issue_codes ?? []});
+      setSubmitError(body?.eye ? `${body.eye === 'right' ? 'Right' : 'Left'} eye: ${message}` : message);
     } finally {
       setSubmitting(false);
     }
@@ -303,7 +246,7 @@ export default function HealthWorker() {
 
       {openingCase && <LogoLoader fullscreen label="Opening case details…" />}
       {submitting && <LogoLoader fullscreen labels={[
-        'Securely uploading retinal image…',
+        'Securely uploading retinal images…',
         'Validating file and patient details…',
         'Checking focus, lighting and retinal field…',
         'Preparing the image for the AI model…',
@@ -346,9 +289,13 @@ export default function HealthWorker() {
         {tab === 'new' && (
           <div className="dash-section">
             <div className="dash-section-header">
-              <div><span className="queue-eyebrow">HEALTH WORKER WORKSPACE</span><h1>New screening</h1><p className="queue-subtitle">A few details. One image. A clear next step.</p></div><span className="queue-role-tag">Patient intake</span>
+              <div><span className="queue-eyebrow">HEALTH WORKER WORKSPACE</span><h1>New screening</h1><p className="queue-subtitle">Record the patient’s details and verify each retinal photo.</p></div><span className="queue-role-tag">Patient intake</span>
             </div>
-            <form className="screening-form" onSubmit={handleSubmit}>
+            <form className="screening-form" onSubmit={handleSubmit} onChange={event => {
+              if ((event.target as HTMLElement).closest('.intake-panel:not(.upload-section)')) {
+                setCapture(prev => prev.confirmed ? {...prev, confirmed: false} : prev);
+              }
+            }}>
               <section className="intake-panel" aria-labelledby="patient-details-title">
               <div className="intake-heading"><span>01</span><div><h2 id="patient-details-title">Patient details</h2><p>Fields marked * are required.</p></div><WorkspaceIcon name="patient" /></div>
               <div className="form-grid-2">
@@ -468,69 +415,11 @@ export default function HealthWorker() {
               </section>
               {/* Photo upload */}
               <section className="upload-section intake-panel" aria-labelledby="retinal-image-title">
-                <div className="intake-heading"><span>02</span><div><h2 id="retinal-image-title">Retinal image</h2><p>Upload a clear image for quality checks.</p></div><WorkspaceIcon name="eye" /></div>
-                <label className="dash-label" style={{ marginBottom: '10px' }}>Eye Photo * (JPEG/PNG, max 15 MB)</label>
-                <div
-                  aria-busy={photoDecoding}
-                  role="button" tabIndex={0} aria-label="Upload or replace retinal photo"
-                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }}
-                  className={`upload-drop ${qcState === 'fail' ? 'upload-drop-fail' : qcState === 'pass' ? 'upload-drop-pass' : ''}`}
-                  onClick={() => fileRef.current?.click()}
-                  onDragOver={e => e.preventDefault()}
-                  onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) { const dt = new DataTransfer(); dt.items.add(f); if (fileRef.current) fileRef.current.files = dt.files; handlePhotoChange({ target: fileRef.current! } as ChangeEvent<HTMLInputElement>); } }}
-                >
-                  {photoPreview ? (
-                    <>
-                      {photoDecoding && <LogoLoader label="Preparing image preview…" />}
-                      {enhancedPreview ? <div className="enhancement-compare">
-                        <figure><img src={photoPreview} alt="Immutable original retinal photograph" className={`upload-preview${imageVariant === 'original' ? ' selected' : ''}`} /><figcaption>Original · preserved</figcaption></figure>
-                        <figure><img src={enhancedPreview} alt="Enhanced retinal photograph preview" className={`upload-preview${imageVariant === 'enhanced' ? ' selected' : ''}`} /><figcaption>Enhanced derivative · {imageVariant === 'enhanced' ? 'selected' : 'not selected'}</figcaption></figure>
-                      </div> : <img
-                          src={photoPreview}
-                          alt="Preview"
-                          className="upload-preview"
-                          hidden={photoDecoding}
-                          onLoad={() => setPhotoDecoding(false)}
-                          onError={() => {
-                            setPhotoDecoding(false);
-                            setPhoto(null);
-                            setQcState('fail');
-                            setQcMsg('This image could not be opened. Please choose another file.');
-                          }}
-                        />}
-                    </>
-                  ) : (
-                    <>
-                      <span className="upload-icon"><WorkspaceIcon name="upload" /></span>
-                      <p>Drop your retinal image here</p>
-                      <small>or click to browse · JPEG / PNG · up to 15 MB</small>
-                    </>
-                  )}
-                </div>
-                <input ref={fileRef} type="file" accept="image/jpeg,image/png"
-                  style={{ display: 'none' }} onChange={handlePhotoChange} />
-
-                {qcState !== 'idle' && (
-                  <div className={`qc-status qc-${qcState}`}>
-                    {qcState === 'checking' && '⏳ Checking image quality…'}
-                    {qcState === 'pass' && '✓ Image quality acceptable'}
-                    {qcState === 'fail' && <><strong>⚠ Quality Issue:</strong> {qcMsg}</>}
-                  </div>
-                )}
-                {photo && qcIssues.length === 1 && qcIssues.includes('dark') && !enhancedPreview && <div className="image-choice-actions">
-                  <button type="button" className="button" onClick={enhancePhoto} disabled={enhancing}>{enhancing ? 'Enhancing…' : 'Enhance image'}</button>
-                  <button type="button" className="button" onClick={() => fileRef.current?.click()}>Retake / replace image</button>
-                </div>}
-                {photo && qcState === 'fail' && !(qcIssues.length === 1 && qcIssues.includes('dark')) && <div className="image-choice-actions">
-                  <button type="button" className="button primary" onClick={() => fileRef.current?.click()}>Retake / replace blurry image</button>
-                  <small className="dash-note">Blurry images are not enhanced because missing retinal detail cannot be reconstructed reliably.</small>
-                </div>}
-                {enhancedPreview && <div className="image-choice-actions" aria-label="Choose image used for analysis">
-                  <button type="button" className={`button${imageVariant === 'enhanced' ? ' primary' : ''}`} disabled={!enhancementEligible} onClick={() => { setImageVariant('enhanced'); setQcState(enhancementEligible ? 'pass' : 'fail'); }}>Use enhanced image</button>
-                  <button type="button" className={`button${imageVariant === 'original' ? ' primary' : ''}`} onClick={() => { setImageVariant('original'); setQcState('fail'); setQcMsg('The original image remains underexposed. Enhance it or replace it before submission.'); }}>Use original image</button>
-                  <small className="dash-note">Enhancement is an unvalidated viewing aid. The original remains unchanged and is stored for audit when the derivative is selected.</small>
-                </div>}
-                {photo && <p className="upload-filename">{photo.name} · Click the image to replace</p>}
+                <div className="intake-heading"><span>02</span><div><h2 id="retinal-image-title">Retinal images</h2><p>Use the patient’s right and left, even when facing them.</p></div><WorkspaceIcon name="eye" /></div>
+                <EyeCapture value={capture} error={eyeError} busy={submitting} onChange={next => {
+                  setCapture(next); setSubmitError('');
+                  if (eyeError && (next.mode !== capture.mode || next[eyeError.side] !== capture[eyeError.side])) setEyeError(undefined);
+                }} />
               </section>
 
               <section className="intake-confirmation" aria-label="Consent and submission">
@@ -549,7 +438,7 @@ export default function HealthWorker() {
 
               <div className="form-actions">
                 <button type="submit" id="hw-submit-btn" className="button primary"
-                  disabled={submitting || !form.consent || (Boolean(emailTrimmed) && !form.email_consent) || (Boolean(emailTrimmed) && !emailLooksValid)}>
+                  disabled={submitting || !capture.confirmed || !form.consent || (Boolean(emailTrimmed) && !form.email_consent) || (Boolean(emailTrimmed) && !emailLooksValid)}>
                   {submitting ? 'Submitting & analysing…' : 'Submit & Analyse ↗'}
                 </button>
                 <small className="dash-note">Image-quality checks run on submit. AI results come from the configured trained-model service and require doctor review.</small>

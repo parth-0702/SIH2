@@ -38,6 +38,20 @@ class ModelServiceTest(unittest.TestCase):
         self.assertFalse(result["lesion_aware_grading"])
         self.assertTrue(result["heatmap_bytes"].startswith(b"\x89PNG"))
 
+    def test_temperature_scaling_contract(self):
+        values = [.45, .25, .15, .10, .05]
+        raw = max(values) ** 2 / sum(v ** 2 for v in values)
+        payload = dict(predictedClass=0, confidence=.45, rawConfidence=raw,
+                       classProbabilities=dict(zip("01234", values)), attention=attention_data_url(),
+                       attentionMethod="gradcam", modelVersion="efficientnet-b4:abc", checkpointSha256="abc",
+                       calibrated=True, calibration=dict(dataset="IDRiD", temperature=2, id="a"*64,
+                                                          method="temperature-v1"))
+        self.assertTrue(model_service._validate_prediction(payload)["model_calibrated"])
+        for invalid in [dict(calibrated="false"), dict(rawConfidence=.94), dict(calibration=None),
+                        dict(confidence=.99), dict(predictedClass=3)]:
+            with self.assertRaises(model_service.ModelUnavailableError):
+                model_service._validate_prediction({**payload, **invalid})
+
     def test_rejects_missing_model_provenance_or_fake_explanation(self):
         base = {"predictedClass": 2, "confidence": 0.73, "attention": attention_data_url()}
         with self.assertRaises(model_service.ModelUnavailableError):

@@ -1,0 +1,80 @@
+{
+  "excludedDuplicates": {
+    "train": 11,
+    "test": 1
+  },
+  "method": "temperature-v1",
+  "checkpointSha256": "70c4d541af43cd1f5ad2273abf557b5cea965b43ae0ddd934d97516f98e69e18",
+  "dataset": "IDRiD",
+  "temperatures": [
+    0.9284392298258378,
+    4.273211591905314,
+    1.6511014272846798,
+    2.076650490150801,
+    1.6706134027359958
+  ],
+  "train": {
+    "n": 396,
+    "accuracy": 0.5580808080808081,
+    "meanConfidence": 0.7405736560916082,
+    "ece": 0.1860840135847442,
+    "nll": 1.2367207626933763,
+    "brier": 0.6480750527965391
+  },
+  "cvNllSelection": "5.0",
+  "cv": {
+    "None": {
+      "n": 396,
+      "accuracy": 0.5580808080808081,
+      "meanConfidence": 0.5780735371961949,
+      "ece": 0.06346747578518128,
+      "nll": 1.1166825730936367,
+      "brier": 0.5979457217039107
+    },
+    "100.0": {
+      "n": 396,
+      "accuracy": 0.5580808080808081,
+      "meanConfidence": 0.5851227036885761,
+      "ece": 0.048299810150600496,
+      "nll": 1.0508024848640036,
+      "brier": 0.5532100336762855
+    },
+    "20.0": {
+      "n": 396,
+      "accuracy": 0.5580808080808081,
+      "meanConfidence": 0.5872405760053468,
+      "ece": 0.06599393015147406,
+      "nll": 1.0387010865434128,
+      "brier": 0.5419892174485941
+    },
+    "5.0": {
+      "n": 396,
+      "accuracy": 0.5580808080808081,
+      "meanConfidence": 0.5890019783644338,
+      "ece": 0.06659494811489201,
+      "nll": 1.0379061679090738,
+      "brier": 0.5396961256158853
+    }
+  },
+  "testBefore": {
+    "n": 101,
+    "accuracy": 0.40594059405940597,
+    "meanConfidence": 0.7467590672292946,
+    "ece": 0.36522600219901163,
+    "nll": 1.7492937954110654,
+    "brier": 0.8732921723247361
+  },
+  "testAfter": {
+    "n": 101,
+    "accuracy": 0.40594059405940597,
+    "meanConfidence": 0.5246496822927087,
+    "ece": 0.18470027571578201,
+    "nll": 1.3391603308459465,
+    "brier": 0.6720079032845145
+  },
+  "approved": true,
+  "clinicallyValidated": false,
+  "patientSeparationVerified": false,
+  "scope": "Official image splits after ML quality gate. Ten equal-width top-label bins.",
+  "inputFingerprint": "1adc01495c0cc49814bbd7e3d119db30c23664a03da63c2132762ef87269884e"
+}

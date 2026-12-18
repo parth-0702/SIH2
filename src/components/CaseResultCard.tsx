@@ -1,3 +1,5 @@
+import { ScoreDetails } from './ScoreDetails';
+import { labels, sides } from './EyeCapture';
 import { LoadingImage, type LoadingImageStatus } from './LoadingImage';
 import { LogoLoader } from './LogoLoader';
 import { Link } from 'react-router-dom';
@@ -35,8 +37,19 @@ function maskEmail(email: string): string {
 }
 
 export default function CaseResultCard({
-  c, role, onClose, onPdf, photoUrl, heatmapUrl, originalPhotoUrl, onReview, onForward, onTransfer, onCancelTransfer, onCaseUpdated,
+  c: record, role, onClose, onPdf, photoUrl, heatmapUrl, originalPhotoUrl, onReview, onForward, onTransfer, onCancelTransfer, onCaseUpdated,
 }: Props) {
+  const [chosen, choose] = useState(record.primary_eye);
+  const eye = chosen && record.eyes?.[chosen] ? chosen : record.primary_eye;
+  const c = eye && record.eyes?.[eye]
+    ? {...record, ...record.eyes[eye], urgent: record.urgent, doctor_grade: record.eye_grades?.[eye]}
+    : record;
+  if (eye) {
+    const service = role === 'doctor' ? api.doc : api.hw;
+    photoUrl = service.imageUrl(c.id, 'photo') + '&eye=' + eye;
+    heatmapUrl = service.imageUrl(c.id, 'heatmap') + '&eye=' + eye;
+    originalPhotoUrl = service.imageUrl(c.id, 'original_photo') + '&eye=' + eye;
+  }
   const [cancellingTransfer, setCancellingTransfer] = useState(false);
   const [editingEmail, setEditingEmail] = useState(false);
   const [emailDraft, setEmailDraft] = useState(c.patient_email || '');
@@ -99,7 +112,7 @@ export default function CaseResultCard({
             </div>
           </div>
           <div className="modal-header-right">
-            {urgencyBadge(c.urgent)}
+            {c.urgent && c.severity_priority === false ? <span className="badge badge-urgent">Priority review</span> : urgencyBadge(c.urgent)}
             {statusBadge(c.status)}
             {c.forwarded_at ? (
               <span className="badge badge-forwarded">
@@ -119,6 +132,18 @@ export default function CaseResultCard({
         <p className="dash-alert">{hasRealModelOutput
           ? `AI SCREENING OUTPUT · ${c.model_version ?? 'Model version unavailable'} · Requires doctor review; not a diagnosis.`
           : 'LEGACY PLACEHOLDER OUTPUT. These values are not clinical predictions.'}</p>
+        {eye && <section aria-label="Select retinal image">
+          <div className="image-choice-actions">{sides.map(side => {
+            const scan = record.eyes?.[side];
+            return scan && <button key={side} type="button" aria-pressed={side === eye}
+              className={side === eye ? 'button primary' : 'button'} onClick={() => choose(side)}>
+              {labels[side]} · AI {scan.ai_grade}{scan.uncertainty?.flagged ? ' · Uncertain' : scan.urgent ? ' · Priority' : ''}
+              {record.eye_grades?.[side] != null && ' · Doctor ' + record.eye_grades[side]}
+            </button>;
+          })}</div>
+          {record.missing_eye_reason && <p>Single eye only. {record.missing_eye_reason}</p>}
+          {record.laterality_override && <p>Operator’s label check — {record.laterality_override}</p>}
+        </section>}
         <div className="modal-body">
           <div className="modal-images">
             {c.simulated ? <p>SIMULATED routing case. No photo was acquired and no image quality checks were run.</p> : <>
@@ -143,7 +168,7 @@ export default function CaseResultCard({
                   <span>Check that attention stays inside the retina and overlaps clinically plausible visible findings. Compare the prediction with the original image and doctor assessment.</span>
                 </div>
               </> : <><LoadingImage key={heatmapUrl} src={heatmapUrl} alt="Legacy placeholder heatmap illustration" className="modal-img" /><p>Legacy illustration · Not disease evidence</p></>}</div>}
-              {role === 'doctor' && <Link className="button primary" to={`/doctor/cases/${c.id}/retina`}>Open full-page retinal view ↗</Link>}
+              {role === 'doctor' && <Link className="button primary" to={`/doctor/cases/${c.id}/retina${eye ? '?eye=' + eye : ''}`}>Open full-page retinal view ↗</Link>}
               {role === 'doctor' && <button className="button" onClick={() => setShowHeatmap(!showHeatmap)}>{showHeatmap ? 'Hide' : 'Show'} {hasRealModelOutput ? 'Grad-CAM overlay' : 'legacy illustration'}</button>}
             </>}
           </div>
@@ -155,8 +180,9 @@ export default function CaseResultCard({
               <span className="result-grade-num" style={{ color: gradeColor }}>Grade {c.ai_grade ?? '—'}</span>
               <span className="result-grade-label">{GRADE_LABELS[c.ai_grade ?? 0] ?? '—'}</span>
               {c.ai_confidence !== undefined && (
-                <span className="result-conf">{hasRealModelOutput ? `Model confidence${c.model_calibrated ? '' : ' (uncalibrated)'}` : 'Dummy confidence'}: {confLabel(c.ai_confidence)}</span>
+                <span className="result-conf">{hasRealModelOutput ? `Model confidence${c.model_calibrated ? ' (adjusted)' : ' (uncalibrated)'}` : 'Dummy confidence'}: {confLabel(c.ai_confidence)}</span>
               )}
+              <ScoreDetails score={c} />
               <span className="result-conf">Lesion-aware grading: {c.lesion_aware_grading ? `active (${c.lesion_model_version})` : 'not active; Grad-CAM does not calculate the grade'}</span>
             </div>
 
@@ -375,7 +401,7 @@ export default function CaseResultCard({
               )}
               {role === 'doctor' && c.urgent ? (
                 <a className="button primary call-btn" href={`tel:${c.patient_mobile}`}>
-                  📞 Call Patient (Urgent)
+                  📞 Call Patient {c.severity_priority === false ? '(Review)' : '(Urgent)'}
                 </a>
               ) : null}
             </div>

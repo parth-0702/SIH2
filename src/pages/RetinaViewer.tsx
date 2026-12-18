@@ -1,9 +1,11 @@
 import { LogoLoader } from '../components/LogoLoader';
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, type Case } from '../api';
 
 export default function RetinaViewer() {
+  const [params] = useSearchParams();
+  const eye = params.get('eye');
   const { caseId } = useParams();
   const navigate = useNavigate();
   const [record, setRecord] = useState<Case | null>(null);
@@ -29,10 +31,13 @@ export default function RetinaViewer() {
       try {
         const item = await api.doc.caseDetail(caseId!);
         if (controller.signal.aborted) return;
-        setRecord(item);
+        if (eye && ((eye !== 'right' && eye !== 'left') || !item.eyes?.[eye])) {
+          setError('This eye was not captured.'); return;
+        }
+        setRecord(eye === 'right' || eye === 'left' ? {...item, ...item.eyes?.[eye], urgent: item.urgent, primary_eye: eye} : item);
         if (item.simulated) { setError('This simulated case has no retinal photo.'); return; }
         const token = localStorage.getItem('netra_jwt');
-        const response = await fetch(api.doc.imageUrl(caseId!, 'photo'), {
+        const response = await fetch(api.doc.imageUrl(caseId!, 'photo') + (eye ? '&eye=' + eye : ''), {
           signal: controller.signal, headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
         if (!response.ok) throw new Error('The retinal image is unavailable or you no longer have access to this case.');
@@ -42,7 +47,7 @@ export default function RetinaViewer() {
       } catch (err) { if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'Could not load the retinal image.'); }
     })();
     return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [caseId, attempt]);
+  }, [caseId, attempt, eye]);
   const scale = Math.min(Math.max(1, size.width - 48) / natural.width, Math.max(1, size.height - 48) / natural.height, 1);
   const fit = () => { setZoom(1); stage.current?.scrollTo({ top: 0, left: 0 }); };
   const goBack = () => {
@@ -51,7 +56,7 @@ export default function RetinaViewer() {
   };
   return <main className="retina-inspector">
     <header className="retina-toolbar">
-      <div><button className="retina-back" type="button" onClick={goBack}>← Back to case details</button><h1>{record?.patient_name || 'Retinal image'}</h1><p>{record?.image_enhanced ? `Enhanced derivative used for inference · ${record.enhancement_version ?? 'version unavailable'} · original retained` : 'Original retinal photograph · no colour adjustments'}</p></div>
+      <div><button className="retina-back" type="button" onClick={goBack}>← Back to case details</button><h1>{record?.patient_name || 'Retinal image'} {record?.primary_eye && '· ' + record.primary_eye + ' eye'}</h1><p>{record?.image_enhanced ? `Enhanced derivative used for inference · ${record.enhancement_version ?? 'version unavailable'} · original retained` : 'Original retinal photograph · no colour adjustments'}</p></div>
       <div className="retina-controls" aria-label="Image zoom controls">
         <button disabled={!source || zoom <= 1} onClick={() => setZoom(z => Math.max(1, z - .5))} aria-label="Zoom out">−</button>
         <output aria-live="polite">{Math.round(zoom * 100)}% of fit</output>

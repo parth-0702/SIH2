@@ -52,3 +52,5 @@ scratch/
 
 # Imported comparison archive; recovery copy stays under ignored tmp/
 /SIH2-main.zip
+
+!services/ml/models/robust_efficientnet_b4_dr.calibration.json

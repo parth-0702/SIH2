@@ -53,6 +53,7 @@ def build_classifier() -> nn.Module:
 
 
 from gradcam import explain
+from calibration import load_profile
 from safety import finite, sha256_file
 
 
@@ -141,6 +142,7 @@ class DRInferenceEngine:
         model = model.to(self.device)
         model.eval()
         self.model = model
+        self.calibration = load_profile(self.model_path, checkpoint_hash)
         self.checkpoint_hash = checkpoint_hash
         self.model_version = 'efficientnet-b4:' + self.checkpoint_hash
 
@@ -177,40 +179,37 @@ class DRInferenceEngine:
         with torch.no_grad():
             logits = self.model(tensor_batch)
             finite(logits, 'logits', shape=(1, 5))
-            probabilities = torch.softmax(logits, dim=1).squeeze(0)
-            finite(probabilities, "probabilities", shape=(5,), probability=True, normalized=True)
-
-        # 4. Extract metrics
-        probs_list = probabilities.cpu().tolist()
-        predicted_class_idx = int(torch.argmax(probabilities).item())
-        confidence = float(probs_list[predicted_class_idx])
-
-        # Class probabilities mapping
-        class_probabilities = {
-            str(idx): float(prob)
-            for idx, prob in enumerate(probs_list)
-        }
-
-        # Referable calculation (Classes 2, 3, 4)
-        is_referable = predicted_class_idx in REFERABLE_CLASSES
-        referable_prob = sum(probs_list[cls_idx] for cls_idx in REFERABLE_CLASSES)
-
         return {
-            "predictedClass": predicted_class_idx,
-            "predictedLabel": CLASS_LABELS.get(predicted_class_idx, "Unknown"),
-            "confidence": confidence,
-            "classProbabilities": class_probabilities,
-            "referable": is_referable,
-            "referableProbability": referable_prob,
+            **self.score_logits(logits),
             "imageMetadata": {
                 "originalFormat": pil_image.format if hasattr(pil_image, "format") else "RGB",
                 "originalWidth": pil_image.width,
                 "originalHeight": pil_image.height,
             },
             "disclaimer": "AI prediction is a screening aid and requires doctor review.",
-            "modelVersion": self.model_version,
-            "checkpointSha256": self.checkpoint_hash,
-            "calibrated": False,
+        }
+
+    def score_logits(self, logits):
+        """One scaling path for evaluation, direct inference and Grad-CAM."""
+        finite(logits, 'logits', shape=(1, 5))
+        grade = int(logits[0].argmax().item())
+        profile = self.calibration
+        temperature = profile['temperatures'][grade] if profile else 1.
+        raw = torch.softmax(logits.double(), dim=1)[0]
+        probs = torch.softmax(logits.double() / temperature, dim=1)[0]
+        finite(probs, 'probabilities', shape=(5,), probability=True, normalized=True)
+        values = probs.detach().cpu().tolist()
+        return {
+            "predictedClass": grade, "predictedLabel": CLASS_LABELS[grade],
+            "confidence": values[grade], "rawConfidence": float(raw[grade].item()),
+            "classProbabilities": {str(i): v for i, v in enumerate(values)},
+            "referable": grade in REFERABLE_CLASSES,
+            "referableProbability": sum(values[i] for i in REFERABLE_CLASSES),
+            "modelVersion": self.model_version, "checkpointSha256": self.checkpoint_hash,
+            "calibrated": profile is not None,
+            "calibration": {"method": profile["method"], "temperature": temperature,
+                            "dataset": profile["dataset"], "id": profile["inputFingerprint"]}
+                           if profile else None,
         }
 
 

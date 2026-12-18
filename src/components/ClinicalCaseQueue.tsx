@@ -62,7 +62,7 @@ export default function ClinicalCaseQueue({ cases, loading, onOpen, role = 'doct
       {visible.map(c=><button type="button" key={c.id} className="case-card" onClick={()=>onOpen(c.id)}>
         <div className="case-card-top"><span className="queue-case-id">CASE {c.id.slice(0,8)}</span>
           <span className="queue-flags">
-            {!!c.urgent && <span className="badge badge-urgent">Urgent</span>}
+            {!!c.urgent && <span className="badge badge-urgent">{c.severity_priority === false ? 'Priority review' : 'Urgent'}</span>}
             {!!c.forwarded_at && <span className="badge badge-forwarded" title={c.forward_reason || undefined}>
               {(c.forward_count ?? 1) > 1
                 ? `Forwarded ${c.forward_count} times`
@@ -82,9 +82,10 @@ export default function ClinicalCaseQueue({ cases, loading, onOpen, role = 'doct
             {!!c.simulated && <span className="badge badge-sim">Simulated</span>}
           </span>
         </div>
-        <span className="case-card-name">{c.patient_name}</span>
+        <span className="case-card-name">{c.patient_name}{c.capture_mode && (c.capture_mode === 'both' ? ' · Both eyes' : ' · ' + c.capture_mode + ' eye only')}</span>
         <div className="case-card-meta"><span>{c.patient_place}</span><span>Submitted {formatDate(c.submitted_at)}</span></div>
         <div className="queue-assessment"><span className="queue-label">{c.model_mode === 'trained' ? 'AI screening assessment' : 'Placeholder assessment'}</span>
+          {!!c.uncertain_eyes?.length && <strong>Uncertain prediction · {c.uncertain_eyes.join(' and ')}</strong>}
           {c.ai_grade != null ? <span className={`grade-chip predicted-grade grade-${c.ai_grade}`}>Predicted Grade {c.ai_grade} · {GRADE_LABELS[c.ai_grade] ?? 'Unavailable'}</span> : <span className="queue-confidence">No grade available</span>}
           {c.ai_confidence != null && <span className="queue-confidence">{(c.ai_confidence*100).toFixed(0)}% {c.model_mode === 'trained' ? `${c.model_calibrated ? 'calibrated ' : 'uncalibrated '}confidence` : 'dummy confidence'}</span>}
         </div>

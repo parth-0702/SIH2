@@ -44,9 +44,10 @@ from transfers import (
     compute_expires_at, expire_overdue_transfers, is_transfer_urgent,
     new_transfer_id, to_iso, transfer_summary, utc_now, validate_reason_type,
 )
+from duplicate_eye import same_capture
 from image_qc import check_quality, enhance_dark_image, ENHANCEMENT_VERSION
 from geocoding import GeocodingError, resolve_place_token, search_place, reverse_geocode_place
-from model_service import ModelUnavailableError, predict as model_predict
+from model_service import ImageQualityError, ModelUnavailableError, predict as model_predict
 from pdf_report import build_pdf
 from storage import save_image_to_gridfs, get_image_from_gridfs, delete_case_images
 from patient_api import bp as patient_bp, normalize_email, validate_plan, finalize_case
@@ -70,6 +71,14 @@ app = Flask(__name__)
 app.register_blueprint(patient_bp)
 app.register_blueprint(config_bp)
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES + 1024 * 1024
+
+
+@app.before_request
+def allow_paired_upload():
+    if request.endpoint == "hw_submit":
+        # Two selected photos plus two immutable originals, individually bounded.
+        request.max_content_length = 4 * MAX_UPLOAD_BYTES + 1024 * 1024
+
 report_signer = URLSafeSerializer(SECRET_KEY, salt="netrascreen-public-report-v1")
 
 # Setup CORS with explicit origin whitelist
@@ -377,6 +386,18 @@ def public_report(token):
         "updated_at": item.get("updated_at"),
         "status": status,
         "urgent": bool(item.get("urgent")),
+        "uncertainty": item.get("uncertainty"),
+        "uncertain_eyes": item.get("uncertain_eyes", []),
+        "severity_priority": item.get("severity_priority"),
+        "primary_eye": item.get("primary_eye"),
+        "eye_results": {
+            side: {**{key: scan.get(key) for key in (
+                "ai_grade", "ai_confidence", "image_enhanced", "qc_blur", "qc_brightness",
+                "qc_circle", "qc_message", "model_version", "model_calibrated", "explanation_type", "uncertainty")},
+                "grade_label": GRADE_LABELS.get(scan.get("ai_grade"), "Unknown")}
+            for side, scan in item.get("eyes", {}).items()
+        },
+        "eye_grades": item.get("eye_grades"),
         "ai_grade": item.get("ai_grade"),
         "ai_confidence": item.get("ai_confidence"),
         "grade_label": GRADE_LABELS.get(item.get("ai_grade"), "Unknown"),
@@ -419,8 +440,11 @@ def public_report_image(token):
     file_fields = {"photo": "image_file_id", "heatmap": "heatmap_file_id"}
     if image_type not in file_fields:
         return jsonify({"error": "Image type must be photo or heatmap"}), 400
+    file_id, image_type = _eye_file(case, file_fields[image_type], image_type)
+    if not image_type:
+        return jsonify(error="Eye not found"), 404
     result = get_image_from_gridfs(
-        db, file_id=case.get(file_fields[image_type]), case_id=case["id"], image_type=image_type
+        db, file_id=file_id, case_id=case["id"], image_type=image_type
     )
     if not result:
         return jsonify({"error": "Image not found"}), 404
@@ -447,7 +471,7 @@ def public_report_pdf(token):
     buffer = io.BytesIO()
     build_pdf(item, buffer, photo_bytes=photo_res[0] if photo_res else None,
               heatmap_bytes=heatmap_res[0] if heatmap_res else None,
-              verify_url=report_scan_url(db, case))
+              eye_photos=_report_photos(db, case), verify_url=report_scan_url(db, case))
     response = send_file(buffer, as_attachment=True, download_name=f"netrascreen_{case_id[:8]}.pdf",
                          mimetype="application/pdf")
     response.headers["Cache-Control"] = "private, no-store"
@@ -754,13 +778,12 @@ def case_patient_contact(case_id):
     return jsonify(enrich_case(db, doc_to_dict(updated)))
 
 
-@app.route("/api/hw/submit", methods=["POST"])
-@role_required("health_worker")
-def hw_submit():
+def _prepare_eye(prefix):
+    form = request.form
     # 1. Validate file existence and client MIME
-    if "photo" not in request.files:
+    if prefix + "photo" not in request.files:
         return jsonify({"error": "Eye photo required"}), 400
-    photo = request.files["photo"]
+    photo = request.files[prefix + "photo"]
     if photo.content_type not in ALLOWED_MIME:
         return jsonify({"error": "Only JPEG/PNG accepted"}), 415
 
@@ -768,7 +791,173 @@ def hw_submit():
     if len(photo_bytes) > MAX_UPLOAD_BYTES:
         return jsonify({"error": "File too large (max 15 MB)"}), 413
 
-    # 2. Validate form fields
+    # 3. Check actual image format and dimensions with PIL
+    try:
+        ext, _img_format, _selected_size = _verify_image_bytes(photo_bytes)
+    except ValueError:
+        return jsonify({"error": "Invalid JPEG/PNG or excessive image dimensions. Please retake."}), 415
+
+    # 4. Verify an enhanced derivative against the immutable original. A client
+    # cannot upload an arbitrary edited image and label it as our enhancement.
+    image_variant = form.get(prefix + "image_variant", "original")
+    original_bytes = photo_bytes
+    original_qc = None
+    enhancement_meta = None
+    if image_variant == "enhanced":
+        original_upload = request.files.get(prefix + "original_photo")
+        if original_upload is None or original_upload.content_type not in ALLOWED_MIME:
+            return jsonify({"error": "Original eye photo is required with an enhanced derivative"}), 400
+        original_bytes = original_upload.read()
+        if not original_bytes or len(original_bytes) > MAX_UPLOAD_BYTES:
+            return jsonify({"error": "Invalid original image size"}), 413
+        try:
+            _verify_image_bytes(original_bytes)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 415
+        original_qc = check_quality(original_bytes)
+        blocking = [code for code in original_qc.get("issue_codes", []) if code != "dark"]
+        if "dark" not in original_qc.get("issue_codes", []) or blocking:
+            return jsonify({"error": "Enhancement cannot bypass blur, exposure, or retinal-field failures", "qc": original_qc}), 422
+        try:
+            expected, enhancement_meta = enhance_dark_image(original_bytes)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 415
+        if not hashlib.sha256(expected).digest() == hashlib.sha256(photo_bytes).digest():
+            return jsonify({"error": "Enhanced image does not match the approved deterministic transformation"}), 400
+        with Image.open(io.BytesIO(original_bytes)) as original_image, Image.open(io.BytesIO(photo_bytes)) as enhanced_image:
+            if original_image.size != enhanced_image.size:
+                return jsonify({"error": "Enhanced image geometry must match the original"}), 400
+    elif image_variant != "original":
+        return jsonify({"error": "Image variant must be original or enhanced"}), 400
+
+    # 5. Image quality check using the explicitly selected image.
+    qc = check_quality(photo_bytes)
+    if not qc["passed"]:
+        return jsonify({"error": "image_quality", "message": qc["message"], "qc": qc}), 422
+
+    return {
+        "ext": ext, "photo": photo_bytes, "original": original_bytes,
+        "original_mime": original_upload.content_type if image_variant == "enhanced" else None,
+        "variant": image_variant, "qc": qc, "original_qc": original_qc,
+        "enhancement": enhancement_meta,
+    }
+
+
+def uncertainty_for(pred):
+    """Review flags are operational heuristics, not diagnostic cutoffs."""
+    score = pred["confidence"]
+    raw = pred.get("raw_confidence", score)
+    probs = sorted((pred.get("class_probabilities") or {}).values(), reverse=True)
+    reasons = []
+    if score < MODEL_MIN_CONFIDENCE:
+        reasons.append("very_low_score")
+    elif score < URGENT_CONFIDENCE_THRESHOLD:
+        reasons.append("low_score")
+    if raw < URGENT_CONFIDENCE_THRESHOLD and score >= URGENT_CONFIDENCE_THRESHOLD:
+        reasons.append("low_raw_score")
+    margin = entropy = None
+    if len(probs) == 5:
+        margin = probs[0] - probs[1]
+        entropy = -sum(p * math.log(p) for p in probs if p > 0) / math.log(5)
+        if margin < .12:
+            reasons.append("close_grades")
+        if entropy >= .80:
+            reasons.append("diffuse_probabilities")
+    return {"flagged": bool(reasons), "reasons": reasons, "margin": margin,
+            "normalized_entropy": entropy, "policy": "review-v1"}
+
+
+def _store_eye(db, case_id, side, analysis, now_iso):
+    prefix = side + "_" if side else ""
+    ext, photo_bytes = analysis["ext"], analysis["photo"]
+    original_bytes, image_variant = analysis["original"], analysis["variant"]
+    qc, original_qc = analysis["qc"], analysis["original_qc"]
+    enhancement_meta, pred = analysis["enhancement"], analysis["pred"]
+    grade, confidence = pred["grade"], pred["confidence"]
+    heatmap_bytes = pred["heatmap_bytes"]
+    photo_filename = f"{prefix}{case_id}.{ext}"
+    photo_mime = "image/jpeg" if ext == "jpg" else "image/png"
+
+    photo_file_id = save_image_to_gridfs(
+        db,
+        photo_bytes,
+        filename=photo_filename,
+        content_type=photo_mime,
+        metadata={"case_id": case_id, "type": prefix + "photo", "variant": image_variant},
+    )
+    original_photo_file_id = None
+    if image_variant == "enhanced":
+        original_photo_file_id = save_image_to_gridfs(
+            db, original_bytes, filename=f"{prefix}original_{case_id}", content_type=analysis["original_mime"],
+            metadata={"case_id": case_id, "type": prefix + "original_photo", "immutable": True},
+        )
+    heatmap_file_id = save_image_to_gridfs(
+        db,
+        heatmap_bytes,
+        filename=f"{prefix}hm_{case_id}.png",
+        content_type="image/png",
+        metadata={"case_id": case_id, "type": prefix + "heatmap"},
+    )
+    return {
+        "image_file_id": photo_file_id,
+        "original_image_file_id": original_photo_file_id,
+        "image_variant": image_variant,
+        "image_enhanced": image_variant == "enhanced",
+        "enhancement_version": enhancement_meta["version"] if enhancement_meta else None,
+        "enhancement_metadata": enhancement_meta,
+        "original_qc": original_qc,
+        "enhancement_selected_at": now_iso if image_variant == "enhanced" else None,
+        "heatmap_file_id": heatmap_file_id,
+        "image_path": f"gridfs://{photo_file_id}",
+        "heatmap_path": f"gridfs://{heatmap_file_id}",
+        "qc_blur": qc["blur"],
+        "qc_brightness": qc["brightness"],
+        "qc_circle": qc["circle"],
+        "qc_retina_likeness": qc.get("retina_likeness"),
+        "qc_retina_identity_passed": qc.get("retina_identity_passed"),
+        "qc_passed": 1,
+        "qc_message": qc["message"],
+        "ai_grade": grade,
+        "ai_confidence": confidence,
+        "model_mode": pred["model_mode"],
+        "model_version": pred["model_version"],
+        "class_probabilities": pred.get("class_probabilities"),
+        "explanation_type": pred["explanation_type"],
+        "model_calibrated": pred["model_calibrated"],
+        "raw_confidence": pred.get("raw_confidence", confidence),
+        "calibration": pred.get("calibration"),
+        "uncertainty": analysis["uncertainty"],
+        "lesion_aware_grading": pred.get("lesion_aware_grading", False),
+        "lesion_model_version": pred.get("lesion_model_version"),
+        "urgent": analysis["urgent"],
+        "original_sha256": hashlib.sha256(original_bytes).hexdigest(),
+        "selected_sha256": hashlib.sha256(photo_bytes).hexdigest(),
+    }
+
+
+def _eye_file(case, field, kind):
+    side = request.args.get("eye")
+    if side is None:
+        return case.get(field), kind
+    if side not in ("left", "right") or side not in case.get("eyes", {}):
+        return None, None
+    return case["eyes"][side].get(field), f"{side}_{kind}"
+
+
+def _report_photos(db, case):
+    photos = {}
+    for side, eye in case.get("eyes", {}).items():
+        result = get_image_from_gridfs(db, file_id=eye["image_file_id"], case_id=case["id"],
+                                       image_type=f"{side}_photo")
+        if result:
+            photos[side] = result[0]
+    return photos
+
+
+@app.route("/api/hw/submit", methods=["POST"])
+@role_required("health_worker")
+def hw_submit():
+    # Validate shared patient fields
     form = request.form
     patient_name = form.get("patient_name", "").strip()
     patient_mobile = form.get("patient_mobile", "").strip()
@@ -824,76 +1013,74 @@ def hw_submit():
     patient_longitude = resolved_place["longitude"]
     coordinate_source = "geocoded"
 
-    # 3. Check actual image format and dimensions with PIL
-    try:
-        ext, _img_format, _selected_size = _verify_image_bytes(photo_bytes)
-    except ValueError:
-        return jsonify({"error": "Invalid JPEG/PNG or excessive image dimensions. Please retake."}), 415
+    mode = form.get("capture_mode", "")
+    modes = {"both": ("right", "left"), "right": ("right",), "left": ("left",), "": ("",)}
+    if not mode and any(k in form for k in ("eyes_confirmed", "capture_mode", "missing_eye_reason", "laterality_override")):
+        return jsonify(error="Capture mode required"), 400
+    if mode not in modes:
+        return jsonify(error="Invalid capture mode"), 400
+    sides = modes[mode]
+    missing_reason = form.get("missing_eye_reason", "").strip()
+    override = form.get("laterality_override", "").strip()
+    if mode in ("left", "right") and not 5 <= len(missing_reason) <= 300:
+        return jsonify(error="Explain why the other eye could not be captured (5–300 characters)."), 400
+    if mode and form.get("eyes_confirmed") != "true":
+        return jsonify(error="Confirm the patient and eye labels before submission."), 400
+    allowed = set()
+    conflicts = []
+    for side in sides:
+        prefix = side + "_" if side else ""
+        allowed.add(prefix + "photo")
+        original = prefix + "photo"
+        if form.get(prefix + "image_variant") == "enhanced":
+            original = prefix + "original_photo"
+            allowed.add(original)
+        if side and original in request.files:
+            labels = set(re.split("[^a-z]+", (request.files[original].filename or "").lower()))
+            if labels.intersection({"left", "os"} if side == "right" else {"right", "od"}):
+                conflicts.append(side)
+    if set(request.files) != allowed or any(len(request.files.getlist(k)) != 1 for k in allowed):
+        return jsonify(error="Provide exactly one selected photo per required eye and matching originals."), 400
+    if conflicts and not 5 <= len(override) <= 300:
+        return jsonify(error="Check conflicting eye labels and document the correction.", eye=conflicts[0]), 400
 
-    # 4. Verify an enhanced derivative against the immutable original. A client
-    # cannot upload an arbitrary edited image and label it as our enhancement.
-    image_variant = form.get("image_variant", "original")
-    original_bytes = photo_bytes
-    original_qc = None
-    enhancement_meta = None
-    if image_variant == "enhanced":
-        original_upload = request.files.get("original_photo")
-        if original_upload is None or original_upload.content_type not in ALLOWED_MIME:
-            return jsonify({"error": "Original eye photo is required with an enhanced derivative"}), 400
-        original_bytes = original_upload.read()
-        if not original_bytes or len(original_bytes) > MAX_UPLOAD_BYTES:
-            return jsonify({"error": "Invalid original image size"}), 413
+    analyses = {}
+    for side in sides:
+        result = _prepare_eye(side + "_" if side else "")
+        if isinstance(result, tuple):
+            response, status = result
+            return (jsonify(**response.get_json(), eye=side), status) if side else result
+        analyses[side] = result
+    if mode == "both":
+        left, right = analyses["left"], analyses["right"]
         try:
-            _verify_image_bytes(original_bytes)
-        except ValueError as exc:
-            return jsonify({"error": str(exc)}), 415
-        original_qc = check_quality(original_bytes)
-        blocking = [code for code in original_qc.get("issue_codes", []) if code != "dark"]
-        if "dark" not in original_qc.get("issue_codes", []) or blocking:
-            return jsonify({"error": "Enhancement cannot bypass blur, exposure, or retinal-field failures", "qc": original_qc}), 422
+            duplicate = any(same_capture(a, b)
+                            for a in {left["original"], left["photo"]}
+                            for b in {right["original"], right["photo"]})
+        except (ValueError, OSError):
+            return jsonify(error="Could not compare eye photos. Please replace the files."), 422
+        if duplicate:
+            return jsonify(error="These look like copies of the same photo. Capture each eye separately.",
+                           code="duplicate_eye"), 422
+
+    for side, analysis in analyses.items():
         try:
-            expected, enhancement_meta = enhance_dark_image(original_bytes)
-        except ValueError as exc:
-            return jsonify({"error": str(exc)}), 415
-        if not hashlib.sha256(expected).digest() == hashlib.sha256(photo_bytes).digest():
-            return jsonify({"error": "Enhanced image does not match the approved deterministic transformation"}), 400
-        with Image.open(io.BytesIO(original_bytes)) as original_image, Image.open(io.BytesIO(photo_bytes)) as enhanced_image:
-            if original_image.size != enhanced_image.size:
-                return jsonify({"error": "Enhanced image geometry must match the original"}), 400
-    elif image_variant != "original":
-        return jsonify({"error": "Image variant must be original or enhanced"}), 400
-
-    # 5. Image quality check using the explicitly selected image.
-    qc = check_quality(photo_bytes)
-    if not qc["passed"]:
-        return jsonify({"error": "image_quality", "message": qc["message"], "qc": qc}), 422
-
-    # 6. Trained-model prediction and genuine Grad-CAM generation. Never fall
-    # back to a fabricated grade or explanation when the model is unavailable.
-    try:
-        pred = model_predict(photo_bytes)
-    except ModelUnavailableError as exc:
-        logger.warning("Real model analysis unavailable: %s", exc)
-        return jsonify({"error": "model_unavailable", "message": str(exc)}), 503
-    grade = pred["grade"]
-    confidence = pred["confidence"]
-    if confidence < MODEL_MIN_CONFIDENCE:
-        uncertain_qc = {
-            **qc,
-            "passed": False,
-            "message": (
-                "The image could not be confidently recognized as a gradeable retinal photograph. "
-                "No prediction or case was created. Retake it with a fundus camera."
-            ),
-            "issue_codes": [*qc.get("issue_codes", []), "model_uncertain"],
-        }
-        return jsonify({
-            "error": "image_not_retinal_or_ungradable",
-            "message": uncertain_qc["message"],
-            "qc": uncertain_qc,
-        }), 422
-    heatmap_bytes = pred.get("heatmap_bytes", b"")
-    urgent = is_urgent(grade, confidence)
+            pred = model_predict(analysis["photo"])
+        except ImageQualityError as exc:
+            return jsonify(error="image_quality", message=str(exc), eye=side,
+                           qc={"passed": False, "issue_codes": ["ml_quality"]}), 422
+        except ModelUnavailableError as exc:
+            logger.warning("Real model analysis unavailable: %s", exc)
+            return jsonify(error="model_unavailable", message=str(exc), eye=side), 503
+        uncertainty = uncertainty_for(pred)
+        # A low score on a QC-passing image must not discard the patient.
+        analysis.update(pred=pred, uncertainty=uncertainty,
+                        urgent=is_urgent(pred["grade"], pred["confidence"]) or uncertainty["flagged"])
+    flagged = [side or "scan" for side, a in analyses.items() if a["uncertainty"]["flagged"]]
+    primary = max(sides, key=lambda side: analyses[side]["pred"]["grade"])
+    grade = analyses[primary]["pred"]["grade"]
+    confidence = analyses[primary]["pred"]["confidence"]
+    urgent = any(a["urgent"] for a in analyses.values())
 
     # 7. Assign from the patient's validated case coordinates, not the health
     # worker profile or the free-text village name.
@@ -909,36 +1096,22 @@ def hw_submit():
 
     # 8. Store images in GridFS and create Case document
     case_id = str(uuid.uuid4())
-    photo_filename = f"{case_id}.{ext}"
-    photo_mime = "image/jpeg" if ext == "jpg" else "image/png"
-
+    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
     try:
-        photo_file_id = save_image_to_gridfs(
-            db,
-            photo_bytes,
-            filename=photo_filename,
-            content_type=photo_mime,
-            metadata={"case_id": case_id, "type": "photo", "variant": image_variant},
-        )
-        original_photo_file_id = None
-        if image_variant == "enhanced":
-            original_photo_file_id = save_image_to_gridfs(
-                db, original_bytes, filename=f"original_{case_id}", content_type=original_upload.content_type,
-                metadata={"case_id": case_id, "type": "original_photo", "immutable": True},
-            )
-        heatmap_file_id = save_image_to_gridfs(
-            db,
-            heatmap_bytes,
-            filename=f"hm_{case_id}.png",
-            content_type="image/png",
-            metadata={"case_id": case_id, "type": "heatmap"},
-        )
+        records = {side: _store_eye(db, case_id, side, analysis, now_iso)
+                   for side, analysis in analyses.items()}
     except Exception:
         logger.exception("Failed to store images in GridFS for case %s", case_id)
         delete_case_images(db, case_id)
         return jsonify({"error": "Failed to store image durably. Please try again."}), 500
 
-    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    capture = {}
+    if mode:
+        capture = {"capture_mode": mode, "primary_eye": primary, "eyes": records,
+                   "missing_eye_reason": missing_reason if mode != "both" else "",
+                   "laterality_override": override if conflicts else "",
+                   "laterality_conflicts": conflicts, "eyes_confirmed_at": now_iso,
+                   "eyes_confirmed_by": hw["id"]}
     case_doc = {
         "id": case_id,
         "public_report_access_token": secrets.token_urlsafe(32),
@@ -963,33 +1136,10 @@ def hw_submit():
         "geocoding_display_name": resolved_place["display_name"],
         "patient_age": patient_age,
         "diabetes_duration": diabetes_duration,
-        "image_file_id": photo_file_id,
-        "original_image_file_id": original_photo_file_id,
-        "image_variant": image_variant,
-        "image_enhanced": image_variant == "enhanced",
-        "enhancement_version": enhancement_meta["version"] if enhancement_meta else None,
-        "enhancement_metadata": enhancement_meta,
-        "original_qc": original_qc,
-        "enhancement_selected_at": now_iso if image_variant == "enhanced" else None,
-        "heatmap_file_id": heatmap_file_id,
-        "image_path": f"gridfs://{photo_file_id}",
-        "heatmap_path": f"gridfs://{heatmap_file_id}",
-        "qc_blur": qc["blur"],
-        "qc_brightness": qc["brightness"],
-        "qc_circle": qc["circle"],
-        "qc_retina_likeness": qc.get("retina_likeness"),
-        "qc_retina_identity_passed": qc.get("retina_identity_passed"),
-        "qc_passed": 1,
-        "qc_message": qc["message"],
-        "ai_grade": grade,
-        "ai_confidence": confidence,
-        "model_mode": pred["model_mode"],
-        "model_version": pred["model_version"],
-        "class_probabilities": pred.get("class_probabilities"),
-        "explanation_type": pred["explanation_type"],
-        "model_calibrated": pred["model_calibrated"],
-        "lesion_aware_grading": pred.get("lesion_aware_grading", False),
-        "lesion_model_version": pred.get("lesion_model_version"),
+        **records[primary],
+        "uncertain_eyes": flagged,
+        "severity_priority": grade >= URGENT_GRADE_THRESHOLD,
+        **capture,
         "doctor_grade": None,
         "doctor_note": "",
         "referral_note": "",
@@ -1006,12 +1156,21 @@ def hw_submit():
         log_event(db, case_id, hw["id"], "submitted", f"Grade {grade}, conf {confidence:.2f}")
         log_event(db, case_id, hw["id"], "consent_recorded", "Health worker confirmed patient consent")
         log_event(db, case_id, None, "doctor_assigned", routing_note)
-        if image_variant == "enhanced":
+        if mode:
+            log_event(db, case_id, hw["id"], "eyes_confirmed", f"Capture={mode}; filename conflicts={conflicts}")
+        if any(a["variant"] == "enhanced" for a in analyses.values()):
             log_event(db, case_id, hw["id"], "image_enhanced", f"{ENHANCEMENT_VERSION}; original preserved; selected for inference")
+        if flagged:
+            log_event(db, case_id, None, "uncertainty_review", ", ".join(flagged))
         if urgent:
-            log_event(db, case_id, None, "flagged_urgent", f"Grade={grade}, Conf={confidence:.2f}")
+            log_event(db, case_id, None, "flagged_urgent", ", ".join(
+                f"{side or 'scan'}: Grade={a['pred']['grade']}, Conf={a['pred']['confidence']:.2f}"
+                for side, a in analyses.items() if a["urgent"]))
     except Exception as e:
         logger.error("Failed to insert case document for case %s: %s", case_id, e)
+        # Never leave a submitted case pointing at deleted files after an audit failure.
+        db.cases.delete_one({"id": case_id})
+        db.case_events.delete_many({"case_id": case_id})
         delete_case_images(db, case_id)
         return jsonify({"error": "Database error recording screening case."}), 500
 
@@ -1032,8 +1191,10 @@ def hw_submit():
         notification += " Patient status email queued when SMTP is configured."
     else:
         notification += " No patient email notifications for this case."
-    if urgent:
-        notification = f"⚠ URGENT — {notification}"
+    if grade >= URGENT_GRADE_THRESHOLD:
+        notification = f"Priority grade. {notification}"
+    elif flagged:
+        notification = f"Uncertain model result. Prioritized for doctor review. {notification}"
 
     enriched["notification"] = notification
     enriched["grade_label"] = GRADE_LABELS.get(grade, "Unknown")
@@ -1520,7 +1681,9 @@ def hw_image(case_id):
     file_fields = {"photo": "image_file_id", "heatmap": "heatmap_file_id", "original_photo": "original_image_file_id"}
     if img_type not in file_fields:
         return jsonify({"error": "Image type must be photo, original_photo, or heatmap"}), 400
-    file_id = case.get(file_fields[img_type])
+    file_id, img_type = _eye_file(case, file_fields[img_type], img_type)
+    if not img_type:
+        return jsonify(error="Eye not found"), 404
 
     res = get_image_from_gridfs(db, file_id=file_id, case_id=case_id, image_type=img_type)
     if not res:
@@ -1549,7 +1712,7 @@ def hw_pdf(case_id):
 
     buffer = io.BytesIO()
     build_pdf(cdict, buffer, photo_bytes=photo_bytes, heatmap_bytes=heatmap_bytes,
-              verify_url=report_scan_url(db, case))
+              eye_photos=_report_photos(db, case), verify_url=report_scan_url(db, case))
     return send_file(
         buffer,
         as_attachment=True,
@@ -1773,6 +1936,12 @@ def doc_review(case_id):
 
     action = data.get("action")   # "review" | "refer"
     doctor_grade = data.get("doctor_grade")
+    eye_grades = data.get("eye_grades")
+    if case.get("eyes"):
+        if (not isinstance(eye_grades, dict) or set(eye_grades) != set(case["eyes"])
+                or any(type(x) is not int or not 0 <= x <= 4 for x in eye_grades.values())
+                or doctor_grade != max(eye_grades.values())):
+            return jsonify(error="Grade each submitted eye. The overall grade must be the higher grade."), 400
     doctor_note = str(data.get("doctor_note", "")).strip()
     referral_note = str(data.get("referral_note", "")).strip()
     exercise_overrides = []
@@ -1828,6 +1997,7 @@ def doc_review(case_id):
         {"id": case_id},
         {"$set": {
             "doctor_grade": doctor_grade,
+            **({"eye_grades": eye_grades} if case.get("eyes") else {}),
             "doctor_note": doctor_note,
             "referral_note": referral_note,
             "status": new_status,
@@ -1858,7 +2028,7 @@ def doc_review(case_id):
 
     delivery_status = finalize_case(db, case, g.user["id"], care_plan, suggestion=suggestion,
                                     exercise_assessment=exercise_context,
-                                    review_snapshot={"doctor_grade": doctor_grade, "doctor_note": doctor_note,
+                                    review_snapshot={"doctor_grade": doctor_grade, "eye_grades": eye_grades if case.get("eyes") else None, "doctor_note": doctor_note,
                                         "care_context": care_context,
                                         "referral_note": referral_note, "decision": new_status, "reviewed_at": now_iso})
     if data.get("suggestion_draft_id"):
@@ -1899,7 +2069,9 @@ def doc_image(case_id):
     file_fields = {"photo": "image_file_id", "heatmap": "heatmap_file_id", "original_photo": "original_image_file_id"}
     if img_type not in file_fields:
         return jsonify({"error": "Image type must be photo, original_photo, or heatmap"}), 400
-    file_id = case.get(file_fields[img_type])
+    file_id, img_type = _eye_file(case, file_fields[img_type], img_type)
+    if not img_type:
+        return jsonify(error="Eye not found"), 404
 
     res = get_image_from_gridfs(db, file_id=file_id, case_id=case_id, image_type=img_type)
     if not res:
@@ -1928,7 +2100,7 @@ def doc_pdf(case_id):
 
     buffer = io.BytesIO()
     build_pdf(cdict, buffer, photo_bytes=photo_bytes, heatmap_bytes=heatmap_bytes,
-              verify_url=report_scan_url(db, case))
+              eye_photos=_report_photos(db, case), verify_url=report_scan_url(db, case))
     return send_file(
         buffer,
         as_attachment=True,

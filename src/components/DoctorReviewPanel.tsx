@@ -1,3 +1,7 @@
+import { LoadingImage } from './LoadingImage';
+import { ScoreDetails } from './ScoreDetails';
+import { labels, sides } from './EyeCapture';
+import type { Eye, EyeGrades } from '../api';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, type Case, type AiDraftResponse, type AiDraftOption, type PatientCareContext } from '../api';
 import { GRADE_LABELS } from '../dash-utils';
@@ -53,7 +57,17 @@ interface Props {
 export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCancelTransfer }: Props) {
   const [cancelling, setCancelling] = useState(false);
   const [action, setAction] = useState<'review' | 'refer'>(c.status === 'Referred' ? 'refer' : 'review');
-  const [doctorGrade, setDoctorGrade] = useState<number | ''>(c.doctor_grade ?? '');
+  const [singleGrade, setSingleGrade] = useState<number | ''>(c.doctor_grade ?? '');
+  const [eyeGrades, setEyeGrades] = useState<EyeGrades>(c.eye_grades ?? {});
+  const captured = sides.filter(side => c.eyes?.[side]);
+  const doctorGrade = !captured.length ? singleGrade : captured.every(side => eyeGrades[side] != null)
+    ? Math.max(...captured.map(side => eyeGrades[side]!)) : '';
+  function changeGrade(value: string, side?: Eye) {
+    if (side) setEyeGrades(prev => ({...prev, [side]: value === '' ? undefined : Number(value)}));
+    else setSingleGrade(value === '' ? '' : Number(value));
+    setApproved(false); setDraftStale(true); setExerciseDecisions({});
+    setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none'}));
+  }
   const [note, setNote] = useState(c.doctor_note ?? '');
   const [referralNote, setReferralNote] = useState(c.referral_note ?? '');
   const [plan, setPlan] = useState(() => {
@@ -240,6 +254,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
       const updated = await api.doc.review(c.id, {
         action,
         doctor_grade: doctorGrade === '' ? undefined : doctorGrade,
+        ...(captured.length ? {eye_grades: eyeGrades} : {}),
         doctor_note: note,
         referral_note: referralNote,
         exercise_context: exerciseAssessment,
@@ -295,18 +310,31 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
           <h3 className="review-step-title"><span>1</span> Confirm the assessment</h3>
           <details className="review-note">
             <summary>Screening model details</summary>
-            <p>{c.model_mode === 'trained' ? 'AI screening result' : 'Placeholder result'} · Uncalibrated confidence: {((c.ai_confidence ?? 0) * 100).toFixed(1)}%. This result does not replace your assessment.</p>
+            <p>{c.model_mode === 'trained' ? 'AI screening result' : 'Placeholder result'} · {c.primary_eye && c.primary_eye + ' eye · '}{c.model_calibrated ? 'Adjusted' : 'Uncalibrated'} confidence: {((c.ai_confidence ?? 0) * 100).toFixed(1)}%. This result does not replace your assessment.</p>
           </details>
-          {/* Grade */}
-          <label className="dash-label">
-            Your retinal grade
-            <select required disabled={generating} value={doctorGrade} onChange={e => { setDoctorGrade(e.target.value === '' ? '' : Number(e.target.value)); setApproved(false); setDraftStale(true); setExerciseDecisions({}); setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none'})); }}>
-              <option value="">Select your grade</option>
-              {[0,1,2,3,4].map(g => (
-                <option key={g} value={g}>Grade {g} — {GRADE_LABELS[g]}</option>
-              ))}
-            </select>
-          </label>
+          {!captured.length && <ScoreDetails score={c} />}
+          {c.missing_eye_reason && <p>Only one eye captured. {c.missing_eye_reason}</p>}
+          {c.laterality_override && <p>Operator’s label check — {c.laterality_override}</p>}
+          <div className="eye-grid eye-review">
+            {(captured.length ? captured : [undefined]).map(side => (
+              <div className="eye-slot" key={side ?? 'legacy'}>
+                {side && <>
+                  <strong>{labels[side]} · AI grade {c.eyes?.[side]?.ai_grade}</strong>
+                  <ScoreDetails score={c.eyes?.[side]} />
+                  <LoadingImage src={api.doc.imageUrl(c.id, 'photo') + '&eye=' + side} alt={labels[side]} />
+                </>}
+                <label className="dash-label">
+                  {side ? labels[side] + ' grade' : 'Your retinal grade'}
+                  <select required disabled={generating} value={side ? eyeGrades[side] ?? '' : doctorGrade}
+                    onChange={e => changeGrade(e.target.value, side)}>
+                    <option value="">Select your grade</option>
+                    {[0,1,2,3,4].map(g => <option key={g} value={g}>Grade {g} — {GRADE_LABELS[g]}</option>)}
+                  </select>
+                </label>
+              </div>
+            ))}
+          </div>
+          {captured.length === 2 && <p>Overall grade for the care plan (higher of both eyes) — {doctorGrade === '' ? 'Grade both eyes first' : doctorGrade}</p>}
           {templateNotice && <details className="review-note"><summary>About care-plan templates</summary><p>{templateNotice}</p></details>}
 
           {/* Clinical note */}
@@ -607,7 +635,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
           {/* Call patient — use Boolean so urgent:0 does not render a stray "0" */}
           {c.urgent ? (
             <a href={`tel:${c.patient_mobile}`} className="call-btn-large">
-              📞 Call Patient (URGENT): {c.patient_mobile}
+              📞 Call Patient {c.severity_priority === false ? '(Review)' : '(Urgent)'} {c.patient_mobile}
             </a>
           ) : null}
 
