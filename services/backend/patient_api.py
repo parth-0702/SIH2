@@ -1,7 +1,6 @@
 """Clinician-led patient handoff and narrowly scoped patient API."""
 import datetime as dt
 import hashlib
-import json
 import logging
 import os
 import re
@@ -10,7 +9,7 @@ import smtplib
 import uuid
 from email.message import EmailMessage
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import urlopen
 
 import bcrypt
 from flask import Blueprint, g, jsonify, request
@@ -20,7 +19,7 @@ from auth import make_token, role_required
 from db import doc_to_dict, get_db
 from config_schema import validate_config
 from config_resolver import resolve_patient_config
-from patient_mail import build_patient_mail, onboarding_settings
+from patient_mail import build_patient_mail, onboarding_settings, sendgrid_request
 
 bp = Blueprint("patient", __name__, url_prefix="/api/v1")
 logger = logging.getLogger("netrascreen.patient")
@@ -154,24 +153,7 @@ def _send_mail(email, raw, kind):
         return "delivery_not_configured"
     subject, plain, html = build_patient_mail(raw, kind)
     if api_key:
-        mail = Request(
-            "https://api.sendgrid.com/v3/mail/send",
-            data=json.dumps({
-                "personalizations": [{"to": [{"email": email}]}],
-                "from": {"email": sender},
-                "subject": subject,
-                "content": [
-                    {"type": "text/plain", "value": plain},
-                    {"type": "text/html", "value": html},
-                ],
-                "tracking_settings": {
-                    "click_tracking": {"enable": False, "enable_text": False},
-                    "open_tracking": {"enable": False},
-                },
-            }).encode("utf-8"),
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            method="POST",
-        )
+        mail = sendgrid_request(api_key, sender, email, subject, plain, html)
         try:
             with urlopen(mail, timeout=10) as response:
                 if response.status == 202:

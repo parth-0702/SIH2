@@ -91,12 +91,12 @@ function render(overrides = {}) {
   }));
 }
 
-test('empty metrics show banner and three No data cards', () => {
+test('empty metrics show banner and four No data cards', () => {
   const html = render({ summary: emptySummary });
   assert.match(html, /No patient entries in the last 7 days/);
   assert.match(html, /Follow-up · Not set/);
   const noData = html.match(/No data/g) || [];
-  assert.equal(noData.length, 3);
+  assert.equal(noData.length, 4);
   assert.match(html, /adherence-card-label">Exercise[\s\S]*?adherence-card-count">0/);
   assert.match(html, /adherence-card-label">Glucose[\s\S]*?adherence-card-count">0/);
   assert.match(html, /adherence-card-label">HbA1c[\s\S]*?adherence-card-count">0/);
@@ -107,7 +107,7 @@ test('empty metrics show banner and three No data cards', () => {
 test('default render is collapsed; expandedKey renders full-width panel', () => {
   const collapsed = render({ summary: filledSummary, expandedKey: null });
   assert.match(collapsed, /View entries/);
-  assert.equal((collapsed.match(/View entries/g) || []).length, 3);
+  assert.equal((collapsed.match(/View entries/g) || []).length, 4);
   assert.match(collapsed, /aria-expanded="false"/);
   assert.doesNotMatch(collapsed, /id="adherence-entries-panel"/);
   assert.doesNotMatch(collapsed, /Hide entries|12 reps|110|mg\/dL/);
@@ -130,6 +130,26 @@ test('default render is collapsed; expandedKey renders full-width panel', () => 
   const emptyPanel = render({ summary: filledSummary, expandedKey: 'hba1c' });
   assert.match(emptyPanel, /id="adherence-entries-panel"/);
   assert.match(emptyPanel, /No entries in the last 7 days\./);
+});
+
+test('synced steps populate the summary and show the source of each entry', () => {
+  const summary = {
+    ...emptySummary,
+    patient_entered_observations: {
+      ...emptySummary.patient_entered_observations,
+      steps: [
+        {id: 's1', count: 4250, source: 'health_connect', recorded_at: '2026-10-15T03:00:00Z'},
+        {id: 's2', count: 0, source: 'manual', recorded_at: '2026-10-14T03:00:00Z'},
+      ],
+    },
+  };
+  const html = render({summary, expandedKey: 'steps'});
+  assert.match(html, /adherence-card-label">Steps[\s\S]*?adherence-card-count">4,250/);
+  assert.match(html, /Latest step count/);
+  assert.match(html, /Steps entries/);
+  assert.match(html, /<td>4,250<\/td><td>steps<\/td>[^<]*<td[^>]*>Health Connect/);
+  assert.match(html, /<td>0<\/td><td>steps<\/td>[^<]*<td[^>]*>Manual entry/);
+  assert.doesNotMatch(html, /No patient entries in the last 7 days/);
 });
 
 test('loading state shows visible status and hides metric cards', () => {

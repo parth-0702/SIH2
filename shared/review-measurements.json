@@ -1,0 +1,6 @@
+{
+  "hba1c_percent": { "label": "Lab HbA1c (%)", "min": 1, "max": 30 },
+  "glucose_mg_dl": { "label": "Blood sugar (mg/dL)", "min": 10, "max": 1500 },
+  "bp_systolic": { "label": "Blood pressure: upper number (mmHg)", "min": 40, "max": 300 },
+  "bp_diastolic": { "label": "Blood pressure: lower number (mmHg)", "min": 20, "max": 200 }
+}

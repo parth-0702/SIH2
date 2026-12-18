@@ -11,6 +11,7 @@ import logging
 import math
 import os
 import re
+from pathlib import Path
 
 from care_suggestions import options_for
 from rag_indexer import corpus_version, load_passages, query_index
@@ -67,6 +68,9 @@ All output remains draft-only until the attending physician edits and explicitly
 """
 
 PERSONALIZED_FIELDS = {"nutrition_guidance", "activity_restrictions", "glucose_instructions", "precautions"}
+MEASUREMENT_FIELDS = json.loads(
+    (Path(__file__).resolve().parents[2] / "shared" / "review-measurements.json").read_text(encoding="utf-8")
+)
 
 
 class PatientDraftUnavailable(ValueError):
@@ -90,11 +94,17 @@ def validate_care_context(value):
                 raise ValueError(f"Invalid {key}")
             item = [s.strip() for s in item]
         elif key == "recent_vitals":
-            limits = {"hba1c_percent": (1, 30), "glucose_mg_dl": (10, 1500),
-                      "bp_systolic": (40, 300), "bp_diastolic": (20, 200)}
-            if not isinstance(item, dict) or set(item) - set(limits) or any(
-                    not _finite(v) or not limits[k][0] <= v <= limits[k][1] for k, v in item.items()):
+            if not isinstance(item, dict) or set(item) - set(MEASUREMENT_FIELDS):
                 raise ValueError("Invalid clinician-recorded measurements")
+            # Optional blank fields in older cases represent missing observations.
+            item = {name: value for name, value in item.items() if value is not None and value != ""}
+            for name, value in item.items():
+                field = MEASUREMENT_FIELDS[name]
+                if not _finite(value) or not field["min"] <= value <= field["max"]:
+                    raise ValueError(
+                        f'{field["label"]} must be a number from {field["min"]} to {field["max"]}. '
+                        "Leave it blank if unrecorded."
+                    )
         elif not isinstance(item, str) or len(item) > 200:
             raise ValueError(f"Invalid {key}")
         result[key] = item
