@@ -2,6 +2,7 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
 import type { User, Role } from './api';
 import { api, ApiError } from './api';
+import { forgetOfflineStaff, offlineStaff, rememberOfflineStaff } from './offline-capture';
 
 interface AuthState {
   user: User | null;
@@ -31,19 +32,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const token = localStorage.getItem('netra_jwt');
     if (!token) { setState(s => ({ ...s, loading: false })); return; }
     setState(s => ({ ...s, loading: true, error: '' }));
+    if (!navigator.onLine && window.location.pathname === '/health-worker') {
+      void offlineStaff(token).then(user => {
+        if (token === localStorage.getItem('netra_jwt')) {
+          setState({ user, token, loading: false, error: user ? '' : 'Connect to the internet to open your workspace.' });
+        }
+      });
+      return;
+    }
     api.me()
-      .then(user => setState({ user, token, loading: false, error: '' }))
-      .catch(err => {
+      .then(user => {
+        if (token !== localStorage.getItem('netra_jwt')) return;
+        void rememberOfflineStaff(user, token).catch(() => {});
+        setState({ user, token, loading: false, error: '' });
+      })
+      .catch(async err => {
+        if (token !== localStorage.getItem('netra_jwt')) return;
         if (err instanceof ApiError && err.status === 401) {
+          forgetOfflineStaff();
           localStorage.removeItem('netra_jwt');
           setState({ user: null, token: null, loading: false, error: '' });
         } else {
-          setState(s => ({ ...s, loading: false, error: 'Could not connect to your account. Check the server connection and retry.' }));
+          const user = window.location.pathname === '/health-worker' && err instanceof ApiError &&
+            (err.status === 0 || err.status >= 500) ? await offlineStaff(token) : null;
+          if (token !== localStorage.getItem('netra_jwt')) return;
+          setState({ user, token, loading: false, error: user ? '' : 'Could not connect to your account. Check the server connection and retry.' });
         }
       });
   };
   useEffect(() => {
     const expireSession = () => {
+      forgetOfflineStaff();
       localStorage.removeItem('netra_jwt');
       setState({ user: null, token: null, loading: false, error: '' });
     };
@@ -75,12 +94,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const res = await api.login(username, password, role);
     localStorage.setItem('netra_jwt', res.token);
     const user = await api.me();
+    void rememberOfflineStaff(user, res.token).catch(() => {});
     setState({ user, token: res.token, loading: false, error: '' });
     return res.role;
   };
 
   const logout = async () => {
     await api.logout().catch(() => {});
+    forgetOfflineStaff();
     localStorage.removeItem('netra_jwt');
     setState({ user: null, token: null, loading: false, error: '' });
   };

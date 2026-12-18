@@ -1,7 +1,7 @@
 import { LogoLoader } from '../components/LogoLoader';
 import { Brand } from '../components/Brand';
 import { AccessibilityBar } from '../components/AccessibilityBar';
-import { useState, useEffect, type FormEvent } from 'react';
+import { useState, useEffect, useCallback, useRef, type FormEvent } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth-context';
 import { api, type Case, type Eye, ApiError } from '../api';
@@ -11,10 +11,15 @@ import { WorkspaceIcon } from '../components/WorkspaceIcon';
 import CaseResultCard from '../components/CaseResultCard';
 import ForwardCaseModal from '../components/ForwardCaseModal';
 import HealthWorkerProfile from '../components/HealthWorkerProfile';
-import { EyeCapture, emptyCapture, appendCapture, type Capture } from '../components/EyeCapture';
+import { EyeCapture, emptyCapture, passesOfflineQuality, type Capture } from '../components/EyeCapture';
+
+import {
+  canRetry, deleteCapture, emptyIntake, enableOfflineCapture, offlineEnabled,
+  queuedCaptures, saveCapture, submitCapture, syncCapture, type QueuedCapture,
+} from '../offline-capture';
 
 export default function HealthWorker() {
-  const { user, logout } = useAuth();
+  const { user, token, logout } = useAuth();
   const { t, lang } = useI18n();
   const navigate = useNavigate();
   const isProfile = useLocation().pathname === '/health-worker/profile';
@@ -30,13 +35,7 @@ export default function HealthWorker() {
   const [selectedCase, setSelectedCase] = useState<Case | null>(null);
   const [forwardCase, setForwardCase] = useState<Case | null>(null);
   const [forwardSuccess, setForwardSuccess] = useState('');
-  const [online, setOnline] = useState<boolean>(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
-
-  // Form state
-  const [form, setForm] = useState({
-    patient_name: '', patient_mobile: '', patient_place: '',
-    patient_age: '', diabetes_duration: '', place_token: '', consent: false, patient_email: '', email_consent: false,
-  });
+  const [form, setForm] = useState(emptyIntake);
   const [capture, setCapture] = useState<Capture>(emptyCapture);
   const [eyeError, setEyeError] = useState<{ side: Eye; message: string; issues: string[] }>();
   const [geocoding, setGeocoding] = useState(false);
@@ -46,39 +45,106 @@ export default function HealthWorker() {
   const [submitResult, setSubmitResult] = useState<Case | null>(null);
   const [submitError, setSubmitError] = useState('');
 
-  const refresh = () => {
+  const [online, setOnline] = useState(navigator.onLine);
+  const [offlineReady, setOfflineReady] = useState(() => Boolean(user && offlineEnabled(user.id)));
+  const [preparingOffline, setPreparingOffline] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [pending, setPending] = useState<QueuedCapture[]>([]);
+  const [syncMessage, setSyncMessage] = useState('');
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [editing, setEditing] = useState<QueuedCapture | null>(null);
+  const [submissionId, setSubmissionId] = useState('');
+  const syncing = useRef(false);
+  const owner = user?.id;
+  const refresh = useCallback(() => {
+    if (!navigator.onLine) { setLoading(false); return; }
     api.hw.cases()
-      .then(data => {
-        setHasLoaded(true);
-        setCases(data);
-        setLoadError('');
-        setSelectedCase(current => current ? data.find(c => c.id === current.id) ?? null : null);
-      })
+      .then(data => { setHasLoaded(true); setCases(data); setLoadError(''); setSelectedCase(current => current ? data.find(c => c.id === current.id) ?? null : null); })
       .catch(err => setLoadError(err instanceof Error ? err.message : t.errLoadCases))
       .finally(() => setLoading(false));
-  };
+  }, [t.errLoadCases]);
 
   useEffect(() => {
     refresh();
-    const timer = setInterval(refresh, 15000);
-    return () => clearInterval(timer);
-  }, []);
+    const t = setInterval(refresh, 15000);
+    return () => clearInterval(t);
+  }, [refresh]);
+
+  const reloadQueue = useCallback(async () => {
+    if (owner != null) setPending(await queuedCaptures(owner));
+  }, [owner]);
+
+  const syncPending = useCallback(async () => {
+    if (!offlineReady || owner == null || !token || !navigator.onLine || syncing.current ||
+        localStorage.getItem('netra_jwt') !== token) return;
+    syncing.current = true;
+    const run = async () => {
+      let uploaded = 0;
+      for (const item of await queuedCaptures(owner)) {
+        if (!navigator.onLine || localStorage.getItem('netra_jwt') !== token) break;
+        if (item.issue) continue;
+        try {
+          await syncCapture(item, token);
+          await deleteCapture(item.id);
+          uploaded++;
+        } catch (error) {
+          if (error instanceof ApiError && [401, 403].includes(error.status)) break;
+          if (canRetry(error)) { setSyncMessage('Upload will retry when the server is reachable.'); break; }
+          item.issue = error instanceof Error ? error.message : 'Check this capture before syncing.';
+          await saveCapture(item);
+        }
+      }
+      if (uploaded) {
+        setSyncMessage(`${uploaded} ${uploaded === 1 ? 'capture synced' : 'captures synced'}.`);
+        refresh();
+      }
+    };
+    setSyncBusy(true);
+    try {
+      if (navigator.locks) await navigator.locks.request('netra-capture-sync-' + owner, run);
+      else await run();
+      await reloadQueue();
+    } catch {
+      setSyncMessage('Could not access the offline queue. Try again from this browser.');
+    } finally {
+      setSyncBusy(false);
+      syncing.current = false;
+    }
+  }, [offlineReady, owner, token, refresh, reloadQueue]);
 
   useEffect(() => {
-    const handleOnline = () => {
-      setOnline(true);
-      refresh();
-    };
-    const handleOffline = () => {
-      setOnline(false);
-    };
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
+    const disconnected = () => { setOnline(false); setTab('new'); };
+    const connected = () => { setOnline(true); refresh(); void syncPending(); };
+    window.addEventListener('offline', disconnected);
+    window.addEventListener('online', connected);
+    if (!navigator.onLine) disconnected();
+    if (offlineReady) {
+      void reloadQueue().catch(() => setSyncMessage('Could not open the offline queue.'));
+      void syncPending();
+    }
+    const timer = window.setInterval(() => void syncPending(), 30000);
     return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('offline', disconnected);
+      window.removeEventListener('online', connected);
+      window.clearInterval(timer);
     };
-  }, []);
+  }, [offlineReady, refresh, reloadQueue, syncPending]);
+
+  const prepareOffline = async () => {
+    if (!user) return;
+    setPreparingOffline(true);
+    setSyncMessage('');
+    try {
+      await enableOfflineCapture(user);
+      setOfflineReady(true);
+      setSetupOpen(false);
+      setSyncMessage('Ready for offline capture.');
+    } catch (error) {
+      setSyncMessage(error instanceof Error ? error.message : 'Offline setup failed.');
+    } finally {
+      setPreparingOffline(false);
+    }
+  };
 
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {
@@ -159,8 +225,11 @@ export default function HealthWorker() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    const saveForSync = !navigator.onLine ||
+      (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'queue';
     if (!form.consent) { setSubmitError(t.errConsentRequired); return; }
-    if (!form.place_token) { setSubmitError(t.errPlaceRequired); return; }
+    if (saveForSync && !offlineReady) { setSubmitError('Enable offline capture while connected first.'); return; }
+    if (!saveForSync && !form.place_token) { setSubmitError(t.errPlaceRequired); return; }
     if (emailTrimmed && (emailHasBreaks || !emailLooksValid)) {
       setSubmitError(t.errEmailInvalid);
       return;
@@ -169,28 +238,46 @@ export default function HealthWorker() {
       setSubmitError(t.errEmailConsentRequired);
       return;
     }
-    if (!navigator.onLine) {
-      setSubmitError(t.offlineBanner);
-      return;
-    }
-    setEyeError(undefined);
-    setSubmitting(true);
-    setSubmitError('');
-    setSubmitResult(null);
+    if (owner == null) return;
+    const id = editing?.id || submissionId || Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      byte => byte.toString(16).padStart(2, '0')).join('');
+    setSubmissionId(id);
+    const item: QueuedCapture = {id, owner, form, capture, createdAt: editing?.createdAt ?? Date.now()};
+    const resetForm = () => {
+      setForm(emptyIntake);
+      setLocationMatches([]);
+      setCapture(emptyCapture());
+      setEditing(null);
+      setSubmissionId('');
+    };
+    const queue = async () => {
+      if (!passesOfflineQuality(capture)) {
+        throw new Error('Retake any photos that failed the on-device quality checks before saving offline.');
+      }
+      await saveCapture(item);
+      resetForm();
+      setSyncMessage('Capture saved on this device. It will upload when the server is reachable.');
+      await reloadQueue();
+      if (navigator.onLine && saveForSync) void syncPending();
+    };
+    setEyeError(undefined); setSubmitting(true); setSubmitError(''); setSubmitResult(null);
     try {
-      const fd = new FormData();
-      Object.entries(form).forEach(([k, v]) => fd.append(k, String(v)));
-      fd.set('patient_email_consent', String(form.email_consent));
-      appendCapture(fd, capture);
-      const result = await api.hw.submit(fd);
+      if (saveForSync) { await queue(); return; }
+      const result = await submitCapture(item);
+      if (editing) {
+        await deleteCapture(editing.id);
+        await reloadQueue();
+      }
       setSubmitResult(result);
       setSelectedCase(result);
       setTab('cases');
       refresh();
-      setForm({ patient_name: '', patient_mobile: '', patient_place: '', patient_age: '', diabetes_duration: '', place_token: '', consent: false, patient_email: '', email_consent: false });
-      setLocationMatches([]);
-      setCapture(emptyCapture());
+      resetForm();
     } catch (err) {
+      if (offlineReady && canRetry(err)) {
+        try { await queue(); return; }
+        catch (error) { err = error; }
+      }
       const body = err instanceof ApiError ? err.body as { code?: string; eye?: string; error?: string; message?: string; qc?: { issue_codes?: string[] } } : undefined;
       if (body?.code === 'duplicate_eye') {
         setCapture(prev => ({ ...prev, confirmed: false }));
@@ -294,14 +381,40 @@ export default function HealthWorker() {
       <main id="hw-main" className="dash-main" tabIndex={-1}>
         <AccessibilityBar />
 
-        {!online && (
-          <div className="r5-offline-banner" role="alert">
-            <span>{t.offlineBanner}</span>
-          </div>
-        )}
-
         <p className="dash-alert" role="note">{t.workspaceAlert}</p>
-        {loadError && <p className="dash-error" role="alert">{loadError}</p>}
+        {online && loadError && <p className="dash-error" role="alert">{loadError}</p>}
+        {!isProfile && <section className="intake-panel" aria-label="Offline capture">
+          <h2>Offline capture</h2>
+          <p>{!online ? 'You’re offline.' : offlineReady ? 'Ready for offline capture.' : 'Set up this browser to capture and check images offline.'}</p>
+          <button className="button" type="button" disabled={!online || preparingOffline} onClick={() => setSetupOpen(true)}>
+            {offlineReady ? 'Refresh offline files' : 'Enable offline capture'}
+          </button>
+          {setupOpen && <dialog open aria-labelledby="offline-setup-title" className="intake-panel" style={{position:'relative', margin:'12px 0'}}>
+            <h3 id="offline-setup-title">Enable offline capture on this device</h3>
+            <p>Download the capture screen and image-quality checks. Pending screenings stay in this browser until uploaded.</p>
+            <button type="button" className="button primary" disabled={preparingOffline || !online} onClick={() => void prepareOffline()}>
+              {preparingOffline ? 'Downloading…' : 'Download offline files'}
+            </button>{' '}
+            <button type="button" className="button" disabled={preparingOffline} onClick={() => setSetupOpen(false)}>Cancel</button>
+          </dialog>}
+          {syncMessage && <p role="status">{syncMessage}</p>}
+          {pending.length > 0 && <>
+            <h3>Saved captures ({pending.length})</h3>
+            <ul>{pending.map(item => <li key={item.id}>
+              <strong>{item.form.screening_patient_id}</strong> · {item.issue ? 'Needs attention' : 'Pending sync'}
+              {item.issue && <><p>{item.issue}</p>
+                <button type="button" className="button" disabled={submitting || syncBusy || !!editing}
+                  onClick={() => {
+                    setEditing(item); setForm(item.form); setCapture({...item.capture, confirmed: false});
+                    setLocationMatches([]); setSubmitError(''); setEyeError(undefined); setTab('new');
+                  }}>Review capture</button>
+              </>}
+            </li>)}</ul>
+            <button type="button" className="button" disabled={!online || syncBusy} onClick={() => void syncPending()}>
+              {syncBusy ? 'Syncing…' : 'Sync now'}
+            </button>
+          </>}
+        </section>}
 
         {isProfile ? (
           <HealthWorkerProfile />
@@ -372,6 +485,12 @@ export default function HealthWorker() {
                     </div>
                     <div className="form-grid-2">
                       <label className="dash-label">
+                        Pseudonymous Patient ID *
+                        <input type="text" required minLength={3} maxLength={40} pattern={String.raw`[A-Za-z0-9][A-Za-z0-9_\x2d]{2,39}`}
+                          value={form.screening_patient_id} onChange={e => setForm(f => ({...f, screening_patient_id: e.target.value}))} />
+                        <small className="field-hint">Use an assigned code, without a name or phone number.</small>
+                      </label>
+                      <label className="dash-label">
                         {t.patientName}
                         <input
                           type="text"
@@ -438,7 +557,7 @@ export default function HealthWorker() {
                             className="button"
                             title={t.useCurrentLocation}
                             onClick={handleUseCurrentLocation}
-                            disabled={detectingLocation || geocoding}
+                            disabled={!online || detectingLocation || geocoding}
                           >
                             {detectingLocation ? `📍 ${t.detectingLocation}` : `📍 ${t.useCurrentLocation}`}
                           </button>
@@ -461,6 +580,8 @@ export default function HealthWorker() {
                         <input
                           type="number"
                           min="0"
+                          max={form.patient_age || 120}
+                          required
                           inputMode="numeric"
                           value={form.diabetes_duration}
                           onChange={e => setForm(f => ({ ...f, diabetes_duration: e.target.value }))}
@@ -473,12 +594,13 @@ export default function HealthWorker() {
                         type="button"
                         className="button"
                         onClick={findPatientPlace}
-                        disabled={geocoding || detectingLocation}
+                        disabled={!online || geocoding || detectingLocation}
                       >
                         {geocoding ? t.findingVillage : `🔍 ${t.findVillageBtn}`}
                       </button>
                     </div>
 
+                    {!online && <p className="dash-note">Enter the village name. The app will look it up when syncing.</p>}
                     {locationMatches.length > 0 && (
                       <div className="place-matches" role="group" aria-label={t.selectMatchingLocation}>
                         <strong>{t.selectMatchingLocation}</strong>
@@ -521,6 +643,7 @@ export default function HealthWorker() {
                       value={capture}
                       error={eyeError}
                       busy={submitting}
+                      offline={!online}
                       onChange={next => {
                         setCapture(next);
                         setSubmitError('');
@@ -551,12 +674,21 @@ export default function HealthWorker() {
                       <button
                         type="submit"
                         id="hw-submit-btn"
+                        value={online ? 'upload' : 'queue'}
                         className="button primary"
                         disabled={submitting || !capture.confirmed || !form.consent || (Boolean(emailTrimmed) && !form.email_consent) || (Boolean(emailTrimmed) && !emailLooksValid)}
                       >
-                        {submitting ? t.submittingBtn : t.submitBtn}
+                        {submitting ? t.submittingBtn : online ? t.submitBtn : 'Save for sync'}
                       </button>
-                      <small className="dash-note">{t.submitNote}</small>
+                      {online && offlineReady && <button type="submit" className="button" value="queue"
+                        disabled={submitting || !capture.confirmed || !form.consent || (Boolean(emailTrimmed) && !form.email_consent) || (Boolean(emailTrimmed) && !emailLooksValid)}>
+                        Save for sync
+                      </button>}
+                      {editing && <button type="button" className="button" onClick={() => {
+                        setEditing(null); setForm(emptyIntake); setCapture(emptyCapture()); setSubmissionId('');
+                        setLocationMatches([]); setSubmitError(''); setEyeError(undefined);
+                      }}>Close queued capture</button>}
+                      <small className="dash-note">Capture quality is checked on this device. Grading and doctor review happen after upload.</small>
                     </div>
                   </section>
                 </form>

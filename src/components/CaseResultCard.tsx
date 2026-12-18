@@ -145,6 +145,7 @@ export default function CaseResultCard({
           <div>
             <h2 className="modal-title">{c.patient_name}</h2>
             <div className="modal-meta">
+              {c.screening_patient_id && <>{c.screening_patient_id} · </>}
               {c.patient_place} · {isHw ? t.ageMeta(c.patient_age) : `Age ${c.patient_age}`} · {formatLocalDate(c.submitted_at)}
             </div>
           </div>

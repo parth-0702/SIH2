@@ -5,12 +5,14 @@ import './eyes.css';
 
 export const sides: Eye[] = ['right', 'left'];
 export const labels = { right: 'Right eye (OD)', left: 'Left eye (OS)' };
-type Shot = { file: File; enhanced?: File; useEnhanced?: boolean };
+type Shot = { file: File; qualityIssues?: string[]; enhanced?: File; useEnhanced?: boolean };
 export type Capture = Partial<Record<Eye, Shot>> & {
   mode: Eye | 'both'; reason: string; override: string; confirmed: boolean;
 };
 export const emptyCapture = (): Capture => ({ mode: 'both', reason: '', override: '', confirmed: false });
 const active = (c: Capture) => sides.filter(side => c.mode === 'both' || c.mode === side);
+
+export const passesOfflineQuality = (c: Capture) => active(c).every(side => c[side]?.qualityIssues?.length === 0);
 
 function conflict(side: Eye, file?: File) {
   return file?.name.toLowerCase().split(/[^a-z]+/).some(word =>
@@ -34,16 +36,17 @@ export function appendCapture(fd: FormData, c: Capture) {
 }
 
 // Local feedback only. The API independently compares the original and selected images.
-async function samplePixels(file: File) {
+async function samplePixels(file: File, checkQuality = false) {
   const image = await createImageBitmap(file);
   try {
+    const qualityIssues = checkQuality ? (await import('../capture-quality')).assessCapture(image) : undefined;
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 128;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(image, 0, 0, 128, 128);
-    return ctx.getImageData(0, 0, 128, 128).data;
+    return {pixels: ctx.getImageData(0, 0, 128, 128).data, qualityIssues};
   } finally { image.close(); }
 }
 
@@ -73,10 +76,11 @@ type Props = {
   value: Capture;
   onChange: (c: Capture) => void;
   busy: boolean;
+  offline?: boolean;
   error?: { side: string; message: string; issues: string[] };
 };
 
-export function EyeCapture({ value: c, onChange, busy, error }: Props) {
+export function EyeCapture({ value: c, onChange, busy, offline, error }: Props) {
   const { t } = useI18n();
   const [working, setWorking] = useState<Eye>();
   const [issue, setIssue] = useState('');
@@ -98,13 +102,14 @@ export function EyeCapture({ value: c, onChange, busy, error }: Props) {
       if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 15 * 1024 * 1024) {
         throw new Error(t.errFileFormat);
       }
-      const pixels = await samplePixels(file);
+      const sample = await samplePixels(file, true);
+      if (!sample?.qualityIssues) throw new Error(t.errCannotOpenImage);
       const other = c[side === 'right' ? 'left' : 'right']?.file;
       const previous = other && await samplePixels(other);
-      if (pixels && previous && samePreview(pixels, previous)) {
+      if (previous && samePreview(sample.pixels, previous.pixels)) {
         throw new Error(t.errDuplicateEye);
       }
-      update({ [side]: { file }, override: '' });
+      update({ [side]: { file, qualityIssues: sample.qualityIssues }, override: '' });
     } catch (e) {
       update({ [side]: undefined, override: '' });
       setIssue(`${sideLabels[side]} — ${e instanceof Error && !(e instanceof DOMException) ? e.message : t.errCannotOpenImage}`);
@@ -121,7 +126,7 @@ export function EyeCapture({ value: c, onChange, busy, error }: Props) {
         throw new Error(`${result.enhancedQc.message} ${t.errRetakeSuffix}`);
       }
       const blob = await (await fetch(result.image)).blob();
-      update({ [side]: { file: shot.file, enhanced: new File([blob], 'enhanced.png', { type: 'image/png' }), useEnhanced: true } });
+      update({ [side]: { ...shot, enhanced: new File([blob], 'enhanced.png', { type: 'image/png' }), useEnhanced: true } });
     } catch (e) {
       setIssue(e instanceof Error ? e.message : t.errEnhanceFailed);
     } finally { setWorking(undefined); }
@@ -196,11 +201,16 @@ export function EyeCapture({ value: c, onChange, busy, error }: Props) {
                 />
               </label>
 
+              {shot?.qualityIssues && <div aria-live="polite">
+                {shot.qualityIssues.length ? <ul className="dash-error">
+                  {shot.qualityIssues.map(message => <li key={message}>{message}</li>)}
+                </ul> : <p>Passes on-device focus, lighting and field checks.</p>}
+              </div>}
               {error?.side === side && (
                 <p className="dash-error" role="alert">{error.message}</p>
               )}
 
-              {shot && error?.side === side && error.issues.join() === 'dark' && (
+              {!offline && shot && error?.side === side && error.issues.join() === 'dark' && (
                 <button type="button" className="button" onClick={() => enhance(side, shot)}>
                   {t.enhanceImage}
                 </button>

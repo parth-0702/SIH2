@@ -1,6 +1,79 @@
-import { defineConfig, loadEnv } from 'vite';
+import { build, defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+
+const buildOptions = { rollupOptions: { output: {
+  onlyExplicitManualChunks: true,
+  manualChunks: { react: ['react', 'react-dom', 'react/jsx-runtime'], three: ['three'], fiber: ['@react-three/fiber'], motion: ['gsap'], router: ['react-router-dom'] },
+} } };
+
+function offlineManifest(): Plugin {
+  return {
+    name: 'offline-capture-assets',
+    apply: 'build',
+    generateBundle(_, bundle) {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'capture-assets.json',
+        source: JSON.stringify({
+          shell: '/index.html',
+          assets: Object.keys(bundle).filter(name => /\.(js|css)$/.test(name)),
+        }),
+      });
+    },
+  };
+}
+
+function offlineDevSnapshot(mode: string): Plugin {
+  return {
+    name: 'offline-capture-dev-snapshot',
+    configureServer(server) {
+      const files = new Map<string, string | Uint8Array>();
+      let building: Promise<void> | undefined;
+      async function snapshot() {
+        const result = await build({
+          configFile: false,
+          root: server.config.root,
+          mode,
+          publicDir: false,
+          plugins: [react(), tailwindcss(), offlineManifest()],
+          build: {...buildOptions, write: false},
+        });
+        if (!('output' in result)) throw new Error('Expected a single offline capture bundle.');
+        for (const item of result.output) {
+          files.set('/' + item.fileName, item.type === 'chunk' ? item.code : item.source);
+        }
+        const shell = files.get('/index.html');
+        const manifest = files.get('/capture-assets.json');
+        if (!shell || typeof manifest !== 'string') throw new Error('Offline capture files were not generated.');
+        files.set('/capture-shell.html', shell);
+        files.set('/capture-assets.json', JSON.stringify({...JSON.parse(manifest), shell: '/capture-shell.html'}));
+      }
+      server.middlewares.use(async (request, response, next) => {
+        const path = (request as typeof request & {url?: string}).url?.split('?')[0] ?? '';
+        if (path === '/capture-assets.json') {
+          try {
+            building ??= snapshot().finally(() => { building = undefined; });
+            await building;
+          } catch (error) {
+            server.config.logger.error(String(error));
+            response.statusCode = 503;
+            response.end();
+            return;
+          }
+        }
+        if (path !== '/index.html' && files.has(path)) {
+          const mime = path.endsWith('.html') ? 'text/html' : path.endsWith('.css') ? 'text/css'
+            : path.endsWith('.json') ? 'application/json' : 'text/javascript';
+          response.setHeader('Content-Type', mime);
+          response.setHeader('Cache-Control', 'no-store');
+          response.end(files.get(path));
+        } else next();
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
   const apiTarget = env.VITE_API_TARGET || 'http://127.0.0.1:5001';
@@ -25,12 +98,9 @@ export default defineConfig(({ mode }) => {
     },
   };
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), offlineManifest(), offlineDevSnapshot(mode)],
     server: { host: '0.0.0.0', port: 5174, strictPort: true, proxy },
     preview: { proxy },
-    build: { rollupOptions: { output: {
-      onlyExplicitManualChunks: true,
-      manualChunks: { react: ['react', 'react-dom', 'react/jsx-runtime'], three: ['three'], fiber: ['@react-three/fiber'], motion: ['gsap'], router: ['react-router-dom'] },
-    } } },
+    build: buildOptions,
   };
 });

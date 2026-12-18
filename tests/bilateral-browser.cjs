@@ -6,7 +6,7 @@ const {preview}=require('vite');
 
  let browser;
  try{
- browser=await chromium.launch({channel:'msedge',headless:true});
+ browser=await chromium.launch({channel:process.env.NETRA_TEST_BROWSER || 'msedge',headless:true});
  const page=await browser.newPage({viewport:{width:1200,height:900}});
  page.setDefaultTimeout(15000);
  const errors=[]; page.on('pageerror',err=>errors.push(err.message));
@@ -22,12 +22,14 @@ const {preview}=require('vite');
  });
  await page.goto('http://127.0.0.1:5186/health-worker',{waitUntil:'domcontentloaded'});
  await page.getByRole('button',{name:/New screening/i}).first().click();
+ await page.getByLabel('Pseudonymous Patient ID').fill('PHC-001');
  await page.getByLabel('Patient Name').fill('Test');
  await page.getByLabel('Mobile Number').fill('1234567890');
  await page.getByLabel('Place / Village').fill('Test village');
  await page.getByLabel('Age *',{exact:true}).fill('40');
+ await page.getByLabel('Diabetes Duration').fill('5');
  await page.getByRole('button',{name:/Find village location/i}).click();
- await page.getByRole('group',{name:/Matching patient locations/i}).getByRole('button').first().click();
+ await page.getByRole('group',{name:/Select the matching location/i}).getByRole('button').first().click();
  const files=page.locator('.eye-slot input[type=file]:not([capture])');
  const right='docs/audit-assets/non_referable-original.png',left='docs/audit-assets/referable-original.png';
  await files.nth(0).setInputFiles(right);

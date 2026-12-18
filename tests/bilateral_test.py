@@ -116,6 +116,21 @@ class BilateralTest(unittest.TestCase):
             self.assertEqual(result.json["code"], "duplicate_eye")
         self.assertEqual(self.db.fs.files.count_documents({}), 0)
 
+    def test_screening_retry_returns_the_original_case(self):
+        fields = dict(submission_id="685fcdee-c8cc-4d86-b7bb-eec6c7502b54",
+                      screening_patient_id="PHC-001", diabetes_duration="7")
+        result = self.submit(**fields)
+        self.assertEqual(result.status_code, 201, result.data)
+        self.assertEqual(result.json["screening_patient_id"], "PHC-001")
+        self.assertEqual(result.json["diabetes_duration"], 7)
+        self.assertNotIn("patient_id", result.json)
+        with patch.object(server, "resolve_place_token", side_effect=ValueError("Expired token")):
+            replay = self.submit(**fields)
+        self.assertEqual(replay.status_code, 200, replay.data)
+        self.assertEqual(replay.json["id"], result.json["id"])
+        self.assertEqual(self.db.cases.count_documents({}), 1)
+        self.assertEqual(self.db.fs.files.count_documents({}), 4)
+
     def test_labels_and_single_eye(self):
         self.assertEqual(self.submit(eyes_confirmed="false").status_code, 400)
         files = {"left_photo": (LEFT, "patient_OD.png")}

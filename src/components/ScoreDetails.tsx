@@ -7,7 +7,7 @@ export function ScoreDetails({ score }: { score?: ScoreInfo & { ai_confidence?: 
   if (!u) return null;
   return <div className="score-details">
     {u.flagged && <p role="note"><strong>Uncertain prediction. Review independently.</strong>
-      <br />{u.reasons.map(r => reasons[r] ?? r).join('. ')}.</p>}
+      <br />{u.reasons.map(r => t.scoreReasons[r] ?? r).join('. ')}.</p>}
     <details>
       <summary>How certain is the model?</summary>
       <p>{score.model_calibrated ? 'IDRiD temperature scaling' : 'Model score'}

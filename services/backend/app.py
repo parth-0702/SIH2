@@ -21,6 +21,7 @@ from flask import Flask, request, jsonify, send_file, g
 from flask_cors import CORS
 import bcrypt
 from itsdangerous import BadSignature, URLSafeSerializer
+from pymongo.errors import DuplicateKeyError
 
 backend_dir = str(Path(__file__).resolve().parent)
 if sys.path[0] != backend_dir:
@@ -959,6 +960,21 @@ def _report_photos(db, case):
 def hw_submit():
     # Validate shared patient fields
     form = request.form
+    hw = g.user
+    submission_id = form.get("submission_id", "")
+    submission_key = None
+    if submission_id:
+        try:
+            submission_uuid = str(uuid.UUID(submission_id))
+        except ValueError:
+            return jsonify(error="Invalid screening submission ID."), 400
+        submission_key = f"screening:{hw['id']}:{submission_uuid}"
+        existing = get_db().cases.find_one({"_id": submission_key})
+        if existing:
+            return jsonify(enrich_case(get_db(), doc_to_dict(existing)))
+    screening_patient_id = form.get("screening_patient_id", "").strip()
+    if (screening_patient_id or submission_id) and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{2,39}", screening_patient_id):
+        return jsonify(error="Enter a pseudonymous patient ID with 3–40 letters, numbers, hyphens or underscores."), 400
     patient_name = form.get("patient_name", "").strip()
     patient_mobile = form.get("patient_mobile", "").strip()
     patient_place = form.get("patient_place", "").strip()
@@ -1008,7 +1024,8 @@ def hw_submit():
     try:
         resolved_place = resolve_place_token(form.get("place_token", ""), patient_place)
     except (ValueError, KeyError, TypeError):
-        return jsonify({"error": "Select a verified match for the entered place / village before submitting."}), 400
+        return jsonify(error="Select a verified match for the entered place / village before submitting.",
+                       code="place_verification_required"), 400
     patient_latitude = resolved_place["latitude"]
     patient_longitude = resolved_place["longitude"]
     coordinate_source = "geocoded"
@@ -1084,8 +1101,6 @@ def hw_submit():
 
     # 7. Assign from the patient's validated case coordinates, not the health
     # worker profile or the free-text village name.
-    hw = g.user
-
     db = get_db()
     try:
         doctor_id, routing_note, routing_details = assign_doctor(
@@ -1136,6 +1151,7 @@ def hw_submit():
         "geocoding_display_name": resolved_place["display_name"],
         "patient_age": patient_age,
         "diabetes_duration": diabetes_duration,
+        **({"screening_patient_id": screening_patient_id} if screening_patient_id else {}),
         **records[primary],
         "uncertain_eyes": flagged,
         "severity_priority": grade >= URGENT_GRADE_THRESHOLD,
@@ -1151,8 +1167,22 @@ def hw_submit():
         "updated_at": now_iso,
     }
 
+    if submission_key:
+        case_doc["_id"] = submission_key
     try:
         db.cases.insert_one(case_doc)
+    except DuplicateKeyError:
+        delete_case_images(db, case_id)
+        existing = db.cases.find_one({"_id": submission_key}) if submission_key else None
+        if existing:
+            return jsonify(enrich_case(db, doc_to_dict(existing)))
+        return jsonify(error="Database error recording screening case. Please try again."), 500
+    except Exception:
+        logger.exception("Failed to insert screening %s", case_id)
+        delete_case_images(db, case_id)
+        return jsonify(error="Database error recording screening case. Please try again."), 500
+
+    try:
         log_event(db, case_id, hw["id"], "submitted", f"Grade {grade}, conf {confidence:.2f}")
         log_event(db, case_id, hw["id"], "consent_recorded", "Health worker confirmed patient consent")
         log_event(db, case_id, None, "doctor_assigned", routing_note)

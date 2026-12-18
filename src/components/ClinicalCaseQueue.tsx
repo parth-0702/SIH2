@@ -81,13 +81,6 @@ export default function ClinicalCaseQueue({ cases, loading, onOpen, role = 'doct
             </select>
           </label>
         </div>
-        <span className="case-card-name">{c.patient_name}{c.capture_mode && (c.capture_mode === 'both' ? ' · Both eyes' : ' · ' + c.capture_mode + ' eye only')}</span>
-        <div className="case-card-meta"><span>{c.patient_place}</span><span>Submitted {formatDate(c.submitted_at)}</span></div>
-        <div className="queue-assessment"><span className="queue-label">{c.model_mode === 'trained' ? 'AI screening assessment' : 'Placeholder assessment'}</span>
-          {!!c.uncertain_eyes?.length && <strong>Uncertain prediction · {c.uncertain_eyes.join(' and ')}</strong>}
-          {c.ai_grade != null ? <span className={`grade-chip predicted-grade grade-${c.ai_grade}`}>Predicted Grade {c.ai_grade} · {GRADE_LABELS[c.ai_grade] ?? 'Unavailable'}</span> : <span className="queue-confidence">No grade available</span>}
-          {c.ai_confidence != null && <span className="queue-confidence">{(c.ai_confidence*100).toFixed(0)}% {c.model_mode === 'trained' ? 'model score' : 'dummy confidence'}</span>}
-        </div>
         {invalidRange && <p className="queue-range-error" id="date-range-error" role="alert">{isHw ? t.dateRangeError : 'The start date must be on or before the end date.'}</p>}
       </section>
 
