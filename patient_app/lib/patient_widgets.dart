@@ -60,11 +60,14 @@ class _PatientLoadState<T> extends State<PatientLoad<T>> {
   @override
   Widget build(BuildContext context) => FutureBuilder<T>(
     future: future,
-    builder: (context, snapshot) => widget.builder(
-      context,
-      snapshot,
-      () => setState(() => future = widget.load()),
-    ),
+    builder: (context, snapshot) => widget.builder(context, snapshot, () {
+      final next = widget.load();
+      // Fast failures can arrive before FutureBuilder subscribes next frame.
+      next.ignore();
+      setState(() {
+        future = next;
+      });
+    }),
   );
 }
 

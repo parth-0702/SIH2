@@ -13,17 +13,6 @@ os.environ.setdefault("SECRET_KEY", "patient-notify-test-secret-key-32b")
 os.environ.setdefault("ENVIRONMENT", "development")
 os.environ.setdefault("ALLOW_DEMO_MUTATIONS", "true")
 os.environ.setdefault("MONGODB_URI", "")
-os.environ["NOTIFICATIONS_SYNC"] = "true"
-os.environ["NOTIFICATIONS_ENABLED"] = "true"
-os.environ["SMTP_HOST"] = "smtp.test.local"
-os.environ["SMTP_PORT"] = "587"
-os.environ["SMTP_FROM"] = "navixa55@gmail.com"
-os.environ["SMTP_USER"] = "navixa55@gmail.com"
-os.environ["SMTP_PASSWORD"] = "test-password-not-real"
-os.environ["SMTP_USE_TLS"] = "true"
-os.environ["APP_PUBLIC_URL"] = "http://127.0.0.1:5173"
-os.environ["API_PUBLIC_URL"] = "http://127.0.0.1:5001"
-
 from patient_api import normalize_email
 from notifications import (
     enqueue_patient_email,
@@ -33,6 +22,22 @@ from notifications import (
     patient_may_receive_email,
     resolve_unsubscribe_token,
 )
+
+
+def setUpModule():
+    env = patch.dict(os.environ, {})
+    env.start()
+    unittest.addModuleCleanup(env.stop)
+    os.environ["NOTIFICATIONS_SYNC"] = "true"
+    os.environ["NOTIFICATIONS_ENABLED"] = "true"
+    os.environ["SMTP_HOST"] = "smtp.test.local"
+    os.environ["SMTP_PORT"] = "587"
+    os.environ["SMTP_FROM"] = "noreply@example.test"
+    os.environ["SMTP_USER"] = "noreply@example.test"
+    os.environ["SMTP_PASSWORD"] = "test-password-not-real"
+    os.environ["SMTP_USE_TLS"] = "true"
+    os.environ["APP_PUBLIC_URL"] = "http://127.0.0.1:5174"
+    os.environ["API_PUBLIC_URL"] = "http://127.0.0.1:5001"
 
 
 class FakeResult:
