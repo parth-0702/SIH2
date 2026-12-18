@@ -102,6 +102,28 @@ This document details the production deployment architecture, step-by-step setup
 
 ---
 
+### Patient activation emails
+
+Set `SENDGRID_API_KEY` with Mail Send permission and `SENDGRID_FROM` to a
+verified sender on the Render instance used by the release APK
+(`https://netrascreen.onrender.com` for the current APK). The backend uses
+SendGrid over HTTPS. Keep the API key in Render's environment settings.
+Set `PUBLIC_APP_URL` to the deployed Vercel origin and
+`PATIENT_APP_DOWNLOAD_URL` to the trusted HTTPS distribution URL for the
+release APK when available.
+
+The doctor's final review sends the invitation if the patient supplied an
+email and consented. The patient can open the link on mobile data or Wi-Fi,
+activate their account, and sign in with the invited address. The doctor
+and patient can use different networks. Email delivery, first-time
+activation, and retrieving the reviewed screening require connectivity.
+
+Verify with a consented test case and a synthetic record on the same hosted
+backend. Save the review, check the invitation status, and open the email on a
+phone using mobile data. Set a password, sign in, and open Eye Health. Use
+**Retry invitation** after fixing a transport failure, or **Replace expired
+invitation** if the existing link has expired.
+
 ## 4. Vercel Frontend Deployment
 
 1. Log in to [Vercel](https://vercel.com/) and click **Add New** -> **Project**.
@@ -115,7 +137,7 @@ This document details the production deployment architecture, step-by-step setup
 
 | Variable | Value | Description |
 |---|---|---|
-| `VITE_API_BASE_URL` | `https://netrascreen-api.onrender.com` | Base URL of your deployed Render backend (no trailing slash). |
+| `VITE_API_BASE_URL` | `https://netrascreen.onrender.com` | Use the same hosted backend as the Android release APK (no trailing slash). |
 | `VITE_ENABLE_DEMO_AUTOFILL` | `false` | Set to `true` only if you wish to display demo autofill buttons on login. |
 | `VITE_COMPETITION_MODE` | `false` | Enables demonstration/competition mode features. |
 

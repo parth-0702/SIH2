@@ -360,16 +360,16 @@ export default function CaseResultCard({
                 <span className="micro">Patient app invitation</span>
                 <p>{invitationStatus === 'sent' ? 'Invitation sent.' : invitationStatus === 'activated' ? 'Account activated.'
                   : invitationStatus === 'no_email_consent' ? 'No electronic invitation consent.'
-                  : invitationStatus === 'delivery_not_configured' ? 'Delivery not configured. Configure SMTP and retry.'
+                  : invitationStatus === 'delivery_not_configured' ? 'Email delivery needs to be configured. Contact your Netra-Screen administrator.'
                   : invitationStatus === 'failed' ? 'Mail delivery failed. Retry when the provider is available.'
                   : 'No invitation status recorded.'}</p>
-                {(invitationStatus === 'failed' || invitationStatus === 'delivery_not_configured') &&
+                {(invitationStatus === 'failed' || invitationStatus === 'delivery_not_configured' || invitationStatus === 'sent') &&
                   <button className="button" type="button" disabled={retryBusy} onClick={async () => {
                     setRetryBusy(true); setRetryError('');
                     try { const result = await api.doc.retryInvitation(c.id); setInvitationStatus(result.delivery_status as Case['invitation_status']); }
                     catch (err) { setRetryError(err instanceof Error ? err.message : 'Retry failed'); }
                     finally { setRetryBusy(false); }
-                  }}>{retryBusy ? 'Retrying…' : 'Retry invitation'}</button>}
+                  }}>{retryBusy ? 'Sending…' : invitationStatus === 'sent' ? 'Replace expired invitation' : 'Retry invitation'}</button>}
                 {retryError && <p role="alert">{retryError}</p>}
               </div>
             )}

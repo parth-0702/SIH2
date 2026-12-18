@@ -1,6 +1,7 @@
 """Clinician-led patient handoff and narrowly scoped patient API."""
 import datetime as dt
 import hashlib
+import json
 import logging
 import os
 import re
@@ -8,6 +9,8 @@ import secrets
 import smtplib
 import uuid
 from email.message import EmailMessage
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 import bcrypt
 from flask import Blueprint, g, jsonify, request
@@ -135,26 +138,53 @@ def _token(db, patient_id, kind, case_id=None):
 
 def _send_mail(email, raw, kind):
     host = os.getenv("SMTP_HOST", "").strip()
-    sender = (os.getenv("SMTP_FROM", "") or os.getenv("SENDGRID_FROM", "")).strip()
+    api_key = os.getenv("SENDGRID_API_KEY", "").strip()
+    smtp_sender = os.getenv("SMTP_FROM", "").strip()
+    sendgrid_sender = os.getenv("SENDGRID_FROM", "").strip()
+    sender = (sendgrid_sender or smtp_sender) if api_key else (smtp_sender or sendgrid_sender)
     # Prefer SMTP_USER (.env.example); SMTP_USERNAME is an accepted alias.
     username = (os.getenv("SMTP_USER") or os.getenv("SMTP_USERNAME", "")).strip()
     password = os.getenv("SMTP_PASSWORD", "").strip()
-    port = int(os.getenv("SMTP_PORT", "587"))
-
-    if not host and os.getenv("SENDGRID_API_KEY"):
-        host = "smtp.sendgrid.net"
-        username = "apikey"
-        password = os.getenv("SENDGRID_API_KEY", "").strip()
-
-    if not host or not sender:
+    if not sender or not (api_key or host):
         return "delivery_not_configured"
+    subject, plain, html = build_patient_mail(raw, kind)
+    if api_key:
+        mail = Request(
+            "https://api.sendgrid.com/v3/mail/send",
+            data=json.dumps({
+                "personalizations": [{"to": [{"email": email}]}],
+                "from": {"email": sender},
+                "subject": subject,
+                "content": [
+                    {"type": "text/plain", "value": plain},
+                    {"type": "text/html", "value": html},
+                ],
+                "tracking_settings": {
+                    "click_tracking": {"enable": False, "enable_text": False},
+                    "open_tracking": {"enable": False},
+                },
+            }).encode("utf-8"),
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(mail, timeout=10) as response:
+                if response.status == 202:
+                    return "sent"
+                logger.warning("SendGrid did not accept invitation (HTTP %s)", response.status)
+        except HTTPError as exc:
+            logger.warning("SendGrid did not accept invitation (HTTP %s)", exc.code)
+        except (URLError, TimeoutError, OSError) as exc:
+            logger.warning("SendGrid invitation request failed (%s)", type(exc).__name__)
+        return "failed"
+
     msg = EmailMessage()
     msg["From"], msg["To"] = sender, email
-    subject, plain, html = build_patient_mail(raw, kind)
     msg["Subject"] = subject
     msg.set_content(plain)
     msg.add_alternative(html, subtype="html")
     try:
+        port = int(os.getenv("SMTP_PORT", "587"))
         with smtplib.SMTP(host, port, timeout=10) as smtp:
             smtp.starttls()
             if username:
@@ -261,7 +291,9 @@ def _throttle(db, key, limit=8):
 
 @bp.post("/patient/activate")
 def activate():
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error("Invalid activation request")
     db = get_db()
     if _throttle(db, f"activate:{request.remote_addr}"):
         return error("Try again later", 429)
@@ -276,8 +308,10 @@ def activate():
                                  {"$set": {"password": hashed, "activated_at": stamp()}})
     if not result.matched_count:
         return error("Activation link expired or already used")
-    db.patient_invitations.update_one({"patient_id": token["patient_id"]},
+    db.patient_invitations.update_one({"patient_id": token["patient_id"], "case_id": {"$exists": False}},
                                       {"$set": {"status": "activated", "updated_at": stamp()}})
+    db.cases.update_many({"patient_id": token["patient_id"], "invitation_status": "sent"},
+                         {"$set": {"invitation_status": "activated"}})
     return jsonify({"ok": True})
 
 
@@ -292,7 +326,7 @@ def claim_case():
     result = db.cases.update_one({"id": token["case_id"], "patient_email": g.user["patient_email"],
                                   "patient_email_consent": True, "patient_id": {"$exists": False},
                                   "status": {"$in": ["Reviewed", "Referred"]}},
-                                 {"$set": {"patient_id": g.user["patient_id"]}})
+                                 {"$set": {"patient_id": g.user["patient_id"], "invitation_status": "activated"}})
     if not result.modified_count:
         return error("Case could not be linked", 409)
     db.patient_invitations.update_one({"case_id": token["case_id"]}, {"$set": {"status": "activated"}})
@@ -368,14 +402,22 @@ def retry_invitation(case_id):
                               "status": {"$in": ["Reviewed", "Referred"]}})
     if not case:
         return error("Not found", 404)
+    if case.get("email_opt_out") or not (case.get("patient_email_consent") or case.get("email_consent")):
+        return error("Patient email consent is required", 409)
     invitation = db.patient_invitations.find_one({"case_id": case_id}) or (
-        db.patient_invitations.find_one({"patient_id": case["patient_id"]}) if case.get("patient_id") else None)
-    if not invitation or invitation["status"] not in ("failed", "delivery_not_configured"):
+        db.patient_invitations.find_one({"patient_id": case["patient_id"], "case_id": {"$exists": False}})
+        if case.get("patient_id") else None)
+    if not invitation or invitation["status"] not in ("failed", "delivery_not_configured", "sent"):
         return error("Invitation is not retryable", 409)
     kind = "claim" if invitation.get("case_id") else "activation"
     patient_id = invitation["patient_id"]
-    db.patient_tokens.update_many({"patient_id": patient_id, "kind": kind, "used_at": None},
-                                  {"$set": {"used_at": now()}})
+    token_scope = {"patient_id": patient_id, "kind": kind, "used_at": None,
+                   **({"case_id": case_id} if kind == "claim" else {})}
+    if invitation["status"] == "sent" and db.patient_tokens.find_one({
+        **token_scope, "expires_at": {"$gt": now()},
+    }):
+        return error("The existing invitation is still valid. Ask the patient to check their inbox or spam folder.", 409)
+    db.patient_tokens.update_many(token_scope, {"$set": {"used_at": now()}})
     raw = _token(db, patient_id, kind, case_id if kind == "claim" else None)
     status = _send_mail(invitation["email"], raw, kind)
     db.patient_invitations.update_one({"_id": invitation["_id"]},

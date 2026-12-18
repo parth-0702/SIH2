@@ -38,6 +38,12 @@ services:
         value: "1"
       - key: PUBLIC_APP_URL
         value: https://netrascreen.vercel.app
+      - key: SENDGRID_API_KEY
+        sync: false
+      - key: SENDGRID_FROM
+        sync: false
+      - key: PATIENT_APP_DOWNLOAD_URL
+        sync: false
       - key: GEOCODING_BASE_URL
         value: https://nominatim.openstreetmap.org
       - key: GEOCODING_USER_AGENT

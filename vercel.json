@@ -2,6 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
+      "source": "/api/v1/patient/onboarding",
+      "destination": "https://netrascreen.onrender.com/api/v1/patient/onboarding"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

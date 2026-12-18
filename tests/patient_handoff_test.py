@@ -1,10 +1,13 @@
 """Isolated patient handoff contracts; no Atlas or SMTP credentials required."""
 import os
 import io
+import json
 import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / ".test_deps"))
@@ -24,7 +27,8 @@ class PatientHandoffTest(unittest.TestCase):
     def test_invitation_has_html_and_plain_text_without_sending_mail(self):
         with patch.dict(os.environ, {"SMTP_HOST": "smtp.example.test", "SMTP_FROM": "clinic@example.test",
                                      "SMTP_USER": "clinic-user", "SMTP_USERNAME": "", "SMTP_PASSWORD": "test-only",
-                                     "PATIENT_ONBOARDING_URL": "https://example.test/patient/start"}), patch("patient_api.smtplib.SMTP") as transport:
+                                     "PATIENT_ONBOARDING_URL": "https://example.test/patient/start",
+                                     "SENDGRID_API_KEY": ""}), patch("patient_api.smtplib.SMTP") as transport:
             self.assertEqual(_send_mail("patient@example.test", "demo-token-not-valid", "activation"), "sent")
             smtp = transport.return_value.__enter__.return_value
             smtp.login.assert_called_once_with("clinic-user", "test-only")
@@ -32,6 +36,57 @@ class PatientHandoffTest(unittest.TestCase):
             self.assertEqual(message.get_content_type(), "multipart/alternative")
             self.assertIn("Choose a password", message.get_body(preferencelist=("plain",)).get_content())
             self.assertIn("Activate my account", message.get_body(preferencelist=("html",)).get_content())
+
+    def test_review_sends_https_invitation_that_activates_from_another_network(self):
+        with patch.dict(os.environ, {
+            "SENDGRID_API_KEY": "test-key", "SENDGRID_FROM": "clinic@example.test",
+            "PATIENT_ONBOARDING_URL": "https://example.test/patient/start",
+        }), patch("patient_api.urlopen") as transport:
+            transport.return_value.__enter__.return_value.status = 202
+            response = self.review()
+            self.assertEqual(response.json["invitation_status"], "sent")
+            transport.assert_called_once()
+            mail = transport.call_args.args[0]
+            self.assertEqual(mail.full_url, "https://api.sendgrid.com/v3/mail/send")
+            self.assertEqual(mail.get_header("Authorization"), "Bearer test-key")
+            payload = json.loads(mail.data)
+            self.assertEqual(payload["personalizations"], [{"to": [{"email": "a@example.com"}]}])
+            self.assertFalse(payload["tracking_settings"]["click_tracking"]["enable"])
+            self.assertEqual([part["type"] for part in payload["content"]], ["text/plain", "text/html"])
+            line = next(line for line in payload["content"][0]["value"].splitlines()
+                        if line.startswith("Activate my account: "))
+            token = parse_qs(urlsplit(line.removeprefix("Activate my account: ")).fragment)["token"][0]
+
+        phone = {"REMOTE_ADDR": "198.51.100.25"}
+        password = "sample-account-password"
+        activated = self.client.post("/api/v1/patient/activate",
+                                     json={"token": token, "password": password}, environ_overrides=phone)
+        self.assertEqual(activated.status_code, 200, activated.json)
+        self.assertEqual(self.db.cases.find_one({"id": "case-a"})["invitation_status"], "activated")
+        login = self.client.post("/api/v1/patient/login",
+                                 json={"email": "a@example.com", "password": password}, environ_overrides=phone)
+        self.assertEqual(login.status_code, 200, login.json)
+        headers = {"Authorization": f"Bearer {login.json['token']}"}
+        cases = self.client.get("/api/v1/patient/cases", headers=headers, environ_overrides=phone)
+        self.assertEqual([case["id"] for case in cases.json["cases"]], ["case-a"])
+
+    def test_rejected_https_invitation_preserves_review(self):
+        with patch.dict(os.environ, {"SENDGRID_API_KEY": "rejected", "SENDGRID_FROM": "clinic@example.test"}), \
+                patch("patient_api.urlopen", side_effect=HTTPError("https://api.sendgrid.com/v3/mail/send",
+                                                                  401, "Unauthorized", {}, None)):
+            response = self.review()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["status"], "Reviewed")
+        self.assertEqual(response.json["invitation_status"], "failed")
+
+    def test_doctor_can_replace_expired_invitation(self):
+        route = "/api/v1/doctor/cases/case-a/retry-invitation"
+        with patch("patient_api._send_mail", return_value="sent") as mail:
+            self.assertEqual(self.review().json["invitation_status"], "sent")
+            self.assertEqual(self.client.post(route, headers=self.doc_headers).status_code, 409)
+            self.db.patient_tokens.delete_many({"kind": "activation"})
+            self.assertEqual(self.client.post(route, headers=self.doc_headers).json["delivery_status"], "sent")
+            self.assertNotEqual(mail.call_args_list[0].args[1], mail.call_args_list[1].args[1])
 
     def test_onboarding_configuration_is_public_and_contains_no_patient_data(self):
         with patch.dict(os.environ, {"PATIENT_APP_DOWNLOAD_URL": "https://example.test/app.apk"}):
