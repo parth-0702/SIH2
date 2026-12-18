@@ -119,6 +119,80 @@ void main() {
       );
     },
   );
+  test('late unauthorized response cannot sign out the next patient', () async {
+    final started = Completer<void>();
+    final response = Completer<http.Response>();
+    final api = PatientApi(
+      client: MockClient((req) async {
+        if (req.method == 'POST') {
+          return http.Response('{"token":"new","patient_id":"next"}', 200);
+        }
+        started.complete();
+        return response.future;
+      }),
+    );
+    final old = api.me();
+    await started.future;
+    await api.login('next@example.test', 'password');
+    response.complete(http.Response('', 401));
+    await expectLater(old, throwsA(isA<ApiException>()));
+    expect(await api.token, 'new');
+  });
+  test('concurrent offline entries are both retained', () async {
+    final api = PatientApi(
+      client: MockClient((_) async => http.Response('', 503)),
+    );
+    await Future.wait([
+      api.addEntry('steps', {'client_id': 'a'}),
+      api.addEntry('steps', {'client_id': 'b'}),
+    ]);
+    final queued = await api.pendingEntries();
+    expect(queued, hasLength(2));
+    await api.discardPending(queued.first);
+    await api.discardPending(queued.first);
+    expect(await api.pendingEntries(), [queued.last]);
+  });
+  test('a rejected queued entry does not block valid entries', () async {
+    var offline = true;
+    final api = PatientApi(
+      client: MockClient((request) async {
+        if (offline) return http.Response('', 503);
+        if (request.url.path.endsWith('/exercise')) {
+          return http.Response('{"error":"Activity approval changed"}', 403);
+        }
+        return http.Response('{}', 201);
+      }),
+    );
+    expect(await api.addEntry('exercise', {'client_id': 'a'}), isFalse);
+    expect(await api.addEntry('steps', {'client_id': 'b'}), isFalse);
+    offline = false;
+
+    expect(await api.syncPending(), 1);
+    expect((await api.pendingEntries()).single['kind'], 'exercise');
+  });
+  test('a successful step import supersedes an older queued import', () async {
+    final counts = <int>[];
+    final api = PatientApi(
+      client: MockClient((request) async {
+        counts.add(jsonDecode(request.body)['count'] as int);
+        return counts.length == 1
+            ? http.Response('', 503)
+            : http.Response('{}', 201);
+      }),
+    );
+    const dailyId = 'health-connect:2026-12-18';
+    expect(
+      await api.addEntry('steps', {'client_id': dailyId, 'count': 300}),
+      isFalse,
+    );
+    expect(
+      await api.addEntry('steps', {'client_id': dailyId, 'count': 500}),
+      isTrue,
+    );
+
+    expect(await api.syncPending(), 0);
+    expect(counts, [300, 500]);
+  });
   test('HTML 401 clears authentication and returns to sign in', () async {
     var expired = false;
     final api = PatientApi(
@@ -133,6 +207,55 @@ void main() {
     );
     expect(expired, isTrue);
     expect(await api.token, isNull);
+  });
+  testWidgets('eye images only reload when the patient retries', (
+    tester,
+  ) async {
+    final requested = <String?>[];
+    final api = PatientApi(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/image')) {
+          requested.add(request.url.queryParameters['eye']);
+          return http.Response('', 404);
+        }
+        return http.Response(
+          jsonEncode({
+            'cases': [
+              {
+                'id': 'both-eyes',
+                'submitted_at': '2026-12-18',
+                'doctor_grade': 1,
+                'eye_grades': {'left': 0, 'right': 1},
+                'status': 'Reviewed',
+              },
+              {
+                'id': 'legacy-eye',
+                'submitted_at': '2026-12-16',
+                'doctor_grade': 1,
+                'eye_grades': {},
+                'status': 'Reviewed',
+              },
+            ],
+          }),
+          200,
+        );
+      }),
+    );
+    await tester.binding.setSurfaceSize(const Size(700, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    Widget screen() => MaterialApp(home: EyePage(api: api));
+    await tester.pumpWidget(screen());
+    await tester.pumpAndSettle();
+    expect(find.text('Left eye · Doctor grade 0'), findsOneWidget);
+    expect(requested, ['right', 'left', null]);
+
+    await tester.pumpWidget(screen());
+    await tester.pumpAndSettle();
+    expect(requested, ['right', 'left', null]);
+
+    await tester.tap(find.text('Try again').first);
+    await tester.pumpAndSettle();
+    expect(requested, ['right', 'left', null, 'right']);
   });
   test(
     'POST is never automatically retried; idempotent entries survive a restart',

@@ -213,7 +213,7 @@ def build_pdf(case: dict, output_target: Union[str, io.BytesIO], photo_bytes: Op
     grade_card = Table([
         [p('MODEL-PREDICTED SCREENING GRADE' if is_trained_output else 'PLACEHOLDER GRADE', 'GradeKicker'), p('CASE STATUS', 'FieldLabel')],
         [p(f'Grade {grade}' if grade is not None else 'Grade unavailable', 'GradeValue'), p(status, 'GradeLabel')],
-        [p(GRADE_LABELS.get(grade, 'Unknown'), 'GradeLabel'), p(f'Confidence: {confidence_text}' + (' (uncalibrated)' if is_trained_output and not case.get('model_calibrated') else ''), 'SmallMuted')],
+        [p(GRADE_LABELS.get(grade, 'Unknown'), 'GradeLabel'), p(f'Confidence: {confidence_text}', 'SmallMuted')],
     ], colWidths=[112 * mm, 62 * mm])
     grade_card.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, -1), PANEL), ('BOX', (0, 0), (-1, -1), .7, LINE),
@@ -260,8 +260,7 @@ def build_pdf(case: dict, output_target: Union[str, io.BytesIO], photo_bytes: Op
             panel.append(p(f"AI grade {eye['ai_grade']} | Doctor grade: {final}", "FieldValue"))
             panel.append(p(f"{eye['image_variant'].title()} image, QC passed" +
                            (" (priority)" if eye.get("urgent") else ""), "SmallMuted"))
-            score_type = 'Adjusted' if eye.get('model_calibrated') else 'Raw'
-            panel.append(p(f"{score_type} model score {eye['ai_confidence']:.1%}", "SmallMuted"))
+            panel.append(p(f"Model score {eye['ai_confidence']:.1%}", "SmallMuted"))
             if eye.get("uncertainty", {}).get("flagged"):
                 panel.append(p("Uncertain prediction. Use the doctor's assessment.", "FieldValue"))
             panels.append(panel)
@@ -277,12 +276,12 @@ def build_pdf(case: dict, output_target: Union[str, io.BytesIO], photo_bytes: Op
                        ". This review flag alone does not establish severity.", "FieldValue"))
     if case.get("calibration"):
         story.append(p("IDRiD temperature scaling. Raw model score " +
-                       f"{case['raw_confidence']:.1%}. Clinical calibration is unverified.", "SmallMuted"))
+                       f"{case['raw_confidence']:.1%}.", "SmallMuted"))
     story.append(p('AI retinal screening panel', 'Section'))
     screening_rows = [[p('TEST / CHECK', 'TableHeader'), p('RESULT', 'TableHeader'), p('INTERPRETATION', 'TableHeader'), p('REFERENCE', 'TableHeader')]]
     screening_rows.extend([
         [p('Diabetic retinopathy grade'), p(f'Grade {grade}' if grade is not None else 'Unavailable', 'FieldValue'), p(GRADE_LABELS.get(grade, 'Unknown'), 'FieldValue'), p('Grade 0-4', 'SmallMuted')],
-        [p('Model confidence'), p(confidence_text, 'FieldValue'), p('Uncalibrated model score' if is_trained_output and not case.get('model_calibrated') else 'Model score', 'SmallMuted'), p('Not a disease probability', 'SmallMuted')],
+        [p('Model confidence'), p(confidence_text, 'FieldValue'), p('Model score', 'SmallMuted'), p('Not a disease probability', 'SmallMuted')],
         [p('Focus quality'), p(f'{case.get("qc_blur"):.1f}' if case.get('qc_blur') is not None else 'Not measured', 'FieldValue'), p('Pass' if case.get('qc_blur') is not None and case.get('qc_blur') >= BLUR_THRESHOLD else 'Review', 'FieldValue'), p(f'>= {BLUR_THRESHOLD:.0f}', 'SmallMuted')],
         [p('Mean brightness'), p(f'{case.get("qc_brightness"):.1f}' if case.get('qc_brightness') is not None else 'Not measured', 'FieldValue'), p('Pass' if case.get('qc_brightness') is not None and BRIGHTNESS_MIN <= case.get('qc_brightness') <= BRIGHTNESS_MAX else 'Review', 'FieldValue'), p(f'{BRIGHTNESS_MIN:.0f}-{BRIGHTNESS_MAX:.0f}', 'SmallMuted')],
         [p('Retinal field coverage'), p(f'{case.get("qc_circle"):.1%}' if case.get('qc_circle') is not None else 'Not measured', 'FieldValue'), p('Pass' if case.get('qc_circle') is not None and case.get('qc_circle') >= RETINA_CIRCLE_MIN_RATIO else 'Review', 'FieldValue'), p(f'>= {RETINA_CIRCLE_MIN_RATIO:.0%}', 'SmallMuted')],
@@ -359,7 +358,7 @@ def build_pdf(case: dict, output_target: Union[str, io.BytesIO], photo_bytes: Op
     review_table.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP'), ('GRID', (0, 0), (-1, -1), .45, LINE), ('ROWBACKGROUNDS', (0, 0), (-1, -1), [PANEL, colors.white]), ('LEFTPADDING', (0, 0), (-1, -1), 8), ('RIGHTPADDING', (0, 0), (-1, -1), 8), ('TOPPADDING', (0, 0), (-1, -1), 7), ('BOTTOMPADDING', (0, 0), (-1, -1), 7)]))
     story.append(review_table)
 
-    final_notice = Table([[p('Screening support only. This report is not a diagnosis. The assigned doctor makes the final clinical decision. Model confidence is not a calibrated disease probability unless explicitly stated.', 'Notice')]], colWidths=[174 * mm])
+    final_notice = Table([[p('Screening support only. This report is not a diagnosis. The assigned doctor makes the final clinical decision.', 'Notice')]], colWidths=[174 * mm])
     final_notice.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#FFF7E9')), ('BOX', (0, 0), (-1, -1), .6, colors.HexColor('#E7C98E')), ('LEFTPADDING', (0, 0), (-1, -1), 10), ('RIGHTPADDING', (0, 0), (-1, -1), 10), ('TOPPADDING', (0, 0), (-1, -1), 8), ('BOTTOMPADDING', (0, 0), (-1, -1), 8)]))
     story.extend([Spacer(1, 5 * mm), final_notice])
 

@@ -180,7 +180,7 @@ export default function CaseResultCard({
               <span className="result-grade-num" style={{ color: gradeColor }}>Grade {c.ai_grade ?? '—'}</span>
               <span className="result-grade-label">{GRADE_LABELS[c.ai_grade ?? 0] ?? '—'}</span>
               {c.ai_confidence !== undefined && (
-                <span className="result-conf">{hasRealModelOutput ? `Model confidence${c.model_calibrated ? ' (adjusted)' : ' (uncalibrated)'}` : 'Dummy confidence'}: {confLabel(c.ai_confidence)}</span>
+                <span className="result-conf">{hasRealModelOutput ? 'Model score' : 'Dummy confidence'}: {confLabel(c.ai_confidence)}</span>
               )}
               <ScoreDetails score={c} />
               <span className="result-conf">Lesion-aware grading: {c.lesion_aware_grading ? `active (${c.lesion_model_version})` : 'not active; Grad-CAM does not calculate the grade'}</span>

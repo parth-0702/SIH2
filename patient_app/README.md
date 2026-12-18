@@ -1,6 +1,30 @@
 # Netra-Screen patient Android app
 
-The installable release review APK is `build/app/outputs/flutter-apk/app-release.apk`. Build it with `flutter build apk --release --dart-define=API_BASE_URL=https://netrascreen.onrender.com`. It connects to that HTTPS Flask API. The current release build is signed with the repository's debug signing configuration for review; replace it with a protected release key before public distribution. See `../docs/PATIENT_APP_HANDOFF.md` for deployment and security details.
+Run these commands from `patient_app` with Flutter and the Android SDK installed.
+
+```powershell
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --release --dart-define=API_BASE_URL=https://netrascreen.onrender.com
+```
+
+Install `build/app/outputs/flutter-apk/app-release.apk` on Android 8 or later. The hosted app needs a patient invitation or an existing patient account. To verify connectivity, check that `/healthz` returns `ok` and `/readyz` returns `ready` on the configured server. A sleeping host can take more than a minute to start.
+
+### Signing for distribution
+
+Release builds require signing credentials. Gradle looks first for the ignored file `android/key.properties`, then for `.netrascreen-signing/upload.properties` under the current user's home directory. The first-release key on this machine uses the second location. For another build machine, restore the same upload key and supply these values. Use forward slashes in Windows paths.
+
+```properties
+storeFile=C:/secure/netra-upload.jks
+storePassword=REPLACE_LOCALLY
+keyAlias=REPLACE_LOCALLY
+keyPassword=REPLACE_LOCALLY
+```
+
+Keep both files out of source control. Back up the keystore and password in protected storage. Only the public upload certificate may be shared. Build with `flutter build appbundle --release --dart-define=API_BASE_URL=https://netrascreen.onrender.com` for Play distribution. Verify the certificate against the registered upload key. A different signing certificate prevents an in-place upgrade. Sync pending entries before removing a review build.
+
+Deploy the matching backend before testing password recovery. Verify that the old session is rejected, a fresh login works, and reminders and private screens close when the old session expires. Test camera permission denial, Health Connect, notifications, offline saves and reconnection on a device with synthetic records. See [the handoff guide](../docs/PATIENT_APP_HANDOFF.md).
 
 ## Local preview account
 

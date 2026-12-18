@@ -310,7 +310,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
           <h3 className="review-step-title"><span>1</span> Confirm the assessment</h3>
           <details className="review-note">
             <summary>Screening model details</summary>
-            <p>{c.model_mode === 'trained' ? 'AI screening result' : 'Placeholder result'} · {c.primary_eye && c.primary_eye + ' eye · '}{c.model_calibrated ? 'Adjusted' : 'Uncalibrated'} confidence: {((c.ai_confidence ?? 0) * 100).toFixed(1)}%. This result does not replace your assessment.</p>
+            <p>{c.model_mode === 'trained' ? 'AI screening result' : 'Placeholder result'} · {c.primary_eye && c.primary_eye + ' eye · '}Model score: {((c.ai_confidence ?? 0) * 100).toFixed(1)}%. This result does not replace your assessment.</p>
           </details>
           {!captured.length && <ScoreDetails score={c} />}
           {c.missing_eye_reason && <p>Only one eye captured. {c.missing_eye_reason}</p>}

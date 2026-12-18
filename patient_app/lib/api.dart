@@ -101,13 +101,26 @@ class PatientApi {
     }
   }
 
+  int _session = 0;
+  int _revision = 0;
+  Future<void> _queueTail = Future.value();
+
+  void _checkSession(int session) {
+    if (session != _session) throw ApiException('Session changed.', 401);
+  }
+
   Future<void> signOut() async {
-    _readCache.clear();
+    _session++;
+    invalidateReads();
     await storage.delete(key: 'patient_token');
     await storage.delete(key: 'patient_id');
   }
 
-  void invalidateReads() => _readCache.clear();
+  void invalidateReads() {
+    _revision++;
+    _readCache.clear();
+    _inFlight.clear();
+  }
 
   Future<Map<String, dynamic>> request(
     String method,
@@ -126,7 +139,10 @@ class PatientApi {
       invalidateReads();
       return result;
     }
+    final session = _session;
     final identity = authenticated ? await token : 'public';
+    _checkSession(session);
+    final revision = _revision;
     final key = '$identity:$path';
     final cached = _readCache[key];
     if (!forceRefresh &&
@@ -140,10 +156,12 @@ class PatientApi {
     _inFlight[key] = future;
     try {
       final result = await future;
-      _readCache[key] = (at: DateTime.now(), data: result);
+      if (revision == _revision) {
+        _readCache[key] = (at: DateTime.now(), data: result);
+      }
       return result;
     } finally {
-      _inFlight.remove(key);
+      if (identical(_inFlight[key], future)) _inFlight.remove(key);
     }
   }
 
@@ -153,6 +171,7 @@ class PatientApi {
     Map<String, dynamic>? body,
     bool authenticated = true,
   }) async {
+    final session = _session;
     final headers = <String, String>{'Content-Type': 'application/json'};
     if (authenticated) {
       final saved = await token;
@@ -162,6 +181,7 @@ class PatientApi {
     http.Response? response;
     final attempts = method == 'GET' ? 2 : 1;
     for (var attempt = 0; attempt < attempts; attempt++) {
+      _checkSession(session);
       try {
         final req = http.Request(method, Uri.parse('$baseUrl/api/v1$path'));
         req.headers.addAll(headers);
@@ -204,6 +224,7 @@ class PatientApi {
         );
       }
     }
+    _checkSession(session);
     final received = response!;
     if (received.statusCode == 401 && authenticated) {
       await signOut();
@@ -212,7 +233,7 @@ class PatientApi {
     }
     if ({502, 503, 504}.contains(received.statusCode)) {
       throw ApiException(
-        'The care service is restarting or temporarily busy. Your records have not been changed. Please retry shortly.',
+        'The care service is restarting or temporarily busy. Check your records before trying again.',
         received.statusCode,
       );
     }
@@ -243,11 +264,17 @@ class PatientApi {
       authenticated: false,
       body: {'email': email, 'password': password},
     );
-    await storage.write(key: 'patient_token', value: result['token'] as String);
-    await storage.write(
-      key: 'patient_id',
-      value: result['patient_id'] as String,
-    );
+    final nextToken = result['token'];
+    final nextId = result['patient_id'];
+    if (nextToken is! String ||
+        nextToken.isEmpty ||
+        nextId is! String ||
+        nextId.isEmpty) {
+      throw ApiException('Incomplete sign-in response.', 502);
+    }
+    await signOut();
+    await storage.write(key: 'patient_id', value: nextId);
+    await storage.write(key: 'patient_token', value: nextToken);
   }
 
   Future<void> activate(String linkToken, String password) async => request(
@@ -283,21 +310,26 @@ class PatientApi {
       ((await request('GET', '/patient/entries/$kind'))['entries'] as List)
           .cast<Map<String, dynamic>>();
   Future<bool> addEntry(String kind, Map<String, dynamic> entry) async {
-    try {
-      await request('POST', '/patient/entries/$kind', body: entry);
-      return true;
-    } on ApiException catch (e) {
-      if (!{0, 502, 503, 504}.contains(e.status)) rethrow;
-      final current = await pendingEntries();
-      current.removeWhere(
+    return _editQueue(_session, (key, pending) async {
+      var synced = true;
+      try {
+        await request('POST', '/patient/entries/$kind', body: entry);
+      } on ApiException catch (e) {
+        if (!{0, 502, 503, 504}.contains(e.status)) rethrow;
+        synced = false;
+      }
+      final before = pending.length;
+      pending.removeWhere(
         (item) =>
             item['kind'] == kind &&
             (item['body'] as Map?)?['client_id'] == entry['client_id'],
       );
-      current.add({'kind': kind, 'body': entry});
-      await _writePending(current);
-      return false;
-    }
+      if (!synced) pending.add({'kind': kind, 'body': entry});
+      if (!synced || pending.length != before) {
+        await storage.write(key: key, value: jsonEncode(pending));
+      }
+      return synced;
+    });
   }
 
   Future<void> updateEntry(
@@ -326,41 +358,66 @@ class PatientApi {
   }
 
   Future<List<Map<String, dynamic>>> pendingEntries() async {
+    final session = _session;
     final saved = await storage.read(key: await _queueKey());
+    _checkSession(session);
     if (saved == null) return [];
     return (jsonDecode(saved) as List).cast<Map<String, dynamic>>();
   }
 
-  Future<void> _writePending(List<Map<String, dynamic>> pending) async {
-    await storage.write(key: await _queueKey(), value: jsonEncode(pending));
+  // Capture the owner before I/O and serialize each read-modify-write.
+  Future<T> _editQueue<T>(
+    int session,
+    Future<T> Function(String, List<Map<String, dynamic>>) edit,
+  ) {
+    final result = _queueTail.then((_) async {
+      _checkSession(session);
+      final key = await _queueKey();
+      final saved = await storage.read(key: key);
+      _checkSession(session);
+      final items = (jsonDecode(saved ?? '[]') as List)
+          .cast<Map<String, dynamic>>();
+      return edit(key, items);
+    });
+    _queueTail = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
   }
 
-  Future<int> syncPending() async {
-    final pending = await pendingEntries();
-    final remaining = <Map<String, dynamic>>[];
-    for (var i = 0; i < pending.length; i++) {
-      final item = pending[i];
-      try {
-        await request(
-          'POST',
-          '/patient/entries/${item['kind']}',
-          body: (item['body'] as Map).cast<String, dynamic>(),
-        );
-      } catch (_) {
-        remaining.addAll(pending.skip(i));
-        break;
+  Future<int> syncPending() {
+    final session = _session;
+    return _editQueue(session, (key, pending) async {
+      for (final item in pending.toList()) {
+        _checkSession(session);
+        try {
+          await request(
+            'POST',
+            '/patient/entries/${item['kind']}',
+            body: (item['body'] as Map).cast<String, dynamic>(),
+          );
+        } on ApiException catch (e) {
+          _checkSession(session);
+          // Keep rejected records visible and try the other records in this batch.
+          if ({400, 403, 404, 422}.contains(e.status)) continue;
+          break;
+        }
+        pending.remove(item);
+        await storage.write(key: key, value: jsonEncode(pending));
       }
-    }
-    await _writePending(remaining);
-    return remaining.length;
+      return pending.length;
+    });
   }
 
-  Future<void> discardPending(int index) async {
-    final pending = await pendingEntries();
-    if (index < 0 || index >= pending.length) return;
-    pending.removeAt(index);
-    await _writePending(pending);
-  }
+  Future<void> discardPending(Map<String, dynamic> selected) =>
+      _editQueue<void>(_session, (key, pending) async {
+        // Sync may have moved or removed the item while confirmation was open.
+        final expected = jsonEncode(selected);
+        final index = pending.indexWhere(
+          (item) => jsonEncode(item) == expected,
+        );
+        if (index < 0) return;
+        pending.removeAt(index);
+        await storage.write(key: key, value: jsonEncode(pending));
+      });
 
   Future<Map<String, dynamic>> assistant(String q) =>
       request('GET', '/patient/assistant?q=${Uri.encodeQueryComponent(q)}');
@@ -373,18 +430,29 @@ class PatientApi {
     '/patient/privacy-requests',
     body: {'kind': 'account_deletion'},
   );
-  Future<Uint8List> retinaImage(String caseId) async {
+  Future<Uint8List> retinaImage(String caseId) => eyeImage(caseId, null);
+
+  Future<Uint8List> eyeImage(String caseId, String? side) async {
+    final session = _session;
     final saved = await token;
+    _checkSession(session);
     if (saved == null) throw ApiException('Please sign in again.', 401);
     final response = await client
         .get(
-          Uri.parse('$baseUrl/api/v1/patient/cases/$caseId/image'),
+          Uri.parse(
+            '$baseUrl/api/v1/patient/cases/$caseId/image',
+          ).replace(queryParameters: side == null ? null : {'eye': side}),
           headers: {
             'Authorization': 'Bearer $saved',
             'Cache-Control': 'no-store',
           },
         )
         .timeout(const Duration(seconds: 20));
+    _checkSession(session);
+    if (response.statusCode == 401) {
+      await signOut();
+      onSessionExpired?.call();
+    }
     if (response.statusCode != 200) {
       throw ApiException('Image could not be loaded.', response.statusCode);
     }

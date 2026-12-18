@@ -16,12 +16,12 @@ export function ScoreDetails({score}: {score?: ScoreInfo & {ai_confidence?: numb
       <br />{u.reasons.map(r => reasons[r] ?? r).join('. ')}.</p>}
     <details>
       <summary>How certain is the model?</summary>
-      <p>{score.model_calibrated ? 'IDRiD temperature scaling' : 'Uncalibrated model'}
+      <p>{score.model_calibrated ? 'IDRiD temperature scaling' : 'Model score'}
         {score.ai_confidence != null && ' · ' + (100 * score.ai_confidence).toFixed(1) + '%'}
         {score.model_calibrated && score.raw_confidence != null && ' (raw ' + (100 * score.raw_confidence).toFixed(1) + '%)'}</p>
       {u.margin != null && <p>Gap between the top grades · {(100 * u.margin).toFixed(1)} percentage points</p>}
       {u.normalized_entropy != null && <p>Normalized entropy · {u.normalized_entropy.toFixed(2)} / 1</p>}
-      <p>A smaller gap or higher entropy means more ambiguity. A high score can still be wrong. Clinical calibration is unverified.</p>
+      <p>A smaller gap or higher entropy means more ambiguity. A high score can still be wrong.</p>
     </details>
   </div>;
 }

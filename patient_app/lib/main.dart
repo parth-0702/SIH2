@@ -202,6 +202,9 @@ class _GateState extends State<Gate> {
     super.initState();
     widget.api.onSessionExpired = () {
       if (mounted) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        ScaffoldMessenger.of(context).clearSnackBars();
+        unawaited(clearPatientReminders(widget.api));
         widget.configRepo.reset();
         setState(() => signedIn = false);
       }
@@ -214,16 +217,42 @@ class _GateState extends State<Gate> {
       if (raw == null || raw.isEmpty) {
         return;
       }
-      if (uri.path == '/activation') {
+      if (uri.path == '/activation' || uri.path == '/reset') {
+        if (!mounted) return;
+        if (signedIn != false && await widget.api.token != null) {
+          if (!mounted) return;
+          final proceed = await showDialog<bool>(
+            context: context,
+            builder: (dialog) => AlertDialog(
+              title: const Text('Open account link?'),
+              content: const Text(
+                'Continuing signs you out and clears reminders on this device.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialog, false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialog, true),
+                  child: const Text('Continue'),
+                ),
+              ],
+            ),
+          );
+          if (proceed != true) return;
+        }
+        if (!mounted) return;
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        widget.configRepo.reset();
         setState(() {
-          activationToken = raw;
+          activationToken = uri.path == '/activation' ? raw : null;
+          resetToken = uri.path == '/reset' ? raw : null;
+          claimToken = null;
           signedIn = false;
         });
-      } else if (uri.path == '/reset') {
-        setState(() {
-          resetToken = raw;
-          signedIn = false;
-        });
+        await widget.api.signOut();
+        await clearPatientReminders(widget.api);
       } else if (uri.path == '/claim') {
         if (signedIn == true) {
           try {
@@ -371,6 +400,14 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
+  @override
+  void dispose() {
+    email.dispose();
+    password.dispose();
+    linkToken.dispose();
+    super.dispose();
+  }
+
   Future<void> submit() async {
     setState(() {
       busy = true;
@@ -379,25 +416,32 @@ class _AuthScreenState extends State<AuthScreen> {
     try {
       if (mode == 'login') {
         await widget.api.login(email.text.trim(), password.text);
-        widget.onSignIn();
+        if (mounted) widget.onSignIn();
       } else if (mode == 'activate') {
         await widget.api.activate(linkToken.text.trim(), password.text);
+        if (!mounted) return;
+        linkToken.clear();
+        password.clear();
         setState(() {
           mode = 'login';
           message = widget.configRepo.tr('account_activated');
         });
       } else if (mode == 'reset') {
         await widget.api.resetPassword(linkToken.text.trim(), password.text);
+        if (!mounted) return;
+        linkToken.clear();
+        password.clear();
         setState(() {
           mode = 'login';
           message = widget.configRepo.tr('password_changed');
         });
       } else {
         await widget.api.recovery(email.text.trim());
+        if (!mounted) return;
         setState(() => message = widget.configRepo.tr('recovery_sent'));
       }
     } catch (e) {
-      setState(() => message = e.toString());
+      if (mounted) setState(() => message = e.toString());
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -563,6 +607,17 @@ class _AuthScreenState extends State<AuthScreen> {
       ),
     ),
   );
+}
+
+Future<void> clearPatientReminders(PatientApi api) async {
+  try {
+    await ReminderService.instance.cancelAll();
+  } catch (_) {
+    // Notification settings may be unavailable on this device.
+  }
+  for (var id = 1; id <= 5; id++) {
+    await api.storage.delete(key: 'reminder_$id');
+  }
 }
 
 class PatientShell extends StatefulWidget {
@@ -847,7 +902,11 @@ class _HomePageState extends State<HomePage> {
       return RefreshIndicator(
         onRefresh: () async {
           widget.api.invalidateReads();
-          setState(() => future = widget.api.cases());
+          final next = widget.api.cases();
+          next.ignore();
+          setState(() {
+            future = next;
+          });
           await future;
         },
         child: PageFrame(
@@ -895,7 +954,11 @@ class _HomePageState extends State<HomePage> {
                 error: snapshot.error,
                 onRetry: () {
                   widget.api.invalidateReads();
-                  setState(() => future = widget.api.cases());
+                  final next = widget.api.cases();
+                  next.ignore();
+                  setState(() {
+                    future = next;
+                  });
                 },
               )
             else if (!snapshot.hasData)
@@ -1093,7 +1156,11 @@ class _EyePageState extends State<EyePage> {
               error: snapshot.error,
               onRetry: () {
                 widget.api.invalidateReads();
-                setState(() => future = widget.api.cases());
+                final next = widget.api.cases();
+                next.ignore();
+                setState(() {
+                  future = next;
+                });
               },
             ),
           ],
@@ -1145,9 +1212,9 @@ class _EyePageState extends State<EyePage> {
                   Text('Decision: ${row['status']}'),
                   if (row['doctor_name'] != null)
                     Text('Reviewed by: ${row['doctor_name']}'),
-                  if ('${row['doctor_note']}'.isNotEmpty)
+                  if ('${row['doctor_note'] ?? ''}'.isNotEmpty)
                     Text('Doctor notes: ${row['doctor_note']}'),
-                  if ('${row['referral_note']}'.isNotEmpty)
+                  if ('${row['referral_note'] ?? ''}'.isNotEmpty)
                     Text('Referral: ${row['referral_note']}'),
                   if (row['care_plan']
                       case final Map<String, dynamic> versioned) ...[
@@ -1169,7 +1236,7 @@ class _EyePageState extends State<EyePage> {
                       if (_showPlanItem(item))
                         Padding(
                           padding: const EdgeInsets.only(top: 10),
-                          child: Container(
+                          child: Ink(
                             width: double.infinity,
                             padding: const EdgeInsets.all(13),
                             decoration: BoxDecoration(
@@ -1223,36 +1290,72 @@ class _EyePageState extends State<EyePage> {
                         ),
                   ],
                   const SizedBox(height: 16),
-                  FutureBuilder(
-                    future: widget.api.retinaImage(row['id'] as String),
-                    builder: (context, image) {
-                      if (image.hasData) {
-                        return ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: Image.memory(
-                            image.data!,
-                            fit: BoxFit.contain,
-                            cacheWidth: 900,
-                          ),
-                        );
-                      }
-                      if (image.hasError) {
-                        return const Text(
-                          'Retina image unavailable. Try again later.',
-                        );
-                      }
-                      return const Center(
-                        child: NetraLoader(
-                          label: 'Loading retina image…',
-                          compact: true,
-                        ),
-                      );
-                    },
-                  ),
+                  for (final side in _reviewedEyes(row['eye_grades'])) ...[
+                    if (side != null)
+                      Text(
+                        '${side == 'right' ? 'Right' : 'Left'} eye · '
+                        'Doctor grade ${row['eye_grades'][side]}',
+                      ),
+                    _RetinaImage(
+                      key: ValueKey('${row['id']}-$side'),
+                      api: widget.api,
+                      caseId: row['id'] as String,
+                      side: side,
+                    ),
+                  ],
                 ],
               ),
             ),
         ],
+      );
+    },
+  );
+}
+
+List<String?> _reviewedEyes(Object? grades) {
+  final sides = [
+    if (grades is Map)
+      for (final side in ['right', 'left'])
+        if (grades[side] != null) side,
+  ];
+  return sides.isEmpty ? [null] : sides;
+}
+
+class _RetinaImage extends StatelessWidget {
+  const _RetinaImage({
+    super.key,
+    required this.api,
+    required this.caseId,
+    required this.side,
+  });
+  final PatientApi api;
+  final String caseId;
+  final String? side;
+
+  @override
+  Widget build(BuildContext context) => PatientLoad(
+    load: () =>
+        side == null ? api.retinaImage(caseId) : api.eyeImage(caseId, side),
+    builder: (context, snapshot, retry) {
+      if (snapshot.hasData) {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: Image.memory(
+            snapshot.data!,
+            fit: BoxFit.contain,
+            cacheWidth: 900,
+          ),
+        );
+      }
+      if (snapshot.hasError) {
+        return RetryPanel(
+          title: 'Retina image unavailable',
+          error: snapshot.error,
+          onRetry: retry,
+        );
+      }
+      return const Center(
+        child: NetraLoader(label: 'Loading retina image…', compact: true),
       );
     },
   );
@@ -1643,12 +1746,13 @@ class _HealthConnectCardState extends State<HealthConnectCard>
                     : () async {
                         await widget.onImport();
                         if (mounted) {
-                          setState(
-                            () => readiness = HealthConnectSetup.connection()
-                                .catchError(
-                                  (_) => (available: false, granted: false),
-                                ),
-                          );
+                          final next = HealthConnectSetup.connection()
+                              .catchError(
+                                (_) => (available: false, granted: false),
+                              );
+                          setState(() {
+                            readiness = next;
+                          });
                         }
                       },
                 icon: const Icon(Icons.sync_rounded),
@@ -1737,18 +1841,21 @@ class PendingCard extends StatelessWidget {
             const SizedBox(height: 8),
             ElevatedButton(
               onPressed: () async {
-                final remaining = await api.syncPending();
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        remaining == 0
-                            ? 'All saved entries synced.'
-                            : '$remaining entry/entries still need sync.',
-                      ),
-                    ),
-                  );
+                String message;
+                try {
+                  final remaining = await api.syncPending();
+                  message = remaining == 0
+                      ? 'All saved entries synced.'
+                      : '$remaining saved entries still need sync.';
+                } catch (error) {
+                  message = error is ApiException
+                      ? error.message
+                      : 'Could not sync saved entries. Try again.';
                 }
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text(message)));
                 onChanged();
               },
               child: const Text('Retry sync'),
@@ -1784,9 +1891,21 @@ class PendingCard extends StatelessWidget {
                         ],
                       ),
                     );
-                    if (discard == true) {
-                      await api.discardPending(index);
-                      onChanged();
+                    if (discard != true || !context.mounted) return;
+                    try {
+                      await api.discardPending(items[index]);
+                      if (context.mounted) onChanged();
+                    } catch (error) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            error is ApiException
+                                ? error.message
+                                : 'Could not discard the entry. Try again.',
+                          ),
+                        ),
+                      );
                     }
                   },
                 ),
@@ -2156,7 +2275,11 @@ class _ActivityPageState extends State<ActivityPage> {
               error: snapshot.error,
               onRetry: () {
                 widget.api.invalidateReads();
-                setState(() => future = widget.api.cases());
+                final next = widget.api.cases();
+                next.ignore();
+                setState(() {
+                  future = next;
+                });
               },
             )
           else if (!snapshot.hasData)
@@ -2237,7 +2360,11 @@ class _ActivityPageState extends State<ActivityPage> {
                         );
                         if (mounted) {
                           widget.api.invalidateReads();
-                          setState(() => future = widget.api.cases());
+                          final next = widget.api.cases();
+                          next.ignore();
+                          setState(() {
+                            future = next;
+                          });
                         }
                       },
                     ),
@@ -2726,16 +2853,9 @@ class ProfilePage extends StatelessWidget {
         ),
         ElevatedButton(
           onPressed: () async {
-            try {
-              await ReminderService.instance.cancelAll();
-            } catch (_) {
-              /* settings may be unavailable */
-            }
-            for (var id = 1; id <= 5; id++) {
-              await api.storage.delete(key: 'reminder_$id');
-            }
             await api.signOut();
             onSignOut();
+            await clearPatientReminders(api);
           },
           child: Text(configRepo.tr('sign_out')),
         ),
