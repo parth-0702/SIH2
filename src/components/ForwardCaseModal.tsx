@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError, type Case, type ForwardDoctorOption, type ForwardOptionsResponse } from '../api';
-import { GRADE_LABELS, urgencyBadge } from '../dash-utils';
+import { urgencyBadge } from '../dash-utils';
+import { useI18n } from '../i18n/I18nContext';
 import { LogoLoader } from './LogoLoader';
 
 interface Props {
@@ -10,6 +11,7 @@ interface Props {
 }
 
 export default function ForwardCaseModal({ caseItem, onClose, onSuccess }: Props) {
+  const { t, gradeLabel } = useI18n();
   const [options, setOptions] = useState<ForwardOptionsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -29,7 +31,7 @@ export default function ForwardCaseModal({ caseItem, onClose, onSuccess }: Props
         if (recommended) setSelectedId(recommended.doctor_id);
       })
       .catch((err: unknown) => {
-        setLoadError(err instanceof ApiError ? err.message : 'Could not load doctors.');
+        setLoadError(err instanceof ApiError ? err.message : t.forwardLoadError);
         setOptions(null);
       })
       .finally(() => setLoading(false));
@@ -50,10 +52,10 @@ export default function ForwardCaseModal({ caseItem, onClose, onSuccess }: Props
       });
       const doctorName = options?.doctors.find((d) => d.doctor_id === selectedId)?.name
         || updated.doctor_name
-        || 'the selected doctor';
+        || '—';
       onSuccess(updated, doctorName);
     } catch (err: unknown) {
-      setSubmitError(err instanceof ApiError ? err.message : 'Forward failed.');
+      setSubmitError(err instanceof ApiError ? err.message : t.forwardFailed);
     } finally {
       setSubmitting(false);
     }
@@ -63,44 +65,44 @@ export default function ForwardCaseModal({ caseItem, onClose, onSuccess }: Props
 
   return (
     <div className="modal-overlay forward-overlay" onClick={(e) => { if (e.target === e.currentTarget && !submitting) onClose(); }}>
-      <div className="modal-card forward-modal" role="dialog" aria-modal="true" aria-label="Forward case to a doctor">
+      <div className="modal-card forward-modal" role="dialog" aria-modal="true" aria-label={t.forwardAria}>
         <div className="modal-header">
           <div>
-            <h2 className="modal-title">Forward case</h2>
-            <div className="modal-meta">Choose another doctor for this pending case</div>
+            <h2 className="modal-title">{t.forwardTitle}</h2>
+            <div className="modal-meta">{t.forwardSubtitle}</div>
           </div>
-          <button className="modal-close" onClick={onClose} disabled={submitting} aria-label="Close">✕</button>
+          <button type="button" className="modal-close" onClick={onClose} disabled={submitting} aria-label={t.close}>✕</button>
         </div>
 
         <div className="forward-summary">
           <div>
-            <span className="micro">Patient</span>
+            <span className="micro">{t.forwardPatient}</span>
             <strong>{caseItem.patient_name}</strong>
-            <small>Case {caseItem.id.slice(0, 8)} · {caseItem.patient_place}</small>
+            <small>{t.casePrefix} {caseItem.id.slice(0, 8)} · {caseItem.patient_place}</small>
           </div>
           <div>
-            <span className="micro">AI grade</span>
-            <strong>Grade {caseItem.ai_grade ?? '—'} · {GRADE_LABELS[grade] ?? '—'}</strong>
+            <span className="micro">{t.forwardAiGrade}</span>
+            <strong>{t.gradeWord(caseItem.ai_grade ?? '—')} · {gradeLabel(grade)}</strong>
             {urgencyBadge(caseItem.urgent)}
           </div>
         </div>
 
         {options?.location_missing && (
           <p className="forward-notice" role="status">
-            Patient location missing — distance unavailable. Doctors are listed alphabetically with no recommendation.
+            {t.forwardLocationMissing}
           </p>
         )}
 
         <div className="forward-body">
-          {loading && <LogoLoader label="Loading nearest doctors…" />}
+          {loading && <LogoLoader label={t.forwardLoading} />}
           {!loading && loadError && (
             <div className="forward-error-block">
               <p role="alert">{loadError}</p>
-              <button type="button" className="button" onClick={loadOptions}>Retry</button>
+              <button type="button" className="button" onClick={loadOptions}>{t.retry}</button>
             </div>
           )}
           {!loading && !loadError && options && (
-            <ul className="forward-doctor-list" role="radiogroup" aria-label="Doctors">
+            <ul className="forward-doctor-list" role="radiogroup" aria-label={t.assignedDoctor}>
               {options.doctors.map((doctor: ForwardDoctorOption) => {
                 const disabled = doctor.is_current;
                 const selected = selectedId === doctor.doctor_id;
@@ -125,18 +127,18 @@ export default function ForwardCaseModal({ caseItem, onClose, onSuccess }: Props
                       <div className="forward-doctor-main">
                         <div className="forward-doctor-top">
                           <strong>{doctor.name}</strong>
-                          {doctor.is_recommended && <span className="badge badge-recommended">Recommended · Nearest</span>}
-                          {doctor.is_current && <span className="badge badge-current">Currently assigned</span>}
-                          {doctor.is_at_capacity && !doctor.is_current && <span className="badge badge-busy">Busy</span>}
+                          {doctor.is_recommended && <span className="badge badge-recommended">{t.forwardRecommended}</span>}
+                          {doctor.is_current && <span className="badge badge-current">{t.forwardCurrent}</span>}
+                          {doctor.is_at_capacity && !doctor.is_current && <span className="badge badge-busy">{t.forwardBusy}</span>}
                         </div>
                         <span className="forward-doctor-hospital">{doctor.hospital || doctor.place_name || '—'}</span>
                         <div className="forward-doctor-meta">
                           <span>
                             {doctor.distance_km == null
-                              ? 'Distance unavailable'
-                              : `${doctor.distance_km.toFixed(1)} km from patient`}
+                              ? t.forwardDistanceUnavailable
+                              : t.forwardDistanceKm(doctor.distance_km.toFixed(1))}
                           </span>
-                          <span>{doctor.pending_cases} pending</span>
+                          <span>{t.forwardPendingCount(doctor.pending_cases)}</span>
                         </div>
                       </div>
                     </label>
@@ -148,13 +150,13 @@ export default function ForwardCaseModal({ caseItem, onClose, onSuccess }: Props
         </div>
 
         <label className="forward-reason">
-          Reason (optional)
+          {t.forwardReasonLabel}
           <textarea
             value={reason}
             maxLength={300}
             rows={3}
             disabled={submitting}
-            placeholder="Why are you forwarding this case?"
+            placeholder={t.forwardReasonPlaceholder}
             onChange={(e) => setReason(e.target.value)}
           />
           <small>{reason.length}/300</small>
@@ -163,14 +165,14 @@ export default function ForwardCaseModal({ caseItem, onClose, onSuccess }: Props
         {submitError && <p className="forward-submit-error" role="alert">{submitError}</p>}
 
         <div className="modal-actions forward-actions">
-          <button type="button" className="button" onClick={onClose} disabled={submitting}>Cancel</button>
+          <button type="button" className="button" onClick={onClose} disabled={submitting}>{t.cancel}</button>
           <button
             type="button"
             className="button primary"
             onClick={confirm}
             disabled={selectedId == null || submitting || loading || Boolean(loadError)}
           >
-            {submitting ? 'Forwarding…' : 'Confirm forward'}
+            {submitting ? t.forwardConfirming : t.forwardConfirmBtn}
           </button>
         </div>
       </div>

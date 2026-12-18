@@ -1,14 +1,8 @@
 import type { ScoreInfo } from '../api';
+import { useI18n } from '../i18n/I18nContext';
 
-const reasons: Record<string, string> = {
-  very_low_score: 'Very low model confidence',
-  low_score: 'Low model confidence',
-  low_raw_score: 'Low confidence before scaling',
-  close_grades: 'Two grades scored similarly',
-  diffuse_probabilities: 'Scores spread across several grades',
-};
-
-export function ScoreDetails({score}: {score?: ScoreInfo & {ai_confidence?: number}}) {
+export function ScoreDetails({ score }: { score?: ScoreInfo & { ai_confidence?: number } }) {
+  const { t } = useI18n();
   const u = score?.uncertainty;
   if (!u) return null;
   return <div className="score-details">

@@ -250,10 +250,8 @@ export function PatientAdherenceView({
 
 export default function PatientAdherence({
   cases,
-  role = 'doctor',
 }: {
   cases: Case[];
-  role?: 'doctor' | 'health_worker';
 }) {
   const [summary, setSummary] = useState<Adherence | null>(null);
   const [error, setError] = useState('');
@@ -269,9 +267,7 @@ export default function PatientAdherence({
     if (!patientId) return;
     setLoading(true);
     try {
-      const data = role === 'doctor'
-        ? await api.doc.patientSummary(patientId)
-        : await api.hw.patientSummary(patientId);
+      const data = await api.doc.patientSummary(patientId);
       setSummary(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load summary');

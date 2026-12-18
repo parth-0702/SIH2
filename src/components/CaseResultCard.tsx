@@ -5,7 +5,8 @@ import { LogoLoader } from './LogoLoader';
 import { Link } from 'react-router-dom';
 import { useCallback, useEffect, useState } from 'react';
 import { api, type Case } from '../api';
-import { GRADE_LABELS, GRADE_COLORS, formatDate, statusBadge, urgencyBadge, confLabel } from '../dash-utils';
+import { GRADE_COLORS, formatDate, urgencyBadge, confLabel } from '../dash-utils';
+import { useI18n } from '../i18n/I18nContext';
 import { SavedCarePlan } from './SavedCarePlan';
 
 interface Props {
@@ -36,13 +37,32 @@ function maskEmail(email: string): string {
   return `${head}***@${domain}`;
 }
 
+export function classifyCaseAlert(c: Case): { phraseId: 'result_urgent' | 'result_uncertain' | 'result_routine' | 'result_normal'; tone: 'urgent' | 'uncertain' | 'routine' | 'normal' } {
+  const grade = c.doctor_grade ?? c.ai_grade ?? 0;
+  if (c.uncertainty?.flagged || (c.uncertain_eyes && c.uncertain_eyes.length > 0)) {
+    return { phraseId: 'result_uncertain', tone: 'uncertain' };
+  }
+  if (grade >= 3 || (c.urgent && c.severity_priority !== false)) {
+    return { phraseId: 'result_urgent', tone: 'urgent' };
+  }
+  if (c.urgent && c.severity_priority === false) {
+    return { phraseId: 'result_uncertain', tone: 'uncertain' };
+  }
+  if (grade >= 1) {
+    return { phraseId: 'result_routine', tone: 'routine' };
+  }
+  return { phraseId: 'result_normal', tone: 'normal' };
+}
+
 export default function CaseResultCard({
   c: record, role, onClose, onPdf, photoUrl, heatmapUrl, originalPhotoUrl, onReview, onForward, onTransfer, onCancelTransfer, onCaseUpdated,
 }: Props) {
+  const { t, gradeLabel, statusLabel, dateLocale } = useI18n();
+  const isHw = role === 'health_worker';
   const [chosen, choose] = useState(record.primary_eye);
   const eye = chosen && record.eyes?.[chosen] ? chosen : record.primary_eye;
   const c = eye && record.eyes?.[eye]
-    ? {...record, ...record.eyes[eye], urgent: record.urgent, doctor_grade: record.eye_grades?.[eye]}
+    ? { ...record, ...record.eyes[eye], urgent: record.urgent, doctor_grade: record.eye_grades?.[eye] }
     : record;
   if (eye) {
     const service = role === 'doctor' ? api.doc : api.hw;
@@ -50,6 +70,7 @@ export default function CaseResultCard({
     heatmapUrl = service.imageUrl(c.id, 'heatmap') + '&eye=' + eye;
     originalPhotoUrl = service.imageUrl(c.id, 'original_photo') + '&eye=' + eye;
   }
+
   const [cancellingTransfer, setCancellingTransfer] = useState(false);
   const [editingEmail, setEditingEmail] = useState(false);
   const [emailDraft, setEmailDraft] = useState(c.patient_email || '');
@@ -70,6 +91,15 @@ export default function CaseResultCard({
   const gradcamLoading = gradcamBaseStatus === 'loading' || gradcamOverlayStatus === 'loading';
   const updateGradcamBaseStatus = useCallback((status: LoadingImageStatus) => setGradcamBaseStatus(status), []);
   const updateGradcamOverlayStatus = useCallback((status: LoadingImageStatus) => setGradcamOverlayStatus(status), []);
+
+  const formatLocalDate = (iso: string) => {
+    if (!isHw) return formatDate(iso);
+    if (!iso) return '—';
+    const utc = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(iso) ? iso.replace(' ', 'T') + 'Z' : iso;
+    return new Date(utc).toLocaleString(dateLocale, {
+      day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+    });
+  };
 
   useEffect(() => {
     setGradcamBaseStatus('loading');
@@ -101,96 +131,166 @@ export default function CaseResultCard({
     }
   };
 
+  const renderStatus = (status: string) => {
+    const cls = status === 'Pending' ? 'badge-pending' : status === 'Reviewed' ? 'badge-reviewed' : 'badge-referred';
+    return <span className={`badge ${cls}`}>{isHw ? statusLabel(status) : status}</span>;
+  };
+
+  const sideLabel = (side: 'right' | 'left') => (isHw ? (side === 'right' ? t.rightEyeLabel : t.leftEyeLabel) : labels[side]);
+
   return (
     <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal-card" role="dialog" aria-modal="true" aria-label="Case detail">
+      <div className="modal-card" role="dialog" aria-modal="true" aria-label={isHw ? t.caseDetailAria : 'Case detail'}>
         <div className="modal-header">
           <div>
             <h2 className="modal-title">{c.patient_name}</h2>
             <div className="modal-meta">
-              {c.patient_place} · Age {c.patient_age} · {formatDate(c.submitted_at)}
+              {c.patient_place} · {isHw ? t.ageMeta(c.patient_age) : `Age ${c.patient_age}`} · {formatLocalDate(c.submitted_at)}
             </div>
           </div>
           <div className="modal-header-right">
-            {c.urgent && c.severity_priority === false ? <span className="badge badge-urgent">Priority review</span> : urgencyBadge(c.urgent)}
-            {statusBadge(c.status)}
+            {c.urgent && c.severity_priority === false
+              ? <span className="badge badge-urgent">{isHw ? t.badgePriorityReview : 'Priority review'}</span>
+              : (c.urgent ? <span className="badge badge-urgent">{isHw ? t.badgeUrgent : urgencyBadge(c.urgent)}</span> : null)}
+            {renderStatus(c.status)}
             {c.forwarded_at ? (
               <span className="badge badge-forwarded">
-                {(c.forward_count ?? 1) > 1 ? `Forwarded ${c.forward_count} times` : 'Forwarded'}
+                {(c.forward_count ?? 1) > 1
+                  ? (isHw ? t.badgeForwardedCount(c.forward_count ?? 1) : `Forwarded ${c.forward_count} times`)
+                  : (isHw ? t.badgeForwarded : 'Forwarded')}
               </span>
             ) : null}
             {c.transferred_at ? (
               <span className="badge badge-forwarded">
-                Transferred from {c.transferred_from_doctor_name || 'doctor'}
+                {isHw ? t.badgeTransferredFrom(c.transferred_from_doctor_name || '') : `Transferred from ${c.transferred_from_doctor_name || 'doctor'}`}
               </span>
             ) : null}
-            {c.simulated ? <span className="badge badge-sim">SIMULATED</span> : null}
-            <button className="modal-close" onClick={onClose} aria-label="Close">✕</button>
+            {c.simulated ? <span className="badge badge-sim">{isHw ? t.badgeSimulated : 'SIMULATED'}</span> : null}
+            <button type="button" className="modal-close" onClick={onClose} aria-label={isHw ? t.close : 'Close'}>✕</button>
           </div>
         </div>
 
-        <p className="dash-alert">{hasRealModelOutput
-          ? `AI SCREENING OUTPUT · ${c.model_version ?? 'Model version unavailable'} · Requires doctor review; not a diagnosis.`
-          : 'LEGACY PLACEHOLDER OUTPUT. These values are not clinical predictions.'}</p>
-        {eye && <section aria-label="Select retinal image">
-          <div className="image-choice-actions">{sides.map(side => {
-            const scan = record.eyes?.[side];
-            return scan && <button key={side} type="button" aria-pressed={side === eye}
-              className={side === eye ? 'button primary' : 'button'} onClick={() => choose(side)}>
-              {labels[side]} · AI {scan.ai_grade}{scan.uncertainty?.flagged ? ' · Uncertain' : scan.urgent ? ' · Priority' : ''}
-              {record.eye_grades?.[side] != null && ' · Doctor ' + record.eye_grades[side]}
-            </button>;
-          })}</div>
-          {record.missing_eye_reason && <p>Single eye only. {record.missing_eye_reason}</p>}
-          {record.laterality_override && <p>Operator’s label check — {record.laterality_override}</p>}
-        </section>}
+        <p className="dash-alert">
+          {hasRealModelOutput
+            ? (isHw ? t.realModelNotice(c.model_version ?? '—') : `AI SCREENING OUTPUT · ${c.model_version ?? 'Model version unavailable'} · Requires doctor review; not a diagnosis.`)
+            : (isHw ? t.legacyModelNotice : 'LEGACY PLACEHOLDER OUTPUT. These values are not clinical predictions.')}
+        </p>
+
+        {eye && (
+          <section aria-label={isHw ? t.selectRetinalImageAria : 'Select retinal image'}>
+            <div className="image-choice-actions">
+              {sides.map(side => {
+                const scan = record.eyes?.[side];
+                return scan && (
+                  <button
+                    key={side}
+                    type="button"
+                    aria-pressed={side === eye}
+                    className={side === eye ? 'button primary' : 'button'}
+                    onClick={() => choose(side)}
+                  >
+                    {sideLabel(side)} · {isHw ? t.aiShort : 'AI'} {scan.ai_grade}
+                    {scan.uncertainty?.flagged ? ` · ${isHw ? t.uncertainShort : 'Uncertain'}` : scan.urgent ? ` · ${isHw ? t.priorityShort : 'Priority'}` : ''}
+                    {record.eye_grades?.[side] != null && ` · ${isHw ? t.doctorShort : 'Doctor'} ${record.eye_grades[side]}`}
+                  </button>
+                );
+              })}
+            </div>
+            {record.missing_eye_reason && <p>{isHw ? t.singleEyeNote(record.missing_eye_reason) : `Single eye only. ${record.missing_eye_reason}`}</p>}
+            {record.laterality_override && <p>{isHw ? t.overrideNote(record.laterality_override) : `Operator’s label check — ${record.laterality_override}`}</p>}
+          </section>
+        )}
+
         <div className="modal-body">
           <div className="modal-images">
-            {c.simulated ? <p>SIMULATED routing case. No photo was acquired and no image quality checks were run.</p> : <>
-              <div className="modal-img-wrap"><LoadingImage key={photoUrl} src={photoUrl} alt="Retinal photo selected for model inference" className="modal-img" /><p>{c.image_enhanced ? `Enhanced image used for inference · ${c.enhancement_version ?? 'version unavailable'}` : 'Original image used for inference'}</p></div>
-              {c.image_enhanced && originalPhotoUrl && <div className="modal-img-wrap"><LoadingImage key={originalPhotoUrl} src={originalPhotoUrl} alt="Immutable original retinal photograph" className="modal-img" /><p>Immutable original · retained for audit</p></div>}
-              {(role === 'health_worker' || showHeatmap) && <div className="modal-img-wrap">{hasRealModelOutput ? <>
-                <div className={`gradcam-stack${gradcamReady ? ' gradcam-ready' : ''}`} aria-busy={gradcamLoading}>
-                  <LoadingImage key={`${photoUrl}-overlay-base`} src={photoUrl} alt="Retinal photograph" className="modal-img gradcam-base" showLoader={false} onStatusChange={updateGradcamBaseStatus} />
-                  <div className={`gradcam-overlay-content${gradcamReady || gradcamOverlayStatus === 'error' ? ' visible' : ''}`}>
-                    <LoadingImage key={`${heatmapUrl}-overlay`} src={heatmapUrl} alt="Colour-coded Grad-CAM regions showing supporting, high and highest model influence" className="modal-img gradcam-layer" showLoader={false} onStatusChange={updateGradcamOverlayStatus} />
+            {c.simulated ? (
+              <p>{isHw ? t.simulatedNoPhoto : 'SIMULATED routing case. No photo was acquired and no image quality checks were run.'}</p>
+            ) : (
+              <>
+                <div className="modal-img-wrap">
+                  <LoadingImage key={photoUrl} src={photoUrl} alt={isHw ? t.originalForInference : 'Retinal photo selected for model inference'} className="modal-img" />
+                  <p>{c.image_enhanced
+                    ? (isHw ? t.enhancedForInference(c.enhancement_version ?? '—') : `Enhanced image used for inference · ${c.enhancement_version ?? 'version unavailable'}`)
+                    : (isHw ? t.originalForInference : 'Original image used for inference')}</p>
+                </div>
+                {c.image_enhanced && originalPhotoUrl && (
+                  <div className="modal-img-wrap">
+                    <LoadingImage key={originalPhotoUrl} src={originalPhotoUrl} alt={isHw ? t.immutableOriginal : 'Immutable original retinal photograph'} className="modal-img" />
+                    <p>{isHw ? t.immutableOriginal : 'Immutable original · retained for audit'}</p>
                   </div>
-                  {gradcamLoading && <div className="gradcam-composite-loader"><LogoLoader label="Preparing AI attention view…" /></div>}
-                  {gradcamReady && (hasTieredGradcam ? <div className="gradcam-key" aria-label="Grad-CAM relative influence legend">
-                      <span><i className="gradcam-swatch highest" aria-hidden="true" />Highest</span>
-                      <span><i className="gradcam-swatch high" aria-hidden="true" />High</span>
-                      <span><i className="gradcam-swatch supporting" aria-hidden="true" />Supporting</span>
-                    </div> : <div className="gradcam-key gradcam-key-legacy"><span><i className="gradcam-swatch legacy" aria-hidden="true" />Strongest influence</span></div>)}
-                </div>
-                <p className="gradcam-caption"><strong>Predicted-grade attention</strong> · {hasTieredGradcam ? 'Colours show relative influence' : 'Outline shows strongest influence'}; not disease severity or lesion boundaries.</p>
-                <div className="gradcam-review-guide">
-                  <strong>Validation guide</strong>
-                  <span>Check that attention stays inside the retina and overlaps clinically plausible visible findings. Compare the prediction with the original image and doctor assessment.</span>
-                </div>
-              </> : <><LoadingImage key={heatmapUrl} src={heatmapUrl} alt="Legacy placeholder heatmap illustration" className="modal-img" /><p>Legacy illustration · Not disease evidence</p></>}</div>}
-              {role === 'doctor' && <Link className="button primary" to={`/doctor/cases/${c.id}/retina${eye ? '?eye=' + eye : ''}`}>Open full-page retinal view ↗</Link>}
-              {role === 'doctor' && <button className="button" onClick={() => setShowHeatmap(!showHeatmap)}>{showHeatmap ? 'Hide' : 'Show'} {hasRealModelOutput ? 'Grad-CAM overlay' : 'legacy illustration'}</button>}
-            </>}
+                )}
+                {(role === 'health_worker' || showHeatmap) && (
+                  <div className="modal-img-wrap">
+                    {hasRealModelOutput ? (
+                      <>
+                        <div className={`gradcam-stack${gradcamReady ? ' gradcam-ready' : ''}`} aria-busy={gradcamLoading}>
+                          <LoadingImage key={`${photoUrl}-overlay-base`} src={photoUrl} alt={isHw ? t.originalForInference : 'Retinal photograph'} className="modal-img gradcam-base" showLoader={false} onStatusChange={updateGradcamBaseStatus} />
+                          <div className={`gradcam-overlay-content${gradcamReady || gradcamOverlayStatus === 'error' ? ' visible' : ''}`}>
+                            <LoadingImage key={`${heatmapUrl}-overlay`} src={heatmapUrl} alt={isHw ? t.gradcamCaptionTitle : 'Colour-coded Grad-CAM regions showing supporting, high and highest model influence'} className="modal-img gradcam-layer" showLoader={false} onStatusChange={updateGradcamOverlayStatus} />
+                          </div>
+                          {gradcamLoading && <div className="gradcam-composite-loader"><LogoLoader label={isHw ? t.preparingAttention : 'Preparing AI attention view…'} /></div>}
+                          {gradcamReady && (hasTieredGradcam ? (
+                            <div className="gradcam-key" aria-label={isHw ? t.gradcamLegendAria : 'Grad-CAM relative influence legend'}>
+                              <span><i className="gradcam-swatch highest" aria-hidden="true" />{isHw ? t.gradcamHighest : 'Highest'}</span>
+                              <span><i className="gradcam-swatch high" aria-hidden="true" />{isHw ? t.gradcamHigh : 'High'}</span>
+                              <span><i className="gradcam-swatch supporting" aria-hidden="true" />{isHw ? t.gradcamSupporting : 'Supporting'}</span>
+                            </div>
+                          ) : (
+                            <div className="gradcam-key gradcam-key-legacy">
+                              <span><i className="gradcam-swatch legacy" aria-hidden="true" />{isHw ? t.gradcamLegacyStrong : 'Strongest influence'}</span>
+                            </div>
+                          ))}
+                        </div>
+                        <p className="gradcam-caption">
+                          <strong>{isHw ? t.gradcamCaptionTitle : 'Predicted-grade attention'}</strong> · {hasTieredGradcam
+                            ? (isHw ? t.gradcamCaptionTiered : 'Colours show relative influence; not disease severity or lesion boundaries.')
+                            : (isHw ? t.gradcamCaptionLegacy : 'Outline shows strongest influence; not disease severity or lesion boundaries.')}
+                        </p>
+                        <div className="gradcam-review-guide">
+                          <strong>{isHw ? t.gradcamGuideTitle : 'Validation guide'}</strong>
+                          <span>{isHw ? t.gradcamGuideText : 'Check that attention stays inside the retina and overlaps clinically plausible visible findings. Compare the prediction with the original image and doctor assessment.'}</span>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <LoadingImage key={heatmapUrl} src={heatmapUrl} alt={isHw ? t.legacyHeatmapCaption : 'Legacy placeholder heatmap illustration'} className="modal-img" />
+                        <p>{isHw ? t.legacyHeatmapCaption : 'Legacy illustration · Not disease evidence'}</p>
+                      </>
+                    )}
+                  </div>
+                )}
+                {role === 'doctor' && <Link className="button primary" to={`/doctor/cases/${c.id}/retina${eye ? '?eye=' + eye : ''}`}>Open full-page retinal view ↗</Link>}
+                {role === 'doctor' && <button className="button" onClick={() => setShowHeatmap(!showHeatmap)}>{showHeatmap ? 'Hide' : 'Show'} {hasRealModelOutput ? 'Grad-CAM overlay' : 'legacy illustration'}</button>}
+              </>
+            )}
           </div>
 
           {/* AI Result */}
           <div className="modal-result">
             <div className={`result-grade-block grade-result-${c.ai_grade ?? 'unknown'}`} style={{ borderColor: gradeColor }}>
-              <span className="grade-prediction-kicker">{hasRealModelOutput ? 'MODEL-PREDICTED SCREENING GRADE' : 'PLACEHOLDER GRADE'}</span>
-              <span className="result-grade-num" style={{ color: gradeColor }}>Grade {c.ai_grade ?? '—'}</span>
-              <span className="result-grade-label">{GRADE_LABELS[c.ai_grade ?? 0] ?? '—'}</span>
+              <span className="grade-prediction-kicker">
+                {hasRealModelOutput
+                  ? (isHw ? t.predictedGradeKicker : 'MODEL-PREDICTED SCREENING GRADE')
+                  : (isHw ? t.placeholderGradeKicker : 'PLACEHOLDER GRADE')}
+              </span>
+              <span className="result-grade-num" style={{ color: gradeColor }}>{isHw ? t.gradeWord(c.ai_grade ?? '—') : `Grade ${c.ai_grade ?? '—'}`}</span>
+              <span className="result-grade-label">{gradeLabel(c.ai_grade)}</span>
               {c.ai_confidence !== undefined && (
                 <span className="result-conf">{hasRealModelOutput ? 'Model score' : 'Dummy confidence'}: {confLabel(c.ai_confidence)}</span>
               )}
               <ScoreDetails score={c} />
-              <span className="result-conf">Lesion-aware grading: {c.lesion_aware_grading ? `active (${c.lesion_model_version})` : 'not active; Grad-CAM does not calculate the grade'}</span>
+              <span className="result-conf">
+                {c.lesion_aware_grading
+                  ? (isHw ? t.lesionAwareActive(c.lesion_model_version ?? '') : `Lesion-aware grading: active (${c.lesion_model_version})`)
+                  : (isHw ? t.lesionAwareInactive : 'Lesion-aware grading: not active; Grad-CAM does not calculate the grade')}
+              </span>
             </div>
 
             {c.doctor_grade !== undefined && c.doctor_grade !== null && (
               <div className="result-doctor-grade">
-                <span className="micro">Doctor decision</span>
+                <span className="micro">{isHw ? t.doctorDecision : 'Doctor decision'}</span>
                 <strong style={{ color: GRADE_COLORS[c.doctor_grade] }}>
-                  Grade {c.doctor_grade} — {GRADE_LABELS[c.doctor_grade]}
+                  {isHw ? t.gradeWord(c.doctor_grade) : `Grade ${c.doctor_grade}`} — {gradeLabel(c.doctor_grade)}
                 </strong>
               </div>
             )}
@@ -198,27 +298,30 @@ export default function CaseResultCard({
             {/* Patient info */}
             {role === 'doctor' && c.status !== 'Pending' && <SavedCarePlan c={c} />}
             <dl className="modal-dl">
-              <div><dt>Mobile</dt><dd>
-                {role === 'doctor'
-                  ? <a href={`tel:${c.patient_mobile}`} className="call-link">📞 {c.patient_mobile}</a>
-                  : c.patient_mobile}
-              </dd></div>
+              <div>
+                <dt>{isHw ? t.mobileField : 'Mobile'}</dt>
+                <dd>
+                  {role === 'doctor'
+                    ? <a href={`tel:${c.patient_mobile}`} className="call-link">📞 {c.patient_mobile}</a>
+                    : c.patient_mobile}
+                </dd>
+              </div>
               {role === 'health_worker' && (
                 <div className="patient-email-row">
-                  <dt>Patient email</dt>
+                  <dt>{t.emailField}</dt>
                   <dd>
                     {!editingEmail ? (
                       <>
-                        <span>{c.patient_email ? maskEmail(c.patient_email) : 'Not set'}</span>
+                        <span>{c.patient_email ? maskEmail(c.patient_email) : t.notSet}</span>
                         <span className={`badge ${notificationsOn ? 'badge-notify-on' : 'badge-notify-off'}`}>
-                          {notificationsOn ? 'Notifications on' : 'Off'}
+                          {notificationsOn ? t.badgeNotifyOn : t.badgeNotifyOff}
                         </span>
                         <button type="button" className="button" onClick={() => setEditingEmail(true)}>
-                          {c.patient_email ? 'Edit' : 'Add email'}
+                          {c.patient_email ? t.edit : t.addEmail}
                         </button>
                         {c.patient_email && (
                           <button type="button" className="button" disabled={emailBusy} onClick={() => savePatientEmail(true)}>
-                            Remove
+                            {t.remove}
                           </button>
                         )}
                       </>
@@ -238,7 +341,7 @@ export default function CaseResultCard({
                               checked={emailConsentDraft}
                               onChange={(e) => setEmailConsentDraft(e.target.checked)}
                             />
-                            Patient agrees to receive updates about this screening by email
+                            <span>{t.patientEmailConsent}</span>
                           </label>
                         ) : null}
                         <div className="patient-email-edit-actions">
@@ -248,10 +351,10 @@ export default function CaseResultCard({
                             disabled={emailBusy || (Boolean(emailDraft.trim()) && !emailConsentDraft)}
                             onClick={() => savePatientEmail(false)}
                           >
-                            {emailBusy ? 'Saving…' : 'Save'}
+                            {emailBusy ? t.saving : t.save}
                           </button>
                           <button type="button" className="button" disabled={emailBusy} onClick={() => setEditingEmail(false)}>
-                            Cancel
+                            {t.cancel}
                           </button>
                         </div>
                       </div>
@@ -260,15 +363,15 @@ export default function CaseResultCard({
                   </dd>
                 </div>
               )}
-              {c.diabetes_duration ? <div><dt>Diabetes Duration</dt><dd>{c.diabetes_duration} yrs</dd></div> : null}
-              <div><dt>Assigned Doctor</dt><dd>{c.doctor_name} ({c.doctor_place})</dd></div>
+              {c.diabetes_duration ? <div><dt>{isHw ? t.diabetesDuration : 'Diabetes Duration'}</dt><dd>{isHw ? t.yearsShort(c.diabetes_duration) : `${c.diabetes_duration} yrs`}</dd></div> : null}
+              <div><dt>{isHw ? t.assignedDoctor : 'Assigned Doctor'}</dt><dd>{c.doctor_name} ({c.doctor_place})</dd></div>
               {c.forwarded_at && (
                 <div className="modal-forwarded-note">
-                  <dt>Forwarded</dt>
+                  <dt>{isHw ? t.forwardedField : 'Forwarded'}</dt>
                   <dd>
                     {(c.forward_count ?? 1) > 1
-                      ? `Forwarded ${c.forward_count} times. Latest by health worker`
-                      : 'Forwarded by health worker'}
+                      ? (isHw ? t.forwardedCountText(c.forward_count ?? 1) : `Forwarded ${c.forward_count} times. Latest by health worker`)
+                      : (isHw ? t.forwardedSingleText : 'Forwarded by health worker')}
                     {c.forwarded_by_name ? ` (${c.forwarded_by_name})` : ''}
                     {c.forward_reason ? ` — ${c.forward_reason}` : ''}
                   </dd>
@@ -276,16 +379,16 @@ export default function CaseResultCard({
               )}
               {c.transferred_at && (
                 <div className="modal-forwarded-note">
-                  <dt>Transferred</dt>
+                  <dt>{isHw ? t.transferredField : 'Transferred'}</dt>
                   <dd>
-                    Transferred from {c.transferred_from_doctor_name || 'another doctor'}
+                    {isHw ? t.transferredFromText(c.transferred_from_doctor_name || '') : `Transferred from ${c.transferred_from_doctor_name || 'another doctor'}`}
                     {c.transfer_reason_type ? ` · ${c.transfer_reason_type.replaceAll('_', ' ')}` : ''}
                     {c.transfer_note ? ` — ${c.transfer_note}` : ''}
                   </dd>
                 </div>
               )}
-              {c.routing_note && <div className="modal-routing"><dt>Routing</dt><dd>{c.routing_note}</dd></div>}
-              {c.routing_distance_km != null && <div><dt>Assignment distance</dt><dd>{c.routing_distance_km.toFixed(1)} km from patient coordinates</dd></div>}
+              {c.routing_note && <div className="modal-routing"><dt>{isHw ? t.routingField : 'Routing'}</dt><dd>{c.routing_note}</dd></div>}
+              {c.routing_distance_km != null && <div><dt>{isHw ? t.distanceField : 'Assignment distance'}</dt><dd>{isHw ? t.distanceValue(c.routing_distance_km.toFixed(1)) : `${c.routing_distance_km.toFixed(1)} km from patient coordinates`}</dd></div>}
             </dl>
 
             {role === 'doctor' && c.status === 'Pending' && c.open_transfer_request?.status === 'pending' && (
@@ -310,7 +413,7 @@ export default function CaseResultCard({
 
             {c.events && c.events.some((event) => TIMELINE_EVENTS.has(event.event_type)) && (
               <div className="case-timeline">
-                <span className="micro">Case history · forwards, transfers & emails</span>
+                <span className="micro">{isHw ? t.caseHistoryLabel : 'Case history · forwards, transfers & emails'}</span>
                 <ol>
                   {c.events
                     .filter((event) => TIMELINE_EVENTS.has(event.event_type))
@@ -321,7 +424,7 @@ export default function CaseResultCard({
                             ? (event.detail || 'Email update')
                             : event.event_type.replaceAll('_', ' ')}
                         </strong>
-                        <span>{formatDate(event.created_at)}</span>
+                        <span>{formatLocalDate(event.created_at)}</span>
                         {event.event_type !== 'email_notification' && event.detail && <p>{event.detail}</p>}
                       </li>
                     ))}
@@ -332,12 +435,12 @@ export default function CaseResultCard({
             {/* QC Info */}
             {!c.simulated && c.qc_blur != null && (
               <details className="qc-details">
-                <summary>Image quality info</summary>
+                <summary>{isHw ? t.qcSummary : 'Image quality info'}</summary>
                 <dl className="modal-dl">
-                  <div><dt>Blur score</dt><dd>{c.qc_blur?.toFixed(1)}</dd></div>
-                  <div><dt>Brightness</dt><dd>{c.qc_brightness?.toFixed(1)}</dd></div>
-                  <div><dt>Circle coverage</dt><dd>{((c.qc_circle ?? 0) * 100).toFixed(1)}%</dd></div>
-                  {c.qc_message && <div><dt>Message</dt><dd>{c.qc_message}</dd></div>}
+                  <div><dt>{isHw ? t.qcBlur : 'Blur score'}</dt><dd>{c.qc_blur?.toFixed(1)}</dd></div>
+                  <div><dt>{isHw ? t.qcBrightness : 'Brightness'}</dt><dd>{c.qc_brightness?.toFixed(1)}</dd></div>
+                  <div><dt>{isHw ? t.qcCircle : 'Circle coverage'}</dt><dd>{((c.qc_circle ?? 0) * 100).toFixed(1)}%</dd></div>
+                  {c.qc_message && <div><dt>{isHw ? t.qcMessage : 'Message'}</dt><dd>{c.qc_message}</dd></div>}
                 </dl>
               </details>
             )}
@@ -345,13 +448,13 @@ export default function CaseResultCard({
             {/* Doctor note */}
             {c.doctor_note && (role !== 'doctor' || !c.care_plan) && (
               <div className="modal-note">
-                <span className="micro">Clinical Note</span>
+                <span className="micro">{isHw ? t.clinicalNote : 'Clinical Note'}</span>
                 <p>{c.doctor_note}</p>
               </div>
             )}
             {c.referral_note && (role !== 'doctor' || !c.care_plan) && (
               <div className="modal-note">
-                <span className="micro">Referral Note</span>
+                <span className="micro">{isHw ? t.referralNote : 'Referral Note'}</span>
                 <p>{c.referral_note}</p>
               </div>
             )}
@@ -377,27 +480,27 @@ export default function CaseResultCard({
             {/* Actions */}
             <div className="modal-actions">
               {onPdf && (
-                <button className="button" onClick={onPdf}>
-                  Download PDF Report ↓
+                <button type="button" className="button" onClick={onPdf}>
+                  {isHw ? t.downloadPdfBtn : 'Download PDF Report ↓'}
                 </button>
               )}
               {role === 'health_worker' && onForward && c.status === 'Pending' && (
-                <button className="button primary" onClick={onForward}>
-                  Forward case ↗
+                <button type="button" className="button primary" onClick={onForward}>
+                  {t.forwardCaseBtn}
                 </button>
               )}
               {role === 'doctor' && onTransfer && c.status === 'Pending' && !c.open_transfer_request && (
-                <button className="button" onClick={onTransfer}>
+                <button type="button" className="button" onClick={onTransfer}>
                   Transfer to doctor ↗
                 </button>
               )}
               {role === 'doctor' && onReview && c.status === 'Pending' && (
-                <button className="button primary" onClick={onReview}>
+                <button type="button" className="button primary" onClick={onReview}>
                   Review Case ↗
                 </button>
               )}
               {role === 'doctor' && onReview && c.status !== 'Pending' && (
-                <button className="button" onClick={onReview}>Update review and care plan</button>
+                <button type="button" className="button" onClick={onReview}>Update review and care plan</button>
               )}
               {role === 'doctor' && c.urgent ? (
                 <a className="button primary call-btn" href={`tel:${c.patient_mobile}`}>
@@ -409,7 +512,7 @@ export default function CaseResultCard({
         </div>
 
         <div className="modal-footer-disclaimer">
-          Screening support tool. Not a diagnosis. The doctor makes the final decision.
+          {isHw ? `${t.disclaimerLine1} ${t.disclaimerLine2} ${t.disclaimerLine3}` : 'Screening support tool. Not a diagnosis. The doctor makes the final decision.'}
         </div>
       </div>
     </div>

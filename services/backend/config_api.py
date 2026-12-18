@@ -197,14 +197,3 @@ def _clinician_summary(db, patient_id, case, audit_kind):
             "reviewed_at": case.get("reviewed_at"), "plan_version": plan.get("version") if plan else None,
             "follow_up_date": plan.get("plan", {}).get("follow_up_date") if plan else None},
         "patient_entered_observations": observations})
-
-
-@bp.get("/health-worker/patients/<patient_id>/summary")
-@role_required("health_worker")
-def health_worker_patient_summary(patient_id):
-    db = get_db()
-    case = db.cases.find_one({"patient_id": patient_id, "health_worker_id": g.user["id"],
-        "status": {"$in": ["Reviewed", "Referred"]}}, sort=[("submitted_at", -1)])
-    if not case:
-        return _error("Not found", 404)
-    return _clinician_summary(db, patient_id, case, "health_worker_read_summary")

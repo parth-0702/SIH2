@@ -1,5 +1,7 @@
 import { Brand } from '../components/Brand';
 import { LogoLoader } from '../components/LogoLoader';
+import { LanguageSwitcher } from '../components/AccessibilityBar';
+import { useI18n } from '../i18n/I18nContext';
 import { useState, type FormEvent } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import type { Role } from '../api';
@@ -37,6 +39,7 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
 
 export default function Login() {
   const { login } = useAuth();
+  const { t, lang } = useI18n();
   const navigate = useNavigate();
   const [role, setRole] = useState<Role>('health_worker');
   const [username, setUsername] = useState('');
@@ -53,7 +56,7 @@ export default function Login() {
     try {
       const authenticatedRole = await login(username.trim(), password, role);
       if (authenticatedRole !== 'health_worker' && authenticatedRole !== 'doctor') {
-        setError('This account role is not supported. Sign in as a health worker or doctor.');
+        setError(t.loginRoleError);
         return;
       }
       navigate(authenticatedRole === 'health_worker' ? '/health-worker' : '/doctor', { replace: true });
@@ -65,24 +68,28 @@ export default function Login() {
   };
 
   return (
-    <div className="login-page light-login">
-      {busy && <LogoLoader fullscreen label="Signing you in…" />}
+    <div className="login-page light-login" lang={lang}>
+      {busy && <LogoLoader fullscreen label={t.loginLoadingOverlay} />}
       <div className="login-card">
+        <div className="r5-login-lang-wrap">
+          <LanguageSwitcher compact />
+        </div>
+
         {/* Brand */}
-        <Link to="/" className="brand login-brand" aria-label="Back to home">
+        <Link to="/" className="brand login-brand" aria-label="Netra-Screen">
           <Brand />
         </Link>
 
-        <span className="login-eyebrow">YOUR CARE WORKSPACE</span>
-        <h1 className="login-heading">Welcome back.</h1>
-        <p className="login-sub">Choose your role to continue to Netra-Screen.</p>
+        <span className="login-eyebrow">{t.loginEyebrow}</span>
+        <h1 className="login-heading">{t.loginHeading}</h1>
+        <p className="login-sub">{t.loginSub}</p>
 
         <form className="login-form" onSubmit={handleSubmit}>
           <label className="login-field" htmlFor="login-role">
-            <span>Role</span>
+            <span>{t.loginRole}</span>
             <select
               id="login-role"
-              aria-label="Role"
+              aria-label={t.loginRole}
               value={role}
               onChange={e => {
                 const newRole = e.target.value as Role;
@@ -95,17 +102,17 @@ export default function Login() {
               }}
               disabled={busy}
             >
-              <option value="health_worker">Health worker</option>
-              <option value="doctor">Doctor</option>
+              <option value="health_worker">{t.loginRoleHW}</option>
+              <option value="doctor">{t.loginRoleDoc}</option>
             </select>
           </label>
 
           {(import.meta.env.VITE_ENABLE_DEMO_AUTOFILL === 'true' || import.meta.env.VITE_COMPETITION_MODE === 'true' || import.meta.env.DEV) && (
             <label className="login-field" htmlFor="demo-account-select">
-              <span>Quick Demo Account</span>
+              <span>{t.loginDemoAccount}</span>
               <select
                 id="demo-account-select"
-                aria-label="Quick Demo Account"
+                aria-label={t.loginDemoAccount}
                 disabled={busy}
                 value={username}
                 onChange={e => {
@@ -117,7 +124,7 @@ export default function Login() {
                   }
                 }}
               >
-                <option value="">Select a demo account…</option>
+                <option value="">{t.loginDemoPlaceholder}</option>
                 {availableDemos.map(acc => (
                   <option key={acc.username} value={acc.username}>
                     {acc.label}
@@ -126,8 +133,8 @@ export default function Login() {
               </select>
             </label>
           )}
-          <label className="login-field">
-            <span>Username</span>
+          <label className="login-field" htmlFor="username">
+            <span>{t.loginUsername}</span>
             <input
               id="username"
               type="text"
@@ -136,11 +143,11 @@ export default function Login() {
               onChange={e => setUsername(e.target.value)}
               required
               disabled={busy}
-              placeholder="your.username"
+              placeholder="priya.hw"
             />
           </label>
-          <label className="login-field">
-            <span>Password</span>
+          <label className="login-field" htmlFor="password">
+            <span>{t.loginPassword}</span>
             <input
               id="password"
               type="password"
@@ -161,15 +168,15 @@ export default function Login() {
             className="button primary login-submit"
             disabled={busy}
           >
-            {busy ? 'Signing in…' : 'Sign in'} <span>→</span>
+            {busy ? t.loginSubmitting : t.loginSubmit} <span aria-hidden="true">→</span>
           </button>
         </form>
 
         <p className="login-footer">
-          Screening support tool. Not a diagnosis. The doctor makes the final decision.
+          {t.disclaimerLine1} {t.disclaimerLine2} {t.disclaimerLine3}
         </p>
         <p className="login-footer" style={{ marginTop: '6px' }}>
-          <Link to="/">← Back to information page</Link>
+          <Link to="/">{t.loginBackHome}</Link>
         </p>
       </div>
     </div>
