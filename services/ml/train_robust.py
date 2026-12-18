@@ -151,6 +151,10 @@ def fit(args, splits, info, dedupe):
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(args.seed)
     device = select_device()
+    if getattr(args, 'require_cuda', False) and device.type != 'cuda':
+        raise RuntimeError('GPU required for this run')
+    selection = getattr(args, 'selection', 'macroF1')
+    cache = getattr(args, 'resize_cache', False)
     if device.type == 'cuda':
         torch.backends.cudnn.benchmark = False
     print(f'Device: {device}; CUDA GPU: {torch.cuda.get_device_name(0) if device.type == "cuda" else "none"}', flush=True)
@@ -168,6 +172,14 @@ def fit(args, splits, info, dedupe):
             return len(self.rows)
         def __getitem__(self, index):
             row = self.rows[index]
+            if cache:
+                path = Path(getattr(args, 'cache_dir', run / 'resized')) / (row['sha256'] + '.png')
+                if not path.exists():
+                    with Image.open(row['image']) as image:
+                        resized = transforms.Resize(IMAGE_SIZE)(image.convert('RGB'))
+                        resized.save(path, compress_level=1)
+                with Image.open(path) as image:
+                    return self.transform(image.convert('RGB')), row['grade']
             with Image.open(row['image']) as image:
                 return self.transform(image.convert('RGB')), row['grade']
 
@@ -230,6 +242,8 @@ def fit(args, splits, info, dedupe):
                                     torch.tensor(class_weights, dtype=torch.float32, device=device),
                                     label_smoothing=.05, reduction='none')
     run = new_run(args.runs_dir, 'robust')
+    if cache:
+        (run / 'resized').mkdir()
     write_json(run / 'run.json', {'contract': contract, 'source': info,
                                  'deduplication': dedupe, 'classCounts': counts.tolist(),
                                  'torchVersion': str(torch.__version__), 'device': str(device),
@@ -257,6 +271,8 @@ def fit(args, splits, info, dedupe):
         model.eval()
         truth, probabilities, total = [], [], 0.
         for x, y in data:
+            if getattr(args, 'require_cuda', False) and len(truth) % 320 == 0:
+                print(f'Evaluating {len(truth)}/{len(data.dataset)}', flush=True)
             x, y = x.to(device), y.to(device)
             logits = model(x)
             if not torch.isfinite(logits).all():
@@ -304,9 +320,12 @@ def fit(args, splits, info, dedupe):
                 scaler.step(optimizer)
                 scaler.update()
                 optimizer.zero_grad(set_to_none=True)
+                if getattr(args, 'require_cuda', False) and (seen == window_size or seen % 160 == 0):
+                    print(f'Epoch {epoch+1} | {seen}/{len(splits["train"])} | loss {total/seen:.5f} | '
+                          f'{logits.device} peak {torch.cuda.max_memory_allocated()/2**20:.0f} MiB', flush=True)
         train_metrics = score(eval_loaders['train'])
         val_metrics = score(eval_loaders['validation'])
-        score_value = val_metrics['macroF1']
+        score_value = val_metrics[selection]
         if score_value > best_score + .001:
             best_score, best_epoch, stale = score_value, epoch + 1, 0
             best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
@@ -328,7 +347,7 @@ def fit(args, splits, info, dedupe):
                      'rng': torch.get_rng_state(), 'pythonRng': random.getstate(),
                      'cudaRng': torch.cuda.get_rng_state_all() if device.type == 'cuda' else []}, run / 'last.pth')
         print(f'Epoch {epoch+1}: train acc={train_metrics["accuracy"]:.4f}, val acc={val_metrics["accuracy"]:.4f}, '
-              f'val macro F1={score_value:.4f}, val QWK={val_metrics["qwk"]}, stale={stale}', flush=True)
+              f'val macro F1={val_metrics["macroF1"]:.4f}, val QWK={val_metrics["qwk"]}, stale={stale}', flush=True)
         if stopped:
             break
     model.load_state_dict(best_state)
@@ -354,9 +373,9 @@ def fit(args, splits, info, dedupe):
               'classWeights': None if class_weights is None else class_weights.tolist(),
               'preprocessing': contract['preprocessing'],
               'classMapping': {str(key): value for key, value in CLASS_LABELS.items()},
-              'bestEpoch': best_epoch, 'bestValidationMacroF1': best_score,
+              'bestEpoch': best_epoch, 'bestValidationMacroF1': best['validation']['macroF1'],
               'bestValidationMetrics': best['validation'],
-              'selectionMetric': 'validation macro F1',
+              'selectionMetric': 'validation QWK' if selection == 'qwk' else 'validation macro F1',
               'history': history, 'fitWarnings': warnings,
               'diagnosticLimit': 'Heuristics cannot prove the absence of overfit or underfit.',
               'patientLevelSeparation': all(r.get('patient_id') for rows in splits.values() for r in rows),

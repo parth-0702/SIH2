@@ -75,7 +75,7 @@ class ClinicalRagTest(unittest.TestCase):
 
     def test_corpus_is_versioned_and_has_all_requested_sources(self):
         rows = load_passages()
-        self.assertEqual(len({p["metadata"]["source"] for p in rows}), 6)
+        self.assertEqual(len({p["metadata"]["source"] for p in rows}), 12)
         self.assertEqual(len({p["id"] for p in rows}), len(rows))
         self.assertEqual(corpus_version(rows), corpus_version(load_passages()))
         for row in rows:
@@ -95,6 +95,29 @@ class ClinicalRagTest(unittest.TestCase):
                 self.assertTrue(all(p["retrieval_engine"] == "curated_lexical_fallback" for p in passages))
             self.assertEqual(retrieve_clinical_context(2)[0]["section_id"], "ada-moderate-retina")
             self.assertEqual(retrieve_clinical_context(4)[0]["section_id"], "ada-retinopathy")
+
+    def test_patient_evidence_reaches_provider_and_review(self):
+        case = {"ai_grade": 3, "exercise_context": {"foot_status": "active_ulcer",
+                "renal_status": "specialist_review_needed"}, "care_context": {"food_preferences": ["dal"]}}
+        with patch("care_rag.query_index", return_value=list(reversed(load_passages()))):
+            draft = generate_care_plan_options(case, [])
+        sources = self.provider_mock.call_args.args[0]["retrieved_passages"]
+        self.assertEqual({p["section_id"] for p in sources}, {
+            "ada-retinopathy", "ada-plate", "who-movement", "icmr-food",
+            "rssdi-mnt", "nin-diet", "nin-ifct", "iwgdf-foot", "kdigo-ckd", "aao-retina"})
+        for option in draft["options"]:
+            self.assertEqual(option["sources"], sources)
+
+    def test_unknown_findings_do_not_imply_comorbidities(self):
+        sources = retrieve_clinical_context(None, context={"dietary_pattern": "unknown"})
+        self.assertEqual([p["section_id"] for p in sources], [
+            "ada-assessment", "ada-plate", "who-movement", "icmr-food", "rssdi-mnt", "nin-diet"])
+
+    def test_missing_required_specialist_source_blocks_generation(self):
+        rows = [p for p in load_passages() if p["metadata"]["section_id"] != "iwgdf-foot"]
+        with patch("care_rag.load_passages", return_value=rows), self.assertRaises(ValueError):
+            generate_care_plan_options({"exercise_context": {"foot_status": "neuropathy"}}, [])
+        self.provider_mock.assert_not_called()
 
     def test_unavailable_corpus_fails_closed(self):
         with patch("care_rag.load_passages", side_effect=ValueError("missing")):

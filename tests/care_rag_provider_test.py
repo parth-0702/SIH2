@@ -20,6 +20,19 @@ class ProviderFailoverTest(unittest.TestCase):
             "eligible_options": [{"id": "assessment"}, {"id": "activity"}],
         }
 
+    def test_hydrogen_default_omits_sampling_and_does_not_switch_models(self):
+        client = MagicMock()
+        client.__enter__.return_value = client
+        client.models.generate_content.side_effect = TimeoutError()
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "synthetic", "GEMINI_CARE_MODEL": ""}), \
+                patch("google.genai.Client", return_value=client):
+            with self.assertRaises(TimeoutError):
+                _provider_generate(self.payload)
+        generate = client.models.generate_content
+        generate.assert_called_once()
+        self.assertEqual(generate.call_args.kwargs["model"], "gemini-4-hydrogen")
+        self.assertIsNone(generate.call_args.kwargs["config"].temperature)
+
     def test_transient_primary_failure_uses_smaller_model_with_same_payload(self):
         failure = RuntimeError("provider temporarily unavailable")
         failure.code = 504

@@ -172,8 +172,25 @@ def clinical_context(case, recent_entries):
     return context, missing
 
 
-def retrieve_clinical_context(dr_grade, keywords=None):
-    """Four relevant passages with mandatory safety/nutrition/activity coverage.
+def _supplemental_sections(grade, context):
+    """Only structured findings select targeted evidence. No diagnosis inference."""
+    assessment = context.get("exercise_context") or {}
+    yield "rssdi-mnt"
+    yield "nin-diet"
+    if (context.get("food_preferences") or context.get("food_allergies")
+            or context.get("dietary_pattern") in ("vegetarian", "vegan", "mixed")):
+        yield "nin-ifct"
+    if "specialist_review_needed" in (assessment.get("renal_status"), context.get("renal_status")):
+        yield "kdigo-ckd"
+    if any(value in ("neuropathy", "active_ulcer") for value in
+           (assessment.get("foot_status"), context.get("foot_assessment"))):
+        yield "iwgdf-foot"
+    if grade in (1, 2, 3, 4) or assessment.get("retinal_status") in ("active_symptoms", "recent_procedure"):
+        yield "aao-retina"
+
+
+def retrieve_clinical_context(dr_grade, keywords=None, *, context=None):
+    """Mandatory safety/nutrition/activity coverage plus patient-specific evidence.
 
     If the vector index is unavailable, rank the same curated corpus lexically;
     return the actual engine used instead of claiming vector retrieval succeeded.
@@ -193,7 +210,10 @@ def retrieve_clinical_context(dr_grade, keywords=None):
         engine = "curated_lexical_fallback"
     safety_section = "ada-moderate-retina" if dr_grade == 2 else "ada-retinopathy" if dr_grade is not None and dr_grade >= 3 else "ada-assessment"
     selected = []
-    for section in (safety_section, "ada-plate", "who-movement", "icmr-food"):
+    sections = [safety_section, "ada-plate", "who-movement", "icmr-food"]
+    if context is not None:
+        sections.extend(_supplemental_sections(dr_grade, context))
+    for section in sections:
         row = next((p for p in ranked if p["metadata"]["section_id"] == section), None)
         if row is None:
             raise ValueError(f"Required clinical evidence is missing: {section}")
@@ -288,11 +308,11 @@ def _provider_generate(payload):
                         "required": context_keys, "properties": {key: {"type": "string",
                             "minLength": 20, "maxLength": 400} for key in context_keys}}
                 }}}}}
-    primary_model = os.getenv("GEMINI_CARE_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+    primary_model = os.getenv("GEMINI_CARE_MODEL", "").strip() or "gemini-4-hydrogen"
     # The larger model can return a transient 5xx while the reviewed, smaller
     # model remains available. Keep the same evidence and schema on fallback.
     models = [primary_model]
-    if primary_model != "gemini-3.5-flash-lite":
+    if primary_model not in ("gemini-4-hydrogen", "gemini-3.5-flash-lite"):
         models.append("gemini-3.5-flash-lite")
     with genai.Client(api_key=os.environ["GEMINI_API_KEY"],
                       http_options=types.HttpOptions(timeout=25000,
@@ -302,8 +322,9 @@ def _provider_generate(payload):
                 response = client.models.generate_content(
                     model=model, contents=json.dumps(payload, ensure_ascii=False),
                     config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT,
-                        response_mime_type="application/json", response_json_schema=schema, temperature=0,
-                        max_output_tokens=10000))
+                        response_mime_type="application/json", response_json_schema=schema,
+                        **({} if model == "gemini-4-hydrogen" else
+                           {"temperature": 0, "max_output_tokens": 10000})))
                 if not response.text:
                     raise ValueError("Provider returned no draft text")
                 return json.loads(response.text)
@@ -428,7 +449,7 @@ def _validate_generated(generated, candidates, context=None, _filter_options=Tru
 def generate_care_plan_options(case, recent_entries):
     context, missing = clinical_context(case, recent_entries)
     grade = effective_grade(case)
-    passages = retrieve_clinical_context(grade, ["walking"])
+    passages = retrieve_clinical_context(grade, ["walking"], context=context)
     options = _candidates(case, context, missing, passages)
     from exercise_recommendations import exercise_options
     exercise = exercise_options(case)

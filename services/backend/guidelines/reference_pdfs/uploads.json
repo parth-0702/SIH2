@@ -1,0 +1,95 @@
+{
+  "1726567245_diabetes_mellitus_type_2.pdf": {
+    "sha256": "bcad0bfca7c2ec3a10a9b695cec7b1f2f91881bad01d05d0ed3c94925ad820fb",
+    "pages": 1,
+    "aliases": [
+      "1726567245_diabetes_mellitus_type_2.pdf"
+    ]
+  },
+  "9789240015128-eng.pdf": {
+    "sha256": "50b66c44e7083cc3752849f301ae1d60d9360d511e34c0c948b39bdf6e13dc88",
+    "pages": 104,
+    "aliases": [
+      "9789240015128-eng (1).pdf",
+      "9789240015128-eng.pdf"
+    ]
+  },
+  "dc161728.pdf": {
+    "sha256": "2636cd1a3808eeb29a98e8ef1b24ea769c97d1d64b57c99506e7dc809b9355b0",
+    "pages": 15,
+    "aliases": [
+      "dc161728.pdf"
+    ]
+  },
+  "dc27s001.pdf": {
+    "sha256": "f6e1ff6c6dcf1a84a1819ef1c9bb50cb359674105d13e1717d8fd212b32c78f8",
+    "pages": 15,
+    "aliases": [
+      "dc27s001.pdf"
+    ]
+  },
+  "dc27sint.pdf": {
+    "sha256": "4bd7b2ac042b0690d1b3de098aaf7ad8c582bdbf91a3d4cdcc00fd485f34fdf6",
+    "pages": 5,
+    "aliases": [
+      "dc27sint.pdf"
+    ]
+  },
+  "dc27srev.pdf": {
+    "sha256": "fead02bf2de37602b2561d6070b893f9588d98d6466cd4ea26a51fccb0b575e7",
+    "pages": 6,
+    "aliases": [
+      "dc27srev.pdf"
+    ]
+  },
+  "DGI_2024.pdf": {
+    "sha256": "fc4bb5b1ee92a4d3d5dfe5d88eba15be6a50c096b709ce55d2bd4af1a1b91658",
+    "pages": 148,
+    "aliases": [
+      "DGI_2024.pdf"
+    ]
+  },
+  "Diabetic Retinopathy PPP_8.4.25.pdf": {
+    "sha256": "e9c43bed0ff100db411be72df2e28add70485dc14991999eb6ab173550bae2df",
+    "pages": 88,
+    "aliases": [
+      "Diabetic Retinopathy PPP_8.4.25.pdf"
+    ]
+  },
+  "ICMR_GuidelinesType2diabetes2018_0.pdf": {
+    "sha256": "d2dfa8e147e9f047bf11ff7b956a20ed67a034bda36cdf8d22ff4ff113d49d57",
+    "pages": 82,
+    "aliases": [
+      "ICMR_GuidelinesType2diabetes2018_0.pdf"
+    ]
+  },
+  "IFCT2017.pdf": {
+    "sha256": "7fc5a5112a57240d25bf695dca82cccd8d93ed54e8c39530e42b5ad1820d0e8c",
+    "pages": 585,
+    "aliases": [
+      "IFCT2017 (1).pdf",
+      "IFCT2017.pdf"
+    ]
+  },
+  "IWGDF-Guidelines-2023.pdf": {
+    "sha256": "81d8626c0104a655c49842a8b92b27947ab1e4fbd5a976c627676acee18a3f36",
+    "pages": 349,
+    "aliases": [
+      "IWGDF-Guidelines-2023.pdf"
+    ]
+  },
+  "KDIGO-2022-Clinical-Practice-Guideline-for-Diabetes-Management-in-CKD.pdf": {
+    "sha256": "d2889a8b699ea103129c9f8f8df56c53557993741702e3140e3bd37fb96eb1fb",
+    "pages": 128,
+    "aliases": [
+      "KDIGO-2022-Clinical-Practice-Guideline-for-Diabetes-Management-in-CKD.pdf"
+    ]
+  },
+  "RSSDI-Clinical-Practice-Recommendations-2022.pdf": {
+    "sha256": "d9846432ab663d3128790069d8305a137976c81c634fcd0e54bb69eb71d28037",
+    "pages": 236,
+    "aliases": [
+      "RSSDI-Clinical-Practice-Recommendations-2022 (1).pdf"
+    ]
+  }
+}

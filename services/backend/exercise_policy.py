@@ -366,10 +366,14 @@ def retrieve_exercise_passages(grade, categories: list[str] | None = None) -> li
         "inversion", "high-impact", "retinopathy", "exercise",
     ])
     query = f"diabetic retinopathy grade {grade_label} exercise activity {cats}"
-    passages = load_passages()
+    # Nutrition and specialist draft sources must not displace exercise evidence.
+    corpus = load_passages()
+    passages = [row for row in corpus if row["metadata"]["section_id"] in {
+        "netra-strain", "ada-moderate-retina", "ada-retinopathy", "ada-assessment",
+        "who-movement", "netra-draft-boundary"}]
     canonical = {p["id"]: p for p in passages}
     try:
-        ranked = query_index(query, n=min(12, len(passages)))
+        ranked = query_index(query, n=len(corpus))
         ranked = [canonical[p["id"]] for p in ranked if p["id"] in canonical]
     except Exception as exc:
         logger.info("Exercise evidence lexical fallback (%s)", type(exc).__name__)
