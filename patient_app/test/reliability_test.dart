@@ -76,6 +76,22 @@ void main() {
       'patient_id': 'test-patient',
     }),
   );
+  test('patient reads only advertise a JSON response', () async {
+    final api = PatientApi(
+      client: MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.headers['accept'], 'application/json');
+        expect(request.headers.containsKey('content-type'), isFalse);
+        expect(request.body, isEmpty);
+        return http.Response(
+          request.url.path.endsWith('/cases') ? '{"cases":[]}' : '{}',
+          200,
+        );
+      }),
+    );
+    await api.summary();
+    expect(await api.cases(), isEmpty);
+  });
   test(
     'HTML restart errors retry once and concurrent reads share a request',
     () async {

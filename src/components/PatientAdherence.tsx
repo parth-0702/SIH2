@@ -5,6 +5,7 @@ const METRIC_KINDS = [
   { key: 'exercise', label: 'Exercise' },
   { key: 'glucose', label: 'Glucose' },
   { key: 'hba1c', label: 'HbA1c' },
+  { key: 'steps', label: 'Steps' },
 ] as const;
 
 export type MetricKey = (typeof METRIC_KINDS)[number]['key'];
@@ -48,6 +49,11 @@ function entryValue(row: Record<string, unknown>): string {
   return '—';
 }
 
+function stepCount(row?: Record<string, unknown>): string {
+  const count = row?.count ?? row?.steps;
+  return typeof count === 'number' && Number.isFinite(count) ? count.toLocaleString('en-IN') : '—';
+}
+
 function entryUnit(row: Record<string, unknown>): string {
   if (typeof row.unit === 'string' && row.unit) return row.unit;
   if (row.repetitions != null) return 'reps';
@@ -60,7 +66,9 @@ function entryNotes(row: Record<string, unknown>): string {
   if (typeof row.context === 'string' && row.context) parts.push(row.context);
   if (typeof row.lab === 'string' && row.lab) parts.push(`lab: ${row.lab}`);
   if (typeof row.movement === 'string' && row.movement) parts.push(row.movement);
-  if (typeof row.source === 'string' && row.source) parts.push(`source: ${row.source}`);
+  if (row.source === 'health_connect') parts.push('Health Connect');
+  else if (row.source === 'manual') parts.push('Manual entry');
+  else if (typeof row.source === 'string' && row.source) parts.push(`source: ${row.source}`);
   if (typeof row.note === 'string' && row.note) parts.push(row.note);
   if (Array.isArray(row.items) && row.items.length) parts.push(row.items.map(String).join(', '));
   return parts.length ? parts.join(' · ') : '—';
@@ -106,7 +114,7 @@ export function PatientAdherenceView({
           <span className="queue-eyebrow">CLINICAL WORKSPACE</span>
           <h1>Patient adherence</h1>
           <p className="queue-subtitle">
-            Patient entered observations from the last 7 days. These entries are separate from the doctor&apos;s plan.
+            Patient app records from the last 7 days. These entries are separate from the doctor&apos;s plan.
           </p>
         </div>
         <label className="dash-label adherence-patient-select">
@@ -176,9 +184,9 @@ export function PatientAdherenceView({
                       {count ? 'Has entries' : 'No data'}
                     </span>
                   </div>
-                  <strong className="adherence-card-count">{count}</strong>
+                  <strong className="adherence-card-count">{key === 'steps' ? stepCount(rows[0]) : count}</strong>
                   <small className="adherence-card-last">
-                    {count ? `Last entry · ${formatDateOnly(String(lastAt ?? ''))}` : 'No entries'}
+                    {count ? `${key === 'steps' ? 'Latest step count' : 'Last entry'} · ${formatDateOnly(String(lastAt ?? ''))}` : 'No entries'}
                   </small>
                   <button
                     type="button"
@@ -204,7 +212,7 @@ export function PatientAdherenceView({
             >
               <div className="adherence-panel-heading">
                 <h2>{openKind.label} entries</h2>
-                <p className="queue-subtitle">Last 7 days · patient-entered observations</p>
+                <p className="queue-subtitle">Last 7 days · {openKind.key === 'steps' ? 'Health Connect and manual entries' : 'patient-entered observations'}</p>
               </div>
               {openRows.length === 0 ? (
                 <p className="adherence-panel-empty">No entries in the last 7 days.</p>
@@ -223,8 +231,8 @@ export function PatientAdherenceView({
                       {openRows.map((row, i) => (
                         <tr key={String(row.id ?? `${openKind.key}-${i}`)}>
                           <td className="adherence-td-datetime">{formatStampCompact(String(row.recorded_at ?? ''))}</td>
-                          <td>{entryValue(row)}</td>
-                          <td>{entryUnit(row)}</td>
+                          <td>{openKind.key === 'steps' ? stepCount(row) : entryValue(row)}</td>
+                          <td>{openKind.key === 'steps' ? 'steps' : entryUnit(row)}</td>
                           <td className="adherence-td-notes">{entryNotes(row)}</td>
                         </tr>
                       ))}

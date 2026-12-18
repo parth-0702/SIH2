@@ -294,6 +294,26 @@ class ClinicalRagTest(unittest.TestCase):
         self.assertEqual(saved.status_code, 200, saved.json)
         self.assertEqual(self.db.cases.find_one({"id": "c1"})["care_context"], context)
 
+    def test_review_and_draft_distinguish_blank_and_invalid_measurements(self):
+        review_url = "/api/doc/cases/c1/review"
+        data = {"doctor_grade": 3, "doctor_note": "Reviewed retinal findings"}
+        invalid = {**data, "care_context": {"recent_vitals": {"hba1c_percent": 0}}}
+        for path in (self.url, review_url):
+            payload = invalid if path == self.url else {**invalid, "action": "review"}
+            with self.subTest(path=path):
+                response = self.client.post(path, json=payload, headers=self.doctor)
+                self.assertEqual(response.status_code, 400, response.json)
+                self.assertIn("Lab HbA1c (%)", response.json["error"])
+
+        blank = {"recent_vitals": {"hba1c_percent": None, "glucose_mg_dl": ""}}
+        draft = self.client.post(self.url, json={**data, "care_context": blank}, headers=self.doctor)
+        self.assertEqual(draft.status_code, 200, draft.json)
+        with patch("app.notify_review_completed"):
+            saved = self.client.post(review_url, json={**data, "action": "review", "care_context": blank},
+                                     headers=self.doctor)
+        self.assertEqual(saved.status_code, 200, saved.json)
+        self.assertEqual(self.db.cases.find_one({"id": "c1"})["care_context"], {"recent_vitals": {}})
+
     def test_only_assigned_doctor_can_generate(self):
         self.assertEqual(self.client.post(self.url, json={}).status_code, 401)
         for ident, role, status in ((2, "doctor", 404), (3, "health_worker", 403), (4, "patient", 403)):

@@ -91,7 +91,7 @@ def check_quality(image_input: Union[bytes, str, Path]) -> dict:
     """
     if isinstance(image_input, bytes):
         img_array = np.frombuffer(image_input, dtype=np.uint8)
-        img = cv2.imdecode(img_array, cv2.IMREAD_COLOR)
+        img = cv2.imdecode(img_array, cv2.IMREAD_COLOR) if img_array.size else None
     else:
         img = cv2.imread(str(image_input))
 
@@ -117,12 +117,14 @@ def check_quality(image_input: Union[bytes, str, Path]) -> dict:
     image_area = float(h * w)
 
     # 1. Blur — variance of Laplacian
-    blur_score = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    laplacian = cv2.Laplacian(gray, cv2.CV_64F)
+    blur_score = float(laplacian.var())
 
     # 2. Brightness — measure visible image content, not the black camera
     # border. Including the border falsely labels otherwise usable circular
     # fundus captures as underexposed.
-    visible_pixels = gray[gray > 8]
+    visible = gray > 8
+    visible_pixels = gray[visible]
     brightness = float(visible_pixels.mean()) if visible_pixels.size else 0.0
 
     # 3. Retinal-field detection. Hough works well when the complete circular
@@ -167,9 +169,8 @@ def check_quality(image_input: Union[bytes, str, Path]) -> dict:
     # Real colour fundus photographs are dominated by a narrow red/orange hue
     # family, contain very little saturated blue, and have far lower global
     # edge density than text-heavy graphics or natural scenes.
-    visible = gray > 8
-    visible_count = max(int(visible.sum()), 1)
-    warm_ratio = float((warm_field > 0).sum() / visible_count)
+    visible_count = max(visible_pixels.size, 1)
+    warm_ratio = float(np.count_nonzero((warm_field > 0) & visible) / visible_count)
     cool_pixels = (
         (blue.astype(np.float32) > red.astype(np.float32) * 1.12)
         & (hsv[:, :, 1] > 45)
@@ -183,7 +184,13 @@ def check_quality(image_input: Union[bytes, str, Path]) -> dict:
     chromatic = visible & (hsv[:, :, 1] > 35)
     hue_histogram = np.histogram(hsv[:, :, 0][chromatic], bins=18, range=(0, 180))[0]
     hue_peak_ratio = float(hue_histogram.max() / max(int(hue_histogram.sum()), 1))
-    edge_ratio = float((cv2.Canny(gray, 60, 140) > 0).mean())
+    edges = cv2.Canny(gray, 60, 140) > 0
+    edge_ratio = float(np.count_nonzero(edges & visible) / visible_count)
+    # A crisp rim alone can satisfy the full-frame focus check. Require some
+    # detail inside the visible field. Leave an eight-pixel margin to
+    # exclude JPEG ringing around the outline as well as the outline itself.
+    interior = cv2.erode(visible.astype(np.uint8), np.ones((17, 17), np.uint8)).astype(bool)
+    interior_detail = float(laplacian[interior].var()) if interior.any() else 0.0
 
     identity_failures = []
     if warm_ratio < RETINA_WARM_MIN_RATIO:
@@ -196,6 +203,8 @@ def check_quality(image_input: Union[bytes, str, Path]) -> dict:
         identity_failures.append("colour distribution is too varied")
     if edge_ratio > RETINA_EDGE_MAX_RATIO:
         identity_failures.append("scene/text edge density is too high")
+    if interior_detail < 1.0:
+        identity_failures.append("insufficient detail inside the visible field")
     retina_identity_passed = not identity_failures
 
     # Evaluate issues against thresholds
@@ -232,13 +241,14 @@ def check_quality(image_input: Union[bytes, str, Path]) -> dict:
         "brightness": round(brightness, 2),
         "circle": round(circle_ratio, 4),
         "retina_identity_passed": retina_identity_passed,
-        "retina_likeness": round((5 - len(identity_failures)) / 5, 2),
+        "retina_likeness": round((6 - len(identity_failures)) / 6, 2),
         "identity_metrics": {
             "warm_ratio": round(warm_ratio, 4),
             "cool_ratio": round(cool_ratio, 4),
             "red_dominance": round(red_dominance, 4),
             "hue_peak_ratio": round(hue_peak_ratio, 4),
             "edge_ratio": round(edge_ratio, 4),
+            "interior_detail": round(interior_detail, 4),
         },
         "passed": passed,
         "message": message,

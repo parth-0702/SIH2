@@ -10,10 +10,13 @@ import time
 import uuid
 from email.message import EmailMessage
 from typing import Callable, Optional
+from urllib.error import HTTPError
+from urllib.request import urlopen
 
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from config import API_PUBLIC_URL, APP_PUBLIC_URL, SECRET_KEY
+from patient_mail import patient_email_button, patient_email_card, sendgrid_request
 
 logger = logging.getLogger("netrascreen.notifications")
 
@@ -42,16 +45,13 @@ def _smtp_settings() -> dict:
         "user": (os.getenv("SMTP_USER") or os.getenv("SMTP_USERNAME", "")).strip(),
         "password": os.getenv("SMTP_PASSWORD", "").strip(),
         "from_addr": os.getenv("SMTP_FROM", "navixa55@gmail.com").strip(),
+        "sendgrid_key": os.getenv("SENDGRID_API_KEY", "").strip(),
+        "sendgrid_from": (os.getenv("SENDGRID_FROM", "").strip() or os.getenv("SMTP_FROM", "").strip()),
         "use_tls": _env_flag("SMTP_USE_TLS", "true"),
         "enabled": _env_flag("NOTIFICATIONS_ENABLED", "true"),
         "max_attempts": int(os.getenv("NOTIFICATIONS_MAX_ATTEMPTS", "3")),
         "sync": _env_flag("NOTIFICATIONS_SYNC", "false"),
     }
-
-
-def smtp_configured() -> bool:
-    cfg = _smtp_settings()
-    return bool(cfg["host"] and cfg["from_addr"] and cfg["enabled"])
 
 
 def patient_may_receive_email(case: dict) -> bool:
@@ -126,11 +126,14 @@ def _build_bodies(event_type: str, case: dict, context: dict) -> tuple[str, str,
         hi_para = f"आपका केस समीक्षा के लिए {raw_hospital} के {raw_doctor} को सौंपा गया है।"
     elif event_type == "review_completed":
         subject = "Netra-Screen: your screening report is ready"
-        en_para = (
-            f"Your eye screening review is complete. Open your secure report here: {report_url} "
-            f"Please discuss the report with your clinician if you have questions."
-        )
-        hi_para = f"आपकी जाँच रिपोर्ट तैयार है। सुरक्षित रिपोर्ट यहाँ देखें: {report_url}"
+        en_intro = "Your eye screening review is complete."
+        hi_intro = "आपकी आँखों की जाँच की समीक्षा पूरी हो गई है।"
+        en_help = "Please discuss the report with your clinician if you have questions."
+        hi_help = "कोई सवाल हो तो अपने डॉक्टर से बात करें।"
+        en_link = f"Open your secure report: {report_url}" if report_url else "Contact your clinic to get your report."
+        hi_link = f"सुरक्षित रिपोर्ट यहाँ देखें: {report_url}" if report_url else "रिपोर्ट पाने के लिए अपने क्लिनिक से संपर्क करें।"
+        en_para = f"{en_intro}\n{en_link}\n{en_help}"
+        hi_para = f"{hi_intro}\n{hi_link}\n{hi_help}"
     elif event_type == "referral_advised":
         subject = "Netra-Screen: please visit the referral hospital soon"
         en_para = (
@@ -152,6 +155,35 @@ def _build_bodies(event_type: str, case: dict, context: dict) -> tuple[str, str,
         f"Unsubscribe from emails for this case: {unsub}\n"
         f"यह स्वचालित संदेश है, चिकित्सा सलाह नहीं।\n"
     )
+    if event_type == "review_completed":
+        button = patient_email_button("Open secure report", report_url) if report_url else ""
+        fallback = (
+            f'<p style="font-size:13px;line-height:1.6;overflow-wrap:anywhere;word-break:break-all">'
+            f'<strong>Button not working?</strong><br>Copy this private link into your browser.<br>'
+            f'<a href="{report_h}" style="color:#237d68">{report_h}</a></p>'
+            if report_url else f'<p style="line-height:1.6">{html.escape(en_link)}</p>'
+        )
+        hi_access = (
+            f'<a href="{report_h}" style="color:#237d68">सुरक्षित रिपोर्ट खोलें</a>'
+            if report_url else html.escape(hi_link)
+        )
+        content = f'''<p style="line-height:1.6">{en_intro} {en_help}</p>
+{button}
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f4faf6"
+ style="margin:20px 0;border:1px solid #c9dfd4;border-radius:12px">
+<tr><td lang="hi" style="padding:16px;font-size:14px;line-height:1.6">
+<strong>नमस्ते {name_h}</strong><br>{hi_intro} {hi_help}<br>{hi_access}
+</td></tr></table>
+{fallback}'''
+        footer = (
+            'This is an automated message, not medical advice.<br>'
+            f'<a href="{unsub_h}" style="color:#237d68">Unsubscribe from emails for this case</a>'
+        )
+        return subject, plain, patient_email_card(
+            subject, "SCREENING UPDATE", "Your screening report is ready.", f"Hello {raw_name},",
+            content, footer,
+        )
+
     report_link = (
         f'<p><a href="{report_h}">Open secure report</a></p>' if report_url else ""
     )
@@ -210,9 +242,28 @@ def _send_smtp(msg: EmailMessage) -> None:
         smtp.send_message(msg)
 
 
+def _send_notification(msg: EmailMessage) -> None:
+    cfg = _smtp_settings()
+    if not (cfg["sendgrid_key"] and cfg["sendgrid_from"]):
+        _send_smtp(msg)
+        return
+    plain = msg.get_body(preferencelist=("plain",))
+    html_part = msg.get_body(preferencelist=("html",))
+    request = sendgrid_request(
+        cfg["sendgrid_key"], cfg["sendgrid_from"], str(msg["To"]), str(msg["Subject"]),
+        plain.get_content() if plain else "", html_part.get_content() if html_part else None,
+    )
+    try:
+        with urlopen(request, timeout=10) as response:
+            if response.status != 202:
+                raise RuntimeError(f"SendGrid did not accept notification (HTTP {response.status})")
+    except HTTPError as exc:
+        raise RuntimeError(f"SendGrid did not accept notification (HTTP {exc.code})") from None
+
+
 def _deliver_row(db, row: dict, send_fn: Optional[Callable[[EmailMessage], None]] = None) -> dict:
     """Attempt delivery with retries; update outbox row in place."""
-    send_fn = send_fn or _send_smtp
+    send_fn = send_fn or _send_notification
     cfg = _smtp_settings()
     attempts = int(row.get("attempts") or 0)
     last_error = ""
@@ -309,8 +360,9 @@ def enqueue_patient_email(
             raise
 
         cfg = _smtp_settings()
-        if not smtp_configured():
-            reason = "SMTP not configured" if not (cfg["host"] and cfg["from_addr"]) else "notifications disabled"
+        transport_configured = (cfg["sendgrid_key"] and cfg["sendgrid_from"]) or (cfg["host"] and cfg["from_addr"])
+        if not cfg["enabled"] or not transport_configured:
+            reason = "notifications disabled" if not cfg["enabled"] else "Mail delivery not configured"
             logger.info(
                 "NOTIFICATION SKIPPED (%s) to=%s subject=%s\n%s",
                 reason, to_email, subject, plain,
