@@ -89,3 +89,6 @@ scratch/
 /generate_app_screenshots_pdf.py
 /generate_master_portfolio_pdf.py
 /patient_app/test/capture_eyes_screenshot_test.dart
+/services/backend/guidelines/reference_pdfs/uploads/
+/tmp_admin_removal/
+/tmp_admin_removal_baseline/

@@ -9,6 +9,7 @@ import io
 import json
 import math
 import os
+import re
 import uuid
 from pathlib import Path
 from typing import Union
@@ -148,6 +149,11 @@ def predict(image_input: Union[bytes, str, Path]) -> dict:
         method="POST",
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
     )
+    if re.fullmatch(r"https://[a-zA-Z0-9-]+\.hf\.space", ML_SERVICE_URL):
+        token = os.getenv("ML_HF_TOKEN", "").strip()
+        if not token:
+            raise ModelUnavailableError("Set ML_HF_TOKEN for the private Hugging Face Space.")
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
     try:
         with urlopen(request, timeout=ML_SERVICE_TIMEOUT_SECONDS) as response:
             payload = json.loads(response.read().decode("utf-8"))

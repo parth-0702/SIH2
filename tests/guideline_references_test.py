@@ -22,7 +22,7 @@ class GuidelineReferencesTest(unittest.TestCase):
 
     def test_original_documents_are_not_automatically_trusted_rag_inputs(self):
         passages = load_passages()
-        self.assertEqual(len({p['metadata']['source'] for p in passages}), 6)
+        self.assertEqual(len({p['metadata']['source'] for p in passages}), 12)
         self.assertTrue(all(p['metadata']['source'].endswith('.md') for p in passages))
 
 
