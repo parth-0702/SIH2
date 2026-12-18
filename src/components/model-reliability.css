@@ -1,0 +1,39 @@
+.reliability-trigger, .reliability-dialog button {
+  font: 600 14px/1.4 system-ui, sans-serif;
+  color: #095955;
+  background: #ecf8f6;
+  border: 1px solid #a9d4cb;
+  padding: 11px 16px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.reliability-trigger:hover, .reliability-dialog button:hover { background: #d8f1ec; }
+.reliability-dialog {
+  box-sizing: border-box;
+  width: min(920px, 94vw);
+  max-height: 90dvh;
+  overflow: auto;
+  margin: auto;
+  border: 0;
+  border-radius: 16px;
+  padding: 0 clamp(16px, 3vw, 32px) 20px;
+  color: #142f47;
+  background: white;
+  font: 15px/1.55 system-ui, sans-serif;
+}
+.reliability-dialog::backdrop { background: rgb(10 35 44 / 65%); }
+.reliability-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+  background: white;
+  padding: 16px 0;
+  border-bottom: 1px solid #dfe9ea;
+}
+.reliability-dialog h2 { font: 650 clamp(18px, 3vw, 24px)/1.2 system-ui; margin: 0; }
+.reliability-dialog p { margin: 16px 0 0; }
+.reliability-dialog a { display: block; color: #00675f; text-decoration: underline; }
+.reliability-dialog img { display: block; width: 100%; height: auto; }

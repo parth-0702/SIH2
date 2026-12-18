@@ -7,6 +7,7 @@ import { useNavigate, Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth-context';
 import { api, type Case, type TransferRequestSummary } from '../api';
 import ClinicalCaseQueue from '../components/ClinicalCaseQueue';
+import { ModelReliability } from '../components/ModelReliability';
 import CaseResultCard from '../components/CaseResultCard';
 import DoctorReviewPanel from '../components/DoctorReviewPanel';
 import PatientAdherence from '../components/PatientAdherence';
@@ -225,7 +226,7 @@ export default function Doctor() {
         )}
           <div className="dash-section-header">
             <div><span className="queue-eyebrow">DOCTOR WORKSPACE</span><h1>Case Queue</h1><p className="queue-subtitle">A clear view of the patients who need your review.</p></div>
-            <span className="queue-role-tag">Clinical review</span>
+            <ModelReliability />
           </div>
 
           <TransferRequestsPanel
