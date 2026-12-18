@@ -50,7 +50,12 @@ def error(message, status=400):
 
 @bp.before_request
 def validate_json_body():
-    if request.is_json and not isinstance(request.get_json(silent=True), dict):
+    if not request.is_json:
+        return
+    # Older patient apps advertise JSON on bodyless reads.
+    if request.method in {"GET", "HEAD"} and not request.get_data(cache=True):
+        return
+    if not isinstance(request.get_json(silent=True), dict):
         return error("JSON object required")
 
 

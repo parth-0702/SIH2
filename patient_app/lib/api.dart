@@ -172,7 +172,10 @@ class PatientApi {
     bool authenticated = true,
   }) async {
     final session = _session;
-    final headers = <String, String>{'Content-Type': 'application/json'};
+    final headers = <String, String>{
+      'Accept': 'application/json',
+      if (body != null) 'Content-Type': 'application/json',
+    };
     if (authenticated) {
       final saved = await token;
       if (saved == null) throw ApiException('Please sign in again.', 401);
