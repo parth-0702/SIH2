@@ -276,11 +276,7 @@ export default function CaseResultCard({
               <span className="result-grade-num" style={{ color: gradeColor }}>{isHw ? t.gradeWord(c.ai_grade ?? '—') : `Grade ${c.ai_grade ?? '—'}`}</span>
               <span className="result-grade-label">{gradeLabel(c.ai_grade)}</span>
               {c.ai_confidence !== undefined && (
-                <span className="result-conf">
-                  {hasRealModelOutput
-                    ? (isHw ? t.modelConfidenceLabel(Boolean(c.model_calibrated)) : `Model confidence${c.model_calibrated ? ' (adjusted)' : ' (uncalibrated)'}`)
-                    : (isHw ? t.dummyConfidenceLabel : 'Dummy confidence')}: {confLabel(c.ai_confidence)}
-                </span>
+                <span className="result-conf">{hasRealModelOutput ? 'Model score' : 'Dummy confidence'}: {confLabel(c.ai_confidence)}</span>
               )}
               <ScoreDetails score={c} />
               <span className="result-conf">

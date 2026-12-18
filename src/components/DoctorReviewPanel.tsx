@@ -22,6 +22,7 @@ import {
   configToForm, formToConfig, type ConfigFormState,
 } from '../care-plan-config';
 import { isReviewSaveDisabled, reviewSaveDisabledReason } from '../review-save-reason';
+import measurementFields from '../../shared/review-measurements.json';
 
 const TREATMENT_LABELS: Record<string, string> = {
   unspecified: 'Unspecified',
@@ -108,6 +109,21 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
   const [approved, setApproved] = useState(false);
   const [exerciseAssessment, setExerciseAssessment] = useState(() => initialExerciseAssessment(c.exercise_context));
   const [careContext, setCareContext] = useState<PatientCareContext>(c.care_context ?? {});
+  const careDetails = useRef<HTMLDetailsElement>(null);
+  const measurementErrors = Object.entries(measurementFields).flatMap(([key, {label, min, max}]) => {
+    const value: unknown = careContext.recent_vitals?.[key];
+    if (value == null || value === '') return [];
+    if (typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max) return [];
+    return [{key, message: `${label} must be a number from ${min} to ${max}. Leave it blank if unrecorded.`}];
+  });
+  const validateMeasurements = () => {
+    const first = measurementErrors[0];
+    const details = careDetails.current;
+    if (!first || !details) return !first;
+    details.open = true;
+    details.querySelector<HTMLInputElement>(`input[name="${first.key}"]`)?.focus();
+    return false;
+  };
   const [careLists, setCareLists] = useState(() => ({
     food_allergies: (c.care_context?.food_allergies ?? []).join(', '),
     food_preferences: (c.care_context?.food_preferences ?? []).join(', '),
@@ -132,6 +148,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
   }, [c.id]);
 
   const generateDraft = async () => {
+    if (!validateMeasurements()) return;
     const requestId = ++draftRequest.current;
     setGenerating(true); setDraftError('');
     try {
@@ -197,6 +214,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     setError('');
     setExerciseSelectionNotice('');
     if (generating) return;
+    if (!validateMeasurements()) return;
     if (selectedOption && draftStale) { setError('Clinical context changed. Generate and apply a new draft before saving.'); return; }
     if (selectedOption && !approved) { setError('Review every field and approve the selected draft before saving.'); return; }
     if (action === 'refer' && !referralNote.trim()) {
@@ -310,7 +328,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
           <h3 className="review-step-title"><span>1</span> Confirm the assessment</h3>
           <details className="review-note">
             <summary>Screening model details</summary>
-            <p>{c.model_mode === 'trained' ? 'AI screening result' : 'Placeholder result'} · {c.primary_eye && c.primary_eye + ' eye · '}{c.model_calibrated ? 'Adjusted' : 'Uncalibrated'} confidence: {((c.ai_confidence ?? 0) * 100).toFixed(1)}%. This result does not replace your assessment.</p>
+            <p>{c.model_mode === 'trained' ? 'AI screening result' : 'Placeholder result'} · {c.primary_eye && c.primary_eye + ' eye · '}Model score: {((c.ai_confidence ?? 0) * 100).toFixed(1)}%. This result does not replace your assessment.</p>
           </details>
           {!captured.length && <ScoreDetails score={c} />}
           {c.missing_eye_reason && <p>Only one eye captured. {c.missing_eye_reason}</p>}
@@ -344,8 +362,10 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
               placeholder="Observations, recommendations, follow-up instructions…" />
           </label>
 
-          <details className="review-collapsible">
-            <summary>Patient details for a more specific draft <small>Optional · only enter known facts</small></summary>
+          <details className="review-collapsible" ref={careDetails}>
+            <summary>Patient details for a more specific draft <small>Optional · only enter known facts</small>
+              {measurementErrors.length > 0 && <small className="dash-error"> · Check measurements</small>}
+            </summary>
           <fieldset className="action-fieldset" disabled={generating || busy}>
             <legend>Known clinical details</legend>
             <p>Age {c.patient_age} and retinal grades are included automatically. Do not enter names or contact details.</p>
@@ -364,13 +384,19 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
                 updateCareContext({...careContext, [key]: e.target.value.split(',').map(v => v.trim()).filter(Boolean)});
               }} />
             </label>)}
-            {([['hba1c_percent', 'Lab HbA1c (%)'], ['glucose_mg_dl', 'Blood sugar (mg/dL)'], ['bp_systolic', 'Blood pressure: upper number'], ['bp_diastolic', 'Blood pressure: lower number']] as const).map(([key, label]) => <label className="dash-label" key={key}>{label} — clinician recorded
-              <input type="number" step="any" value={careContext.recent_vitals?.[key] ?? ''} onChange={e => {
+            {Object.entries(measurementFields).map(([key, {label}]) => {
+              const fieldError = measurementErrors.find(entry => entry.key === key)?.message;
+              return <label className="dash-label" key={key}>{label} — clinician recorded
+              <input type="number" step="any" name={key} aria-invalid={Boolean(fieldError)}
+                aria-describedby={fieldError ? `review-${key}-error` : undefined}
+                value={careContext.recent_vitals?.[key] ?? ''} onChange={e => {
                 const vitals = {...careContext.recent_vitals};
                 if (e.target.value === '') delete vitals[key]; else vitals[key] = Number(e.target.value);
                 updateCareContext({...careContext, recent_vitals: vitals});
               }} />
-            </label>)}
+              {fieldError && <span className="dash-error" id={`review-${key}-error`}>{fieldError}</span>}
+            </label>;
+            })}
           </fieldset>
           </details>
 

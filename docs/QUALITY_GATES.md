@@ -1,5 +1,22 @@
 # Full validation
 
+## Reproduce the screening workflow
+
+From the repository root, install the combined test dependencies once in the backend environment. The runner uses this environment for both Python services. With MongoDB Server on PATH, run the following in PowerShell.
+
+```powershell
+services/backend/.venv/Scripts/python -m pip install -r tests/patient_requirements.txt
+services/backend/.venv/Scripts/python scripts/verify.py
+services/backend/.venv/Scripts/python tests/ml_contract.py
+```
+
+On Linux use an activated virtual environment and replace the interpreter path with `python`. Pass `--mongod "path/to/mongod.exe"` for a nonstandard install or `--mongo-port 27029` for an existing dedicated loopback test server. The default creates a temporary data directory and starts its own MongoDB process. Both modes start CPU inference on a free loopback port, exercise Flask through its test client and remove the unique test database during cleanup. No demo seed, API keys or hosted database are needed.
+
+The runner exits unsuccessfully on errors, failures, skips or fewer than six successful live integration checks. [The workflow](../.github/workflows/verify.yml) uploads `tmp/verification.json` with counts and the checkpoint digest. A startup interruption leaves an incomplete status. The JSON covers Python discovery only. The separate ML contract, web and Flutter jobs report their own results. Keep raw debug logs private.
+
+
+## Individual suites
+
 Run from the repository root using the backend virtual environment. `tests/patient_requirements.txt` includes API, test-only Mongo mocks, and ML dependencies, because full unittest discovery covers all three areas. Use an installed Flutter SDK matching `patient_app/pubspec.yaml`.
 
 ```powershell

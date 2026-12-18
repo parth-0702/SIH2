@@ -118,6 +118,19 @@ class PatientHandoffTest(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertTrue(response.cache_control.no_store)
 
+    def test_legacy_android_json_header_allows_bodyless_patient_reads(self):
+        self.db.users.insert_one({"id": 3, "username": "patient-test", "role": "patient",
+                                  "patient_id": "patient-test", "activated_at": "2026-01-01"})
+        headers = {"Authorization": f"Bearer {make_token(3, 'patient')}"}
+        for path in ("cases", "summary"):
+            with self.subTest(path=path):
+                response = self.client.get(f"/api/v1/patient/{path}", headers=headers,
+                                           content_type="application/json")
+                self.assertEqual(response.status_code, 200, response.json)
+        invalid = self.client.get("/api/v1/patient/cases", headers=headers,
+                                  content_type="application/json", data="[]")
+        self.assertEqual(invalid.status_code, 400)
+
     def test_changed_role_requires_new_session(self):
         self.db.users.update_one({"id": 1}, {"$set": {"role": "patient"}})
         self.assertEqual(self.client.get("/api/v1/patient/me", headers=self.doc_headers).status_code, 401)

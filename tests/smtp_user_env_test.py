@@ -16,9 +16,10 @@ class SmtpUserEnvTest(unittest.TestCase):
             for key in (
                 "SMTP_HOST", "SMTP_PORT", "SMTP_FROM", "SMTP_USER",
                 "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_USE_TLS",
-                "NOTIFICATIONS_ENABLED", "PATIENT_APP_LINK",
+                "NOTIFICATIONS_ENABLED", "PATIENT_APP_LINK", "SENDGRID_API_KEY",
             )
         }
+        os.environ["SENDGRID_API_KEY"] = ""
         os.environ["SMTP_HOST"] = "smtp.test.local"
         os.environ["SMTP_PORT"] = "587"
         os.environ["SMTP_FROM"] = "noreply@test.local"

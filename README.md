@@ -1,35 +1,28 @@
-# Netra-Screen — Tele-Ophthalmology Triage & Referral System
+# Netra-Screen — diabetic retinopathy screening and referral
 
-[![Build & Tests](https://img.shields.io/badge/Tests-Passing%20(8%20domain%2C%2025%20research)-brightgreen.svg)]()
-[![Model](https://img.shields.io/badge/Architecture-EfficientNet--B4%20%2B%20Grad--CAM-blue.svg)]()
-[![Clinical RAG](https://img.shields.io/badge/Guidelines-ICMR%20%7C%20WHO%20%7C%20ADA-orange.svg)]()
-[![Privacy](https://img.shields.io/badge/Compliance-DPDP%20Act%202023%20Aligned-success.svg)]()
-[![License](https://img.shields.io/badge/License-MIT-lightgrey.svg)]()
+A health worker can submit one or both retinal photographs, see why an image needs a retake, and route a case to a specialist. The doctor reviews each eye and decides the final grade and follow-up. The patient can then access the reviewed report and care plan.
 
-> **Live Demo & Test Credentials:**
-> - **Health Worker Portal:** `priya.hw` | Password: `Netra@HW1` (Anandpur PHC)
-> - **Doctor Specialist Portal:** `arjun.doc` | Password: `Netra@Doc1` (Hyderabad District Hospital)
-> - Run `npm start` to start the frontend, backend and ML service together.
+**[Review the evidence and demo](docs/SUBMISSION.md)** · [Run the checks](docs/QUALITY_GATES.md) · [Patient app](patient_app/README.md) · [Model evaluation](docs/calibration.md) · [Deployment](DEPLOYMENT.md)
 
+This research prototype connects a React workstation and Flutter patient app to a Flask API, MongoDB/GridFS and a private FastAPI inference service. If verified inference is unavailable, submission fails with a service error. The system never substitutes a generated grade.
 
-# Netra-Screen — Diabetic Retinopathy Screening & Referral System
-### Screening, case assignment and clinician review
-
-The case workflow accepts only checkpoint-derived predictions from the private ML service; it does not fabricate grades or heatmaps when that service is unavailable. The verified robust EfficientNet-B4 checkpoint and provenance metadata are stored under `services/ml/models`. See [Model integration](services/backend/models/README.md) for activation requirements.
-
----
+On 101 held-out IDRiD photographs, exact-grade accuracy was **41/101 (40.59%)**. Temperature scaling reduced expected calibration error from **36.52% to 18.47%** while preserving the grades. The model still makes substantial errors. Doctor review is required and clinical suitability remains unestablished.
 
 ## Quick Start
 
+For a local Windows demo use PowerShell, Node.js 24, Python 3.12 or 3.14 with compatible PyTorch wheels, and a running MongoDB server. Keep the same terminal for the environment variables below. Use only demonstration data.
+
 ### 1. Install frontend dependencies (once)
 ```powershell
-npm install
+npm ci
 ```
 
-### 2. Install backend dependencies (once)
+### 2. Install the backend and private model service (once)
 ```powershell
 python -m venv services/backend/.venv
 services/backend/.venv/Scripts/python -m pip install -r services/backend/requirements.txt
+npm run setup:ml
+$env:ML_SERVICE_URL = "http://127.0.0.1:5002"
 ```
 
 ### 3. Seed the database (once — prints all demo credentials)
@@ -78,8 +71,8 @@ Open http://127.0.0.1:5174 and keep the terminal open. Press Ctrl+C to stop all 
 ```powershell
 npm run ml
 ```
-ML service runs at **http://127.0.0.1:5002**. The local `.env` must contain
-`ML_SERVICE_URL=http://127.0.0.1:5002` before the backend starts.
+ML service runs at **http://127.0.0.1:5002**. Set the environment variable above or put
+`ML_SERVICE_URL=http://127.0.0.1:5002` in the local `.env` before the backend starts.
 
 #### Backend (Terminal 2)
 ```powershell
@@ -97,6 +90,8 @@ Frontend runs at **http://127.0.0.1:5174**
 
 ## Demo Credentials
 
+Use these seeded accounts only on an isolated demo instance. Start with `priya.hw` and open the assigned doctor’s account after submission.
+
 | Role | Name | Username | Password | Place |
 |------|------|----------|----------|-------|
 | Health Worker | Priya Sharma | `priya.hw` | `Netra@HW1` | Anandpur PHC |
@@ -107,7 +102,7 @@ Frontend runs at **http://127.0.0.1:5174**
 | Doctor | Dr. Mohammed Irfan | `irfan.doc` | `Netra@Doc3` | Nalgonda District Eye Hospital |
 | Doctor | Dr. Kavitha Reddy | `kavitha.doc` | `Netra@Doc4` | Karimnagar Retina Clinic |
 
-> Login at **http://127.0.0.1:5173/login**  
+> Login at **http://127.0.0.1:5174/login**
 > Health workers are redirected to `/health-worker`, doctors to `/doctor`.
 
 ---
@@ -202,7 +197,7 @@ If SMTP is missing, cases still save; messages are stored as `skipped` and print
 ```python
 predict(image_input) -> {"grade": int, "confidence": float, "heatmap_bytes": bytes,
                          "class_probabilities": dict, "model_version": str,
-                         "explanation_type": "retina_bounded_gradcam",
+                         "explanation_type": "retina_bounded_gradcam_v2",
                          "lesion_aware_grading": false}
 ```
 It calls the private `services/ml` API configured by `ML_SERVICE_URL`, validates the returned grade, five class probabilities, confidence, checkpoint version and retina-bounded PNG Grad-CAM, and stores provenance with the case. The overlay is masked to the largest detected retinal field before morphology so pixels outside that field remain transparent. Grad-CAM is post-hoc predicted-grade influence; it is not lesion segmentation and is not fed back into grading. Missing weights or an unavailable service returns HTTP 503; there is no synthetic fallback. Existing placeholder cases remain clearly labelled as legacy output.
@@ -218,9 +213,9 @@ The repository includes the hash-verified EfficientNet-B4 research checkpoint, i
 ## Security Notes
 
 - Passwords are hashed with **bcrypt** (cost factor 12).
-- All patient, case, image, report, simulation, and grade routes enforce authentication server-side. Login and logout are public session endpoints.
+- Staff routes require authentication. The public QR report uses a bearer link. Anyone with the link can see the reviewed report, so treat it as private. Pending reports withhold clinical details and images.
 - Roles are checked with `@role_required(...)` decorators — not just UI hiding.
-- There is **no signup page**. Accounts are seeded only.
+- Staff demo accounts are seeded. Patient access uses an invitation or an existing account.
 - No SMS or WhatsApp. Optional patient status email uses SMTP when configured; doctors never receive `patient_email` in API responses.
 
 ---
@@ -228,7 +223,7 @@ The repository includes the hash-verified EfficientNet-B4 research checkpoint, i
 ## Limits and behavior
 
 - This is a local demonstration, not a clinically validated system or a production deployment.
-- OpenCV runs on form submission. Blur, brightness, and circular-field checks are configurable heuristics. A textured circle can pass: this is not reliable retinal identity detection or a clinical gradeability assessment. QC resizes large images to `QC_MAX_DIMENSION` before scoring; no retinal test-set evaluation has been performed.
+- OpenCV runs on form submission. Blur, brightness, and circular-field checks are configurable heuristics. A textured circle can pass: this is not reliable retinal identity detection or a clinical gradeability assessment. QC resizes large images to `QC_MAX_DIMENSION` before scoring; the independent classifier evaluation does not measure this web intake gate.
 - The file limit is 15 MB; decoded images are limited to `MAX_IMAGE_PIXELS`. JPEG/PNG content is verified rather than trusting MIME headers. These are validation limits, not performance measurements.
 - Health-worker lists poll the server every 15 seconds. Status updates appear on the next successful poll. Failed requests display errors.
 - Routing uses a user-confirmed geocoded village/place, not the health worker centre. The public Nominatim default is for moderate, explicitly triggered searches only: no autocomplete, a one-request-per-second limit, identifying User-Agent, local caching, visible OpenStreetMap attribution, and a configurable provider URL. Do not send patient names or confidential street addresses to the provider. Production-scale deployments should use a managed or self-hosted geocoder. The all-queues-full fallback chooses the smallest pending queue; the default threshold of 10 is not a hard cap.
@@ -242,7 +237,7 @@ The repository includes the hash-verified EfficientNet-B4 research checkpoint, i
 
 ## Verification
 
-See `AUDIT.md` for the item-by-item status and actual test evidence.
+Use [full verification](docs/QUALITY_GATES.md) for live inference, database and Flutter tests. The commands below cover the web build and focused regression checks. [AUDIT.md](AUDIT.md) records an earlier audit.
 
 ```powershell
 npm run build

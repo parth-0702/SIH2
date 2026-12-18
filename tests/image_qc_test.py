@@ -48,6 +48,32 @@ class ImageQualityTest(unittest.TestCase):
             result = check_quality(encode(image))
             self.assertFalse(result["passed"], result)
 
+    def test_sharp_outline_cannot_substitute_for_detail_inside_field(self):
+        image = np.zeros((768, 768, 3), dtype=np.uint8)
+        cv2.circle(image, (384, 384), 330, (25, 90, 175), -1)
+
+        result = check_quality(encode(image))
+
+        self.assertIn("not_retinal", result["issue_codes"], result)
+        self.assertFalse(result["passed"], result)
+
+    def test_black_padding_does_not_dilute_edges(self):
+        image = np.zeros((768, 768, 3), dtype=np.uint8)
+        image[184:584, 184:584] = (10, 40, 100)
+        for x in range(184, 584, 8):
+            image[184:584, x:x + 4] = (24, 96, 240)
+
+        result = check_quality(encode(image))
+
+        self.assertGreater(result["identity_metrics"]["edge_ratio"], 0.14, result)
+        self.assertIn("not_retinal", result["issue_codes"], result)
+
+    def test_empty_upload_returns_unreadable_result(self):
+        result = check_quality(b"")
+
+        self.assertFalse(result["passed"], result)
+        self.assertEqual(result["message"], "Could not read image data.")
+
     def test_colourful_poster_is_rejected_as_non_retinal(self):
         """A sharp, warm, circular-looking graphic must never reach inference."""
         image = np.full((768, 768, 3), (35, 75, 145), dtype=np.uint8)
@@ -69,11 +95,13 @@ class ImageQualityTest(unittest.TestCase):
         self.assertIn("not_retinal", result["issue_codes"])
 
     def test_real_fundus_fixtures_pass_identity_gate(self):
-        for name in ("non_referable-original.png", "referable-original.png", "difficult-original.png"):
+        for name in ("non_referable-original.png", "referable-original.png",
+                     "difficult-original.png", "uncertain-original.png"):
             path = ROOT / "docs" / "audit-assets" / name
             result = check_quality(path)
             self.assertTrue(result["retina_identity_passed"], (name, result))
             self.assertNotIn("not_retinal", result["issue_codes"], (name, result))
+            self.assertLessEqual(result["identity_metrics"]["warm_ratio"], 1.0, (name, result))
 
     def test_enhancement_is_deterministic_and_preserves_geometry_and_source(self):
         image = np.zeros((240, 320, 3), dtype=np.uint8)

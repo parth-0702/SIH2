@@ -13,17 +13,6 @@ os.environ.setdefault("SECRET_KEY", "patient-notify-test-secret-key-32b")
 os.environ.setdefault("ENVIRONMENT", "development")
 os.environ.setdefault("ALLOW_DEMO_MUTATIONS", "true")
 os.environ.setdefault("MONGODB_URI", "")
-os.environ["NOTIFICATIONS_SYNC"] = "true"
-os.environ["NOTIFICATIONS_ENABLED"] = "true"
-os.environ["SMTP_HOST"] = "smtp.test.local"
-os.environ["SMTP_PORT"] = "587"
-os.environ["SMTP_FROM"] = "navixa55@gmail.com"
-os.environ["SMTP_USER"] = "navixa55@gmail.com"
-os.environ["SMTP_PASSWORD"] = "test-password-not-real"
-os.environ["SMTP_USE_TLS"] = "true"
-os.environ["APP_PUBLIC_URL"] = "http://127.0.0.1:5173"
-os.environ["API_PUBLIC_URL"] = "http://127.0.0.1:5001"
-
 from patient_api import normalize_email
 from notifications import (
     enqueue_patient_email,
@@ -33,6 +22,22 @@ from notifications import (
     patient_may_receive_email,
     resolve_unsubscribe_token,
 )
+
+
+def setUpModule():
+    env = patch.dict(os.environ, {})
+    env.start()
+    unittest.addModuleCleanup(env.stop)
+    os.environ["NOTIFICATIONS_SYNC"] = "true"
+    os.environ["NOTIFICATIONS_ENABLED"] = "true"
+    os.environ["SMTP_HOST"] = "smtp.test.local"
+    os.environ["SMTP_PORT"] = "587"
+    os.environ["SMTP_FROM"] = "noreply@example.test"
+    os.environ["SMTP_USER"] = "noreply@example.test"
+    os.environ["SMTP_PASSWORD"] = "test-password-not-real"
+    os.environ["SMTP_USE_TLS"] = "true"
+    os.environ["APP_PUBLIC_URL"] = "http://127.0.0.1:5174"
+    os.environ["API_PUBLIC_URL"] = "http://127.0.0.1:5001"
 
 
 class FakeResult:
@@ -125,6 +130,9 @@ class NormalizeEmailTest(unittest.TestCase):
 
 class NotificationHelpersTest(unittest.TestCase):
     def setUp(self):
+        mail_env = patch.dict(os.environ, {"SENDGRID_API_KEY": "", "SENDGRID_FROM": ""})
+        mail_env.start()
+        self.addCleanup(mail_env.stop)
         self.case = {
             "id": "case-mail-1",
             "patient_name": "Ravi Kumar",
@@ -143,6 +151,27 @@ class NotificationHelpersTest(unittest.TestCase):
         self.assertTrue(patient_may_receive_email(self.case))
         self.assertFalse(patient_may_receive_email({**self.case, "email_consent": False}))
         self.assertFalse(patient_may_receive_email({**self.case, "patient_email": None}))
+
+    @patch("notifications._send_smtp")
+    @patch("notifications.urlopen")
+    def test_sendgrid_can_deliver_review_without_smtp(self, transport, smtp):
+        transport.return_value.__enter__.return_value.status = 202
+        with patch.dict(os.environ, {"SMTP_HOST": "", "SENDGRID_API_KEY": "test-key",
+                                     "SENDGRID_FROM": "clinic@example.com"}):
+            row = enqueue_patient_email(
+                self.db, self.case, "review_completed",
+                context={"report_url": "https://example.com/report/test?a=1&b=2"},
+                sync=True,
+            )
+        self.assertEqual(row["status"], "sent")
+        self.assertEqual(row["attempts"], 1)
+        self.assertEqual(transport.call_args.args[0].full_url, "https://api.sendgrid.com/v3/mail/send")
+        self.assertIn('bgcolor="#237d68"', row["body_html"])
+        self.assertIn('href="https://example.com/report/test?a=1&amp;b=2"', row["body_html"])
+        self.assertIn('lang="hi"', row["body_html"])
+        self.assertIn("Unsubscribe from emails for this case", row["body_html"])
+        self.assertIn("https://example.com/report/test?a=1&b=2", row["body_text"])
+        smtp.assert_not_called()
         self.assertFalse(patient_may_receive_email({**self.case, "email_opt_out": True}))
 
     @patch("notifications._send_smtp")

@@ -4,6 +4,14 @@ The bundled EfficientNet-B4 research model uses a temperature profile fitted on 
 
 ## Held-out results
 
+![Before and after temperature scaling on 101 held-out IDRiD photographs](IDRiD-reliability.png)
+
+The diagram uses the configured checkpoint and its saved temperatures. Run
+`services/ml/.venv/Scripts/python.exe services/ml/reliability.py` from the project
+root with the official IDRiD grading folder under `data/idrid` to regenerate it.
+The script checks that recalculated confidence matches the inference service's
+scoring function. GPU rounding can slightly change the last digits in the table.
+
 The model predicted the exact grade correctly on 41 of 101 test photographs. The mean adjusted confidence was still 11.87 percentage points above that observed accuracy. These results do not establish clinical suitability.
 
 | Metric | Raw | Adjusted |

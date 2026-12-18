@@ -30,7 +30,7 @@ os.environ["ENVIRONMENT"] = "development"
 os.environ["SECRET_KEY"] = "integration-test-secret-key-32-bytes-long"
 os.environ["ALLOW_DEMO_MUTATIONS"] = "true"
 
-TEST_MONGO_URI = os.getenv("TEST_MONGODB_URI", os.getenv("MONGODB_URI", ""))
+TEST_MONGO_URI = os.getenv("TEST_MONGODB_URI", "")
 # Prevent app import from initializing the configured database. Only the
 # explicitly selected temporary database below should receive writes.
 os.environ["MONGODB_URI"] = ""
@@ -106,7 +106,7 @@ class TestMongoIntegration(unittest.TestCase):
 
     def setUp(self):
         if not TEST_MONGO_URI:
-            self.skipTest("No MONGODB_URI or TEST_MONGODB_URI configured for live MongoDB integration tests.")
+            self.skipTest("Set TEST_MONGODB_URI to a dedicated test database server.")
         self.test_db.cases.delete_many({})
         self.test_db.case_events.delete_many({})
         fs = gridfs.GridFS(self.test_db)
@@ -165,6 +165,12 @@ class TestMongoIntegration(unittest.TestCase):
         doc = self.test_db.cases.find_one({"id": case_id})
         self.assertIsNotNone(doc)
         self.assertEqual(doc["patient_name"], "Integration Patient")
+        import hashlib
+        weights = ROOT / "services/ml/models/robust_efficientnet_b4_dr.pth"
+        digest = hashlib.sha256(weights.read_bytes()).hexdigest()
+        self.assertEqual(doc["model_version"], "efficientnet-b4:" + digest)
+        self.assertTrue(doc["model_calibrated"])
+        self.assertEqual(doc["explanation_type"], "retina_bounded_gradcam_v2")
 
         # Verify files directly in GridFS
         fs = gridfs.GridFS(self.test_db)
@@ -174,7 +180,10 @@ class TestMongoIntegration(unittest.TestCase):
 
         heatmap_file = fs.find_one({"metadata.case_id": case_id, "metadata.type": "heatmap"})
         self.assertIsNotNone(heatmap_file)
-        self.assertTrue(len(heatmap_file.read()) > 0)
+        from PIL import Image
+        with Image.open(io.BytesIO(heatmap_file.read())) as overlay:
+            self.assertEqual(overlay.format, "PNG")
+            overlay.verify()
 
         # Verify authenticated image retrieval
         hw_headers = {"Authorization": f"Bearer {self.hw_token}"}
@@ -191,6 +200,10 @@ class TestMongoIntegration(unittest.TestCase):
         case_id = c["id"]
         doc_headers = {"Authorization": f"Bearer {self.doc_token}"}
 
+        token = self.test_db.cases.find_one({"id": case_id})["public_report_access_token"]
+        report = "/api/public/report/" + token
+        self.assertEqual(self.client.get(report + "/image").status_code, 409)
+
         # Review
         rev_res = self.client.post(
             f"/api/doc/cases/{case_id}/review",
@@ -200,6 +213,8 @@ class TestMongoIntegration(unittest.TestCase):
         self.assertEqual(rev_res.status_code, 200)
         self.assertEqual(rev_res.json["status"], "Reviewed")
         self.assertEqual(rev_res.json["doctor_grade"], 2)
+        self.assertEqual(self.client.get(report).json["doctor_grade"], 2)
+        self.assertEqual(self.client.get(report + "/image").data, self.synthetic_photo)
 
         # PDF download with GridFS images
         pdf_res = self.client.get(f"/api/doc/cases/{case_id}/pdf", headers=doc_headers)
