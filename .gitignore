@@ -54,3 +54,38 @@ scratch/
 /SIH2-main.zip
 
 !services/ml/models/robust_efficientnet_b4_dr.calibration.json
+
+# Local video projects
+/silent-thief/
+/silent-thief-film/
+/two-futures/
+
+# PDFs and PowerPoint presentations
+*.pdf
+*.ppt
+*.pptx
+*.pptm
+*.pps
+*.ppsx
+
+# Video files
+*.mp4
+*.mov
+*.m4v
+*.webm
+*.mkv
+*.avi
+*.wmv
+*.flv
+*.mpg
+*.mpeg
+*.3gp
+*.m2ts
+*.mts
+*.ogv
+
+# Local screenshot and portfolio helpers
+/create_eyes_screenshot.py
+/generate_app_screenshots_pdf.py
+/generate_master_portfolio_pdf.py
+/patient_app/test/capture_eyes_screenshot_test.dart

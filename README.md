@@ -9,7 +9,7 @@
 > **Live Demo & Test Credentials:**
 > - **Health Worker Portal:** `priya.hw` | Password: `Netra@HW1` (Anandpur PHC)
 > - **Doctor Specialist Portal:** `arjun.doc` | Password: `Netra@Doc1` (Hyderabad District Hospital)
-> - **Local Run:** `npm run dev` (Frontend) & `npm run backend` (API) & `npm run ml` (Inference)
+> - Run `npm start` to start the frontend, backend and ML service together.
 
 
 # Netra-Screen — Diabetic Retinopathy Screening & Referral System
@@ -62,24 +62,36 @@ mongod --dbpath "C:\data\db"
 ```
 Unit tests use mongomock / fakes and do not need a live MongoDB.
 
-### 4. Start the validated local ML service (Terminal 1)
+### 4. Start all three services
+
+Run this from the project root after setup.
+
+```powershell
+npm start
+```
+
+Open http://127.0.0.1:5174 and keep the terminal open. Press Ctrl+C to stop all three services. If any service exits, the others stop too.
+
+### Optional separate terminals
+
+#### ML service (Terminal 1)
 ```powershell
 npm run ml
 ```
 ML service runs at **http://127.0.0.1:5002**. The local `.env` must contain
 `ML_SERVICE_URL=http://127.0.0.1:5002` before the backend starts.
 
-### 5. Start the backend (Terminal 2)
+#### Backend (Terminal 2)
 ```powershell
-services/backend/.venv/Scripts/python services/backend/app.py
+npm run backend
 ```
 Backend runs at **http://127.0.0.1:5001**
 
-### 6. Start the frontend (Terminal 3)
+#### Frontend (Terminal 3)
 ```powershell
 npm run dev
 ```
-Frontend runs at **http://127.0.0.1:5173**
+Frontend runs at **http://127.0.0.1:5174**
 
 ---
 
