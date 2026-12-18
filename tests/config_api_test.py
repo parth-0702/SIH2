@@ -86,7 +86,8 @@ class ConfigApiTest(unittest.TestCase):
             "config"]["profile"]["literacy_support"])
         self.assertEqual(self.client.get("/api/v1/doctor/patients/p-1/summary", headers=self.other).status_code, 404)
         self.assertEqual(self.client.get("/api/v1/doctor/patients/p-1/summary", headers=self.doctor).status_code, 200)
-        self.assertEqual(self.client.get("/api/v1/health-worker/patients/p-1/summary", headers=self.worker).status_code, 200)
+        self.assertEqual(self.client.get("/api/v1/doctor/patients/p-1/summary", headers=self.worker).status_code, 403)
+        self.assertEqual(self.client.get("/api/v1/health-worker/patients/p-1/summary", headers=self.worker).status_code, 404)
 
     def test_message_catalog_version_and_review_gate(self):
         # Unapproved messages are hidden from patients (insert directly; no admin HTTP).

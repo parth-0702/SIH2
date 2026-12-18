@@ -4,6 +4,7 @@ import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth-context';
+import { I18nProvider } from './i18n/I18nContext';
 import App from './App';
 import Login from './pages/Login';
 import './styles.css';
@@ -13,6 +14,7 @@ import './workspace-polish.css';
 import './brand.css';
 import './scan-report.css';
 import './care-plan-config.css';
+import './r5-accessibility.css';
 
 const HealthWorker = lazy(() => import('./pages/HealthWorker'));
 const RetinaViewer = lazy(() => import('./pages/RetinaViewer'));
@@ -62,7 +64,6 @@ const router = createBrowserRouter([
     ),
   },
   { path: '/health-worker/profile', element: <RequireRole role="health_worker"><Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}><HealthWorker /></Suspense></RequireRole> },
-  { path: '/health-worker/adherence', element: <RequireRole role="health_worker"><Suspense fallback={<LogoLoader fullscreen label="Loading patient adherence…" />}><HealthWorker /></Suspense></RequireRole> },
   { path: '/doctor/profile', element: <RequireRole role="doctor"><Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}><Doctor /></Suspense></RequireRole> },
   { path: '/doctor/adherence', element: <RequireRole role="doctor"><Suspense fallback={<LogoLoader fullscreen label="Loading patient adherence…" />}><Doctor /></Suspense></RequireRole> },
   { path: '/doctor/cases/:caseId/retina', element: <RequireRole role="doctor"><Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}><RetinaViewer /></Suspense></RequireRole> },
@@ -71,8 +72,10 @@ const router = createBrowserRouter([
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <AuthProvider>
-      <RouterProvider router={router} />
-    </AuthProvider>
+    <I18nProvider>
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
+    </I18nProvider>
   </React.StrictMode>
 );

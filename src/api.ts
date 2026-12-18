@@ -493,7 +493,6 @@ export const api = {
     saveProfile: (profile: Pick<User, 'name' | 'place_name' | 'city' | 'region' | 'specialty' | 'contact_phone' | 'latitude' | 'longitude'>) =>
       req<User>("/hw/profile", { method: "PUT", body: JSON.stringify(profile) }),
     cases: () => req<Case[]>("/hw/cases"),
-    patientSummary: (patientId: string) => req<PatientAdherence>(`/v1/health-worker/patients/${encodeURIComponent(patientId)}/summary`),
     caseDetail: (id: string) => req<Case>(`/hw/cases/${id}`),
     geocode: (query: string) => req<{ results: { display_name: string; token: string }[]; attribution: string; usage: string }>(`/hw/geocode?q=${encodeURIComponent(query)}`),
     reverseGeocode: (lat: number, lon: number) =>

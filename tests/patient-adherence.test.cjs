@@ -30,7 +30,6 @@ require.cache[apiPath] = {
   exports: {
     api: {
       doc: { patientSummary: async () => { throw new Error('not used in view tests'); } },
-      hw: { patientSummary: async () => { throw new Error('not used in view tests'); } },
     },
   },
 };
