@@ -101,7 +101,7 @@ export default function ScanReport() {
           <span>{hi ? 'स्क्रीनिंग ग्रेड' : 'SCREENING GRADE'}</span><strong>{grade}</strong>
           {screen.uncertainty?.flagged && <span>{hi ? 'मॉडल अनिश्चित है' : 'Uncertain prediction'}</span>}
           <b>{hi ? GRADE_NAMES_HI[grade] : screen.grade_label}</b>
-          <small>{screen.ai_confidence == null ? '—' : `${(screen.ai_confidence * 100).toFixed(1)}%`} {hi ? 'मॉडल स्कोर' : screen.model_calibrated ? 'adjusted model score' : 'raw model score'}</small>
+          <small>{screen.ai_confidence == null ? '—' : `${(screen.ai_confidence * 100).toFixed(1)}%`} {hi ? 'मॉडल स्कोर' : 'model score'}</small>
         </div>
       </header>
 

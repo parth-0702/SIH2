@@ -87,7 +87,7 @@ export default function ClinicalCaseQueue({ cases, loading, onOpen, role = 'doct
         <div className="queue-assessment"><span className="queue-label">{c.model_mode === 'trained' ? 'AI screening assessment' : 'Placeholder assessment'}</span>
           {!!c.uncertain_eyes?.length && <strong>Uncertain prediction · {c.uncertain_eyes.join(' and ')}</strong>}
           {c.ai_grade != null ? <span className={`grade-chip predicted-grade grade-${c.ai_grade}`}>Predicted Grade {c.ai_grade} · {GRADE_LABELS[c.ai_grade] ?? 'Unavailable'}</span> : <span className="queue-confidence">No grade available</span>}
-          {c.ai_confidence != null && <span className="queue-confidence">{(c.ai_confidence*100).toFixed(0)}% {c.model_mode === 'trained' ? `${c.model_calibrated ? 'calibrated ' : 'uncalibrated '}confidence` : 'dummy confidence'}</span>}
+          {c.ai_confidence != null && <span className="queue-confidence">{(c.ai_confidence*100).toFixed(0)}% {c.model_mode === 'trained' ? 'model score' : 'dummy confidence'}</span>}
         </div>
         <span className="case-card-from">{role === 'doctor' ? `Submitted by ${c.health_worker_name || 'Health worker'}` : `Assigned to ${c.doctor_name || 'Awaiting assignment'}`}</span>
         <div className="queue-card-footer">{statusBadge(c.status)}<span>View case <b aria-hidden="true">↗</b></span></div>
