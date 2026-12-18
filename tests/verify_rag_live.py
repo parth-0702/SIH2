@@ -1,12 +1,20 @@
 """Opt-in, quota-consuming integration check. Never print secrets or clinical text."""
 import os
 import sys
+import time
+import logging
+import socket
+import ssl
 
 from live_personalization_check import PROFILES, generate_care_plan_options
 from rag_indexer import build_index, load_passages
 
 
 def main():
+    trace = logging.getLogger("netrascreen.gemini.transport")
+    trace.setLevel(logging.DEBUG)
+    trace.propagate = False
+    trace.addHandler(logging.StreamHandler(sys.stdout))
     if not os.getenv("GEMINI_API_KEY"):
         raise SystemExit("Missing backend GEMINI_API_KEY")
     if os.getenv("GEMINI_CARE_MODEL", "gemini-4-hydrogen").strip() != "gemini-4-hydrogen":
@@ -16,11 +24,22 @@ def main():
         raise SystemExit("Incomplete vector collection")
     print("Chroma collection", version[:16], store.count(), "chunks")
     for name in ("adult", "kidney_review"):
+        started = time.monotonic()
+        print(name, "requesting Gemini draft...", flush=True)
         try:
             draft = generate_care_plan_options(PROFILES[name], [])
         except Exception as exc:
             cause = exc.__cause__ or exc
-            print(name, type(cause).__name__, "status", getattr(cause, "code", None))
+            print(name, type(cause).__name__, "status", getattr(cause, "code", None),
+                  f"after {time.monotonic() - started:.1f}s")
+            while cause:
+                if isinstance(cause, socket.gaierror):
+                    print("DNS lookup failed. Check internet access and DNS for Google APIs or your configured proxy.")
+                    break
+                if isinstance(cause, ssl.SSLError):
+                    print("TLS negotiation failed. Check the certificate trust chain and system clock.")
+                    break
+                cause = cause.__cause__ or cause.__context__
             return 1
         if (draft["retrieval_engine"] != "chroma_minilm" or not draft["draft_only"]
                 or draft["generation_mode"] != "gemini_patient_specific"
@@ -30,7 +49,8 @@ def main():
             sections = {source["section_id"] for source in option["sources"]}
             if ("kdigo-ckd" in sections) != (name == "kidney_review"):
                 raise SystemExit("Unexpected kidney evidence selection")
-        print(name, "gemini-4-hydrogen", draft["retrieval_engine"], len(draft["options"]), "drafts")
+        print(name, "gemini-4-hydrogen", draft["retrieval_engine"], len(draft["options"]), "drafts",
+              f"in {time.monotonic() - started:.1f}s")
     return 0
 
 

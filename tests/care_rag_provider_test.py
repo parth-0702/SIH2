@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "services" / "backend"))
 
-from care_rag import _provider_generate
+from care_rag import _provider_generate, _draft_deadline, _gemini_request_limits
 
 
 class ProviderFailoverTest(unittest.TestCase):
@@ -25,13 +25,48 @@ class ProviderFailoverTest(unittest.TestCase):
         client.__enter__.return_value = client
         client.models.generate_content.side_effect = TimeoutError()
         with patch.dict(os.environ, {"GEMINI_API_KEY": "synthetic", "GEMINI_CARE_MODEL": ""}), \
-                patch("google.genai.Client", return_value=client):
+                patch("google.genai.Client", return_value=client) as factory:
             with self.assertRaises(TimeoutError):
                 _provider_generate(self.payload)
+        self.assertEqual(factory.call_args.kwargs["http_options"].timeout, 85_000)
         generate = client.models.generate_content
         generate.assert_called_once()
         self.assertEqual(generate.call_args.kwargs["model"], "gemini-4-hydrogen")
         self.assertIsNone(generate.call_args.kwargs["config"].temperature)
+        self.assertEqual(generate.call_args.kwargs["config"].thinking_config.thinking_level.value, "MEDIUM")
+
+    def test_sdk_transport_limits_and_retry(self):
+        import httpx
+        for error, expected_calls in [(httpx.ConnectTimeout, 2), (httpx.ReadTimeout, 1)]:
+            seen = []
+            def fail(transport, request):
+                self.assertEqual(request.headers["X-Server-Timeout"], "82")
+                self.assertEqual(json.loads(request.content)["generationConfig"]["responseJsonSchema"]["properties"]["options"]["maxItems"], 2)
+                seen.append(request.extensions["timeout"].copy())
+                raise error("synthetic timeout")
+            with self.subTest(error=error), patch.dict(os.environ, {
+                    "GEMINI_API_KEY": "synthetic", "GEMINI_CARE_MODEL": "gemini-4-hydrogen"}), \
+                    patch.object(httpx.HTTPTransport, "handle_request", fail):
+                with self.assertRaises(error):
+                    _provider_generate(self.payload)
+                self.assertEqual(len(seen), expected_calls)
+                for limits in seen:
+                    self.assertEqual(limits["connect"], 2.5)
+                    self.assertEqual(limits["read"], 85)
+
+    def test_validation_retry_shares_initial_budget(self):
+        import httpx
+        request = httpx.Request("POST", "https://example.invalid", extensions={"timeout": {"read": 85}})
+        token = _draft_deadline.set(110)
+        try:
+            with patch("care_rag.time.monotonic", return_value=80):
+                _gemini_request_limits(request)
+            self.assertEqual(request.headers["X-Server-Timeout"], "22")
+            self.assertEqual(request.extensions["timeout"]["read"], 25)
+            with patch("care_rag.time.monotonic", return_value=100), self.assertRaises(TimeoutError):
+                _gemini_request_limits(request)
+        finally:
+            _draft_deadline.reset(token)
 
     def test_transient_primary_failure_uses_smaller_model_with_same_payload(self):
         failure = RuntimeError("provider temporarily unavailable")
