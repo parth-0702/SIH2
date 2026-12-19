@@ -101,6 +101,27 @@ def render_attention_overlay(cam, size=(380, 380), source_image=None):
     return Image.fromarray(rgba, mode='RGBA')
 
 
+def explain_visible(model, tensor, image):
+    """Retry a genuine earlier feature block if masking hides the final map."""
+    reference = None
+    for index in (-1, -2, -3):
+        try:
+            logits, grade, cam = explain(model, tensor, model.features[index])
+        except NoSpatialSignal:
+            continue
+        if reference is not None and grade != reference:
+            raise ValueError("Inconsistent grade between explanation layers")
+        reference = grade
+        overlay = render_attention_overlay(cam, source_image=image)
+        if np.count_nonzero(np.asarray(overlay)[:, :, 3] >= 128) >= 16:
+            return logits, grade, overlay, index
+    raise NoSpatialSignal("No visible retinal Grad-CAM signal. Independent review required.")
+
+
+class NoSpatialSignal(ValueError):
+    pass
+
+
 def explain(model, tensor, target_layer=None):
     import torch
     finite(tensor, 'input', shape=(None, 3, None, None))
@@ -142,7 +163,7 @@ def explain(model, tensor, target_layer=None):
         finite(cam, 'Grad-CAM', shape=(None, None))
         span = float(np.ptp(cam))
         if span <= 0:
-            raise ValueError('Grad-CAM has no spatial signal; no meaningful heatmap is available')
+            raise NoSpatialSignal('Grad-CAM has no spatial signal; no meaningful heatmap is available')
         return logits.detach(), grade, (cam - cam.min()) / span
     finally:
         handle.remove()
