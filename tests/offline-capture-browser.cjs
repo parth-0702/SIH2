@@ -74,8 +74,7 @@ async function main() {
   try {
     browser = await chromium.launch({
       channel: process.env.NETRA_TEST_BROWSER || 'msedge', headless: true,
-      args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
-        ...(debugPort ? [`--remote-debugging-port=${debugPort}`] : [])],
+      args: debugPort ? [`--remote-debugging-port=${debugPort}`] : [],
     });
     const context = await browser.newContext({viewport: {width: 360, height: 800}, reducedMotion: 'reduce'});
     page = await context.newPage();
@@ -152,14 +151,10 @@ async function main() {
     await page.getByLabel('Eyes captured').selectOption('right');
     await page.getByLabel('Why is the left eye missing?').fill('Single eye for demo');
     const file = page.locator('.eye-slot input[type=file]:not([capture])');
-    await page.getByRole('button', {name: 'Open live camera'}).click();
-    const liveCamera = page.getByRole('dialog', {name: /Live camera/});
-    await liveCamera.locator('li').first().waitFor();
-    assert.equal(await liveCamera.locator('video').evaluate(video => video.srcObject.getVideoTracks().length), 1);
-    await page.evaluate(() => { window.testCameraTrack = document.querySelector('video').srcObject.getVideoTracks()[0]; });
-    await page.keyboard.press('Escape');
-    await liveCamera.waitFor({state: 'detached'});
-    assert.equal(await page.evaluate(() => window.testCameraTrack.readyState), 'ended');
+    assert.equal(await page.getByRole('button', {name: 'Open live camera'}).count(), 0);
+    assert.equal(await page.locator('.eye-slot input[capture="environment"]').count(), 1);
+    assert.equal(await file.count(), 1);
+    await page.getByText('Take photo', {exact: true}).waitFor();
 
     const darkPhoto = await page.evaluate(() => {
       const canvas = document.createElement('canvas');
@@ -266,7 +261,7 @@ async function main() {
       await page.keyboard.press('Escape');
       await listen.waitFor({state: 'detached'});
     }
-    console.log('360px capture, camera, onboarding, three-language result and QC playback, 27 clips, encrypted queue migration and offline retry passed.');
+    console.log('360px capture, native photo option, onboarding, three-language result and QC playback, 27 clips, encrypted queue migration and offline retry passed.');
   } catch (error) {
     if (page) console.error(await page.evaluate(async () => ({
       text: document.body.innerText, url: location.href, online: navigator.onLine,

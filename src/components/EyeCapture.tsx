@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { api, type Eye } from '../api';
 import { useI18n } from '../i18n/I18nContext';
 import { useR1Strings } from '../i18n/r1-strings';
-import { LiveRetinaCamera } from './LiveRetinaCamera';
 import { ListenToAlert } from './ListenToAlert';
 import './eyes.css';
 
@@ -90,7 +89,6 @@ export function EyeCapture({ value: c, onChange, onProcessingChange, busy, offli
   const { t, lang } = useI18n();
   const r1 = useR1Strings();
   const [working, setWorking] = useState<Eye>();
-  const [cameraEye, setCameraEye] = useState<Eye>();
   const [issue, setIssue] = useState('');
   const refs = useRef<Partial<Record<Eye, HTMLInputElement | null>>>({});
   const locked = busy || !!working;
@@ -211,9 +209,6 @@ export function EyeCapture({ value: c, onChange, onProcessingChange, busy, offli
                   onChange={e => { void choose(side, e.target.files?.[0]); e.target.value = ''; }}
                 />
               </label>
-              <button type="button" className="button" onClick={() => setCameraEye(side)}>
-                {r1.openLiveCamBtn}
-              </button>
 
               {shot?.qualityIssues && <div aria-live="polite">
                 {shot.qualityIssues.length ? <ul className="dash-error">
@@ -263,9 +258,6 @@ export function EyeCapture({ value: c, onChange, onProcessingChange, busy, offli
       )}
 
       {issue && <p role="alert" className="dash-error">{issue}</p>}
-
-      {cameraEye && <LiveRetinaCamera eyeLabel={sideLabels[cameraEye]} onClose={() => setCameraEye(undefined)}
-        onCapture={file => { setCameraEye(undefined); void choose(cameraEye, file); }} />}
     </fieldset>
   );
 }

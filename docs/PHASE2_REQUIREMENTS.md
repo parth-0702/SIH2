@@ -2,7 +2,7 @@
 
 Team #Arjuna · HWA26-4KQ6 · 42 rubric points across R1–R5 and NFR. The table follows every “Done when” check in the organizer’s four-page requirements PDF. **Verified** means a local check ran or versioned evidence supports the claim. **Partial** means a working implementation or scoped result exists with a material limitation. **Open** means the requested evidence or feature is missing.
 
-**19 December 2026 · 22 checks supported locally or by recorded evidence, 2 partial.** The 24 checks have different weights. These counts do not predict the evaluator’s score. Results refer to local changes on top of commit `2c7a114`. Of the eight rechecked items, seven passed within the scope below. NFR.1 has emulator evidence only. R1.4 remains unchanged.
+**21 checks supported locally or by recorded evidence, 3 partial.** These counts reflect the current New Screening controls. The 24 checks have different weights. R1.1 has post-capture feedback only. R1.4 and NFR.1 retain their previous evidence limitations.
 
 [Verification snapshot](verification-snapshot.json) · [Reproduction commands](QUALITY_GATES.md) · [Recording outline](SUBMISSION.md#three-minute-recording-outline)
 
@@ -10,7 +10,7 @@ Team #Arjuna · HWA26-4KQ6 · 42 rubric points across R1–R5 and NFR. The table
 
 | Check | Status | Implementation and evidence |
 | --- | --- | --- |
-| R1.1 Live blur, brightness and field-of-view feedback | Verified | [Live viewfinder](../src/components/LiveRetinaCamera.tsx) updates before capture using [local image metrics](../src/capture-quality.ts). The API independently applies [OpenCV QC](../services/backend/image_qc.py). The browser check opens the fake camera offline, observes live measurements and verifies that Escape stops its video track. Physical fundus-camera integration remains untested here. |
+| R1.1 Live blur, brightness and field-of-view feedback | Partial | [New Screening](../src/components/EyeCapture.tsx) checks [image quality](../src/capture-quality.ts) immediately after taking or selecting a photo. [OpenCV](../services/backend/image_qc.py) checks again on submission. The live viewfinder is no longer available. |
 | R1.2 Offline queue and upload when connected | Verified | [IndexedDB queue and sync](../src/offline-capture.ts) and the [service worker](../public/capture-worker.js). The [browser test](../tests/offline-capture-browser.cjs) captures offline, reloads the page, reconnects, retries a 503 and reuses the submission ID. Upload is intercepted by a test API. |
 | R1.3 Pseudonymous ID, age and diabetes duration | Verified | The [intake](../src/pages/HealthWorker.tsx) collects all three. The browser test asserts the three values reach the multipart upload. The [API](../services/backend/app.py) validates them while accepting older clients. |
 | R1.4 Before/after count on 20 images | Partial | The [versioned report](R1_RETAKE_EVALUATION.md) measures 16 rejected before and 0 after over 20 controlled pairs. Four originals were reused to model common errors. The test measures synthetic degradation and replacement, with no observed retakes by health workers at a PHC. |

@@ -51,7 +51,7 @@
 
 | Field Challenge | How Netra Screen Responds |
 |---|---|
-| **Ungradable field photos** (blur, poor lighting, off-center retina) | Live client-side viewfinder feedback + server OpenCV quality checks reject bad captures before grading and prompt immediate retake. |
+| **Ungradable field photos** (blur, poor lighting, off-center retina) | On-device photo checks and server OpenCV quality checks reject bad captures before grading and prompt immediate retake. |
 | **Intermittent PHC connectivity** | React PWA queues captures offline in IndexedDB with encrypted PII and syncs automatically with idempotency IDs on reconnect. |
 | **Overloaded specialists & uneven queues** | Haversine distance routing skips doctors at or above `OVERFLOW_THRESHOLD` (default `10`), falling back to the smallest pending queue; urgent/uncertain cases sort first. |
 | **Overconfident AI predictions** | Per-grade temperature scaling calibrates confidence; scores `< 60%`, narrow margins, or high entropy automatically flag for priority doctor review. |
@@ -64,7 +64,7 @@
 
 | Role | Implemented Capabilities |
 |---|---|
-| **Health Worker** | Bilateral (OD/OS) or single-eye intake with live blur/brightness/field-of-view guidance, deterministic CLAHE preview for underexposed scans, offline IndexedDB queue, English/Telugu/Hindi UI + TTS readout, 5-step onboarding, village geocoding, case forwarding. |
+| **Health Worker** | Bilateral (OD/OS) or single-eye intake with blur, brightness and field-of-view feedback after photo selection, deterministic CLAHE preview for underexposed scans, offline IndexedDB queue, English/Telugu/Hindi UI + TTS readout, 5-step onboarding, village geocoding, case forwarding. |
 | **Doctor** | Urgency-sorted queue, side-by-side original & Grad-CAM toggle, reliability diagram modal, independent grade confirmation/override (`grade_override` audit), doctor-to-doctor transfers, evidence-cited care-plan drafting, printable ReportLab referral slip. |
 | **Patient** | Public QR report (clinical details withheld while `Pending`), email invitation/onboarding, Flutter Android app with reviewed care plans, grade-based follow-up reminders, Health Connect / manual step tracking, and on-device chair-rise counter. |
 | **AI / ML** | Private FastAPI + PyTorch EfficientNet-B4 service (`380×380` RGB), SHA-256 checkpoint & contract validation, IDRiD temperature scaling, retina-bounded Grad-CAM with earlier-layer fallback, fail-closed `HTTP 503` on missing signal or outage. |
@@ -188,7 +188,7 @@ flowchart LR
 > Screenshots must use seeded synthetic demo data only (never real patient data).
 
 <!-- TODO: Capture these 4 screens from the seeded local demo (Team-Demo.cmd / npm start) and save them under docs/assets/screenshots/:
-  - docs/assets/screenshots/hw-capture.png          (Health worker bilateral capture + live QC)
+  - docs/assets/screenshots/hw-capture.png          (Health worker bilateral capture and photo quality checks)
   - docs/assets/screenshots/doctor-review-gradcam.png (Doctor review with Grad-CAM overlay)
   - docs/assets/screenshots/patient-app.png         (Flutter patient app reviewed care plan)
   - docs/assets/screenshots/reviewed-pdf-report.png (Generated ReportLab PDF referral slip)

@@ -41,21 +41,6 @@ export interface R1Strings {
   // Quality feedback
   qcPassOnDevice: string;
   qcIssuesMap: Record<string, string>;
-
-  // Live camera viewfinder
-  openLiveCamBtn: string;
-  liveCamTitle: (eyeLabel: string) => string;
-  liveCamHint: string;
-  liveCamStarting: string;
-  liveCamChecking: string;
-  liveCamFocus: string;
-  liveCamBrightness: string;
-  liveCamField: string;
-  liveCamReady: string;
-  liveCamCapture: string;
-  liveCamClose: string;
-  liveCamDenied: string;
-  liveCamUnavailable: string;
 }
 
 export const R1_STRINGS: Record<Lang, R1Strings> = {
@@ -102,20 +87,6 @@ export const R1_STRINGS: Record<Lang, R1Strings> = {
       'Too bright or too much glare. Reduce the illumination.': 'Too bright or too much glare. Reduce the illumination.',
       'Too little of the retinal field is visible. Centre and capture the full field.': 'Too little of the retinal field is visible. Centre and capture the full field.',
     },
-
-    openLiveCamBtn: 'Open live camera',
-    liveCamTitle: eye => `Live camera — ${eye}`,
-    liveCamHint: 'Centre the retina inside the circle and wait until all checks turn green.',
-    liveCamStarting: 'Starting camera…',
-    liveCamChecking: 'Checking focus, brightness and field…',
-    liveCamFocus: 'Focus',
-    liveCamBrightness: 'Brightness',
-    liveCamField: 'Field',
-    liveCamReady: 'Good quality — ready to capture.',
-    liveCamCapture: 'Capture photo',
-    liveCamClose: 'Use file upload instead',
-    liveCamDenied: 'Camera permission was denied. Allow camera access or use Take photo / file upload.',
-    liveCamUnavailable: 'Live camera is unavailable in this browser. Use Take photo or file upload instead.',
   },
 
   te: {
@@ -161,20 +132,6 @@ export const R1_STRINGS: Record<Lang, R1Strings> = {
       'Too bright or too much glare. Reduce the illumination.': 'ఫోటో చాలా ప్రకాశవంతంగా ఉంది. వెలుతురు తగ్గించి మళ్ళీ తీయండి.',
       'Too little of the retinal field is visible. Centre and capture the full field.': 'రెటీనా పూర్తిగా కనిపించడం లేదు. మధ్యలో ఉంచి మళ్ళీ తీయండి.',
     },
-
-    openLiveCamBtn: 'లైవ్ కెమెరా తెరవండి',
-    liveCamTitle: eye => `లైవ్ కెమెరా — ${eye}`,
-    liveCamHint: 'రెటీనాను వృత్తం మధ్యలో ఉంచి, అన్ని సూచికలు ఆకుపచ్చగా మారే వరకు ఆగండి.',
-    liveCamStarting: 'కెమెరా ప్రారంభమవుతోంది…',
-    liveCamChecking: 'ఫోకస్, వెలుతురు మరియు పరిధిని తనిఖీ చేస్తోంది…',
-    liveCamFocus: 'ఫోకస్',
-    liveCamBrightness: 'వెలుతురు',
-    liveCamField: 'పరిధి',
-    liveCamReady: 'నాణ్యత బాగుంది — ఫోటో తీయడానికి సిద్ధం.',
-    liveCamCapture: 'ఫోటో తీయండి',
-    liveCamClose: 'ఫైల్ అప్‌లోడ్ వాడండి',
-    liveCamDenied: 'కెమెరా అనుమతి నిరాకరించబడింది. అనుమతి ఇవ్వండి లేదా ఫైల్ అప్‌లోడ్ వాడండి.',
-    liveCamUnavailable: 'ఈ బ్రౌజర్‌లో లైవ్ కెమెరా అందుబాటులో లేదు. ఫోటో తీయండి లేదా ఫైల్ అప్‌లోడ్ వాడండి.',
   },
 
   hi: {
@@ -220,20 +177,6 @@ export const R1_STRINGS: Record<Lang, R1Strings> = {
       'Too bright or too much glare. Reduce the illumination.': 'फ़ोटो बहुत चमकदार है। रोशनी कम करके दोबारा लें।',
       'Too little of the retinal field is visible. Centre and capture the full field.': 'रेटिना पूरा नहीं दिख रहा है। केंद्र में रखकर दोबारा फ़ोटो लें।',
     },
-
-    openLiveCamBtn: 'लाइव कैमरा खोलें',
-    liveCamTitle: eye => `लाइव कैमरा — ${eye}`,
-    liveCamHint: 'रेटिना को गोले के बीच में रखें और सभी संकेतक हरे होने तक स्थिर रहें।',
-    liveCamStarting: 'कैमरा शुरू हो रहा है…',
-    liveCamChecking: 'फ़ोकस, रोशनी और क्षेत्र की जाँच…',
-    liveCamFocus: 'फ़ोकस',
-    liveCamBrightness: 'रोशनी',
-    liveCamField: 'क्षेत्र',
-    liveCamReady: 'गुणवत्ता अच्छी है — फ़ोटो लेने के लिए तैयार।',
-    liveCamCapture: 'फ़ोटो लें',
-    liveCamClose: 'फ़ाइल अपलोड का उपयोग करें',
-    liveCamDenied: 'कैमरा अनुमति अस्वीकार हुई। अनुमति दें या फ़ाइल अपलोड का उपयोग करें।',
-    liveCamUnavailable: 'इस ब्राउज़र में लाइव कैमरा उपलब्ध नहीं है। फ़ोटो लें या फ़ाइल अपलोड उपयोग करें।',
   },
 };
 
