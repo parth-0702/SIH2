@@ -14,6 +14,17 @@ const {preview}=require('vite');
  const roles=page.locator('#login-role option');
  await page.locator('#login-role').waitFor();
  assert.deepEqual(await roles.evaluateAll(options=>options.map(option=>option.value)),['health_worker','doctor','admin']);
+ if (await page.locator('#demo-account-select').count()) {
+   await page.locator('#login-role').selectOption('admin');
+   assert.equal(await page.locator('#username').inputValue(),'demo.admin');
+   assert.equal(await page.locator('#demo-account-select').inputValue(),'demo.admin');
+   if (process.env.NETRA_TEST_ADMIN_PASSWORD) {
+     assert.equal(await page.locator('#password').inputValue(), process.env.NETRA_TEST_ADMIN_PASSWORD);
+   }
+   await page.locator('#login-role').selectOption('health_worker');
+   assert.equal(await page.locator('#username').inputValue(),'');
+   assert.equal(await page.locator('#password').inputValue(),'');
+ }
  await page.addInitScript(()=>localStorage.setItem('netra_jwt','test'));
  let body;
  await page.route('**/api/**',r=>{

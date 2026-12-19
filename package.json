@@ -6,7 +6,7 @@
   "scripts": {
     "start": "npm run dev",
     "dev": "node scripts/dev.mjs",
-    "web": "vite --host 0.0.0.0",
+    "web": "vite",
     "backend": "if exist services\\backend\\.rag\\.venv\\ready.flag (services\\backend\\.rag\\.venv\\Scripts\\python.exe services/backend/app.py) else (services\\backend\\.venv\\Scripts\\python.exe services/backend/app.py)",
     "setup:rag": "Setup-RAG.cmd",
     "verify:rag": "services\\backend\\.rag\\.venv\\Scripts\\python.exe -B tests/verify_rag_live.py",

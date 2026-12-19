@@ -16,11 +16,13 @@ interface DemoAccount {
 }
 
 const DEMO_ACCOUNTS: DemoAccount[] = [
+  { label: 'Demo administrator', username: 'demo.admin', role: 'admin' },
   // Health Workers
   { label: 'Kishan Patel — Rajkot (Rajkot Rural PHC)', username: 'kishan.hw', role: 'health_worker' },
   { label: 'Nisha Dave — Ahmedabad (Sanand PHC)', username: 'nisha.hw', role: 'health_worker' },
   { label: 'Priya Sharma — Hyderabad (Anandpur PHC)', username: 'priya.hw', role: 'health_worker' },
   { label: 'Ravi Kumar — Warangal (Bhavani PHC)', username: 'ravi.hw', role: 'health_worker' },
+  { label: 'Meena Devi — Suryapet (Suryapet Primary Centre)', username: 'meena.hw', role: 'health_worker' },
 
   // Doctors - Gujarat
   { label: 'Dr. Bhavik Mehta — Rajkot (District Eye Hospital)', username: 'bhavik.doc', role: 'doctor' },
@@ -48,6 +50,15 @@ function readDemoPasswords(): Record<string, string> {
 }
 
 const demoPasswords = readDemoPasswords();
+if (import.meta.env.VITE_DEMO_ADMIN_PASSWORD) {
+  demoPasswords['demo.admin'] = import.meta.env.VITE_DEMO_ADMIN_PASSWORD;
+}
+const localDemoPasswords = import.meta.env.VITE_LOCAL_DEMO_PASSWORDS || {};
+function passwordFor(account: DemoAccount): string {
+  return localDemoPasswords[account.role] || demoPasswords[account.username] || '';
+}
+const demoEnabled = import.meta.env.VITE_ENABLE_DEMO_AUTOFILL === 'true' ||
+  import.meta.env.VITE_COMPETITION_MODE === 'true' || import.meta.env.DEV;
 
 export default function Login() {
   const { login } = useAuth();
@@ -104,8 +115,9 @@ export default function Login() {
                 const newRole = e.target.value as Role;
                 setRole(newRole);
                 setError('');
-                setUsername('');
-                setPassword('');
+                const adminDemo = demoEnabled && newRole === 'admin';
+                setUsername(adminDemo ? 'demo.admin' : '');
+                setPassword(adminDemo ? passwordFor(DEMO_ACCOUNTS[0]) : '');
               }}
               disabled={busy}
             >
@@ -115,7 +127,7 @@ export default function Login() {
             </select>
           </label>
 
-          {role !== 'admin' && (import.meta.env.VITE_ENABLE_DEMO_AUTOFILL === 'true' || import.meta.env.VITE_COMPETITION_MODE === 'true' || import.meta.env.DEV) && (
+          {demoEnabled && (
             <label className="login-field" htmlFor="demo-account-select">
               <span>{t.loginDemoAccount}</span>
               <select
@@ -125,7 +137,7 @@ export default function Login() {
                 value={username}
                 onChange={e => {
                   const acc = availableDemos.find(a => a.username === e.target.value);
-                  const demoPassword = acc && demoPasswords[acc.username];
+                  const demoPassword = acc && passwordFor(acc);
                   setUsername(acc?.username ?? '');
                   setPassword(typeof demoPassword === 'string' ? demoPassword : '');
                   setError('');

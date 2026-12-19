@@ -79,9 +79,23 @@ function offlineDevSnapshot(mode: string): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command, isPreview }) => {
   const env = loadEnv(mode, '.', '');
   const apiTarget = env.VITE_API_TARGET || 'http://127.0.0.1:5001';
+  const backendEnv = loadEnv(mode, 'services/backend', '');
+  const databaseUri = backendEnv.MONGODB_URI || env.MONGODB_URI || '';
+  const localMongo = /^mongodb:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|\?|$)/i.test(databaseUri);
+  const localApi = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/i
+    .test(env.VITE_API_BASE_URL || apiTarget);
+  const localDemo = command === 'serve' && !isPreview && localMongo && localApi
+    && !['production', 'prod'].includes((backendEnv.ENVIRONMENT || env.ENVIRONMENT || '').toLowerCase());
+  const localCredentials = localDemo ? loadEnv(mode, '.netra', 'DEMO_') : {};
+  const demoPassword = (key: string) => backendEnv[key] || env[key] || localCredentials[key] || '';
+  const localDemoPasswords = localDemo ? {
+    health_worker: demoPassword('DEMO_WORKER_PASSWORD'),
+    doctor: demoPassword('DEMO_DOCTOR_PASSWORD'),
+    admin: demoPassword('DEMO_ADMIN_PASSWORD'),
+  } : {};
   const proxy = {
     '/api': {
       target: apiTarget,
@@ -103,8 +117,11 @@ export default defineConfig(({ mode }) => {
     },
   };
   return {
+    define: {
+      'import.meta.env.VITE_LOCAL_DEMO_PASSWORDS': JSON.stringify(localDemoPasswords),
+    },
     plugins: [react(), tailwindcss(), offlineManifest(), offlineDevSnapshot(mode)],
-    server: { fs: { deny: ['.env', '.env.*', '**/.env*', '**/.netra/**', '**/*.{key,crt,pem}', '**/.git/**'] }, host: '0.0.0.0', port: 5174, strictPort: true, proxy },
+    server: { fs: { deny: ['.env', '.env.*', '**/.env*', '**/.netra/**', '**/*.{key,crt,pem}', '**/.git/**'] }, host: localDemo ? '127.0.0.1' : '0.0.0.0', port: 5174, strictPort: true, proxy },
     preview: { proxy },
     build: buildOptions,
   };
