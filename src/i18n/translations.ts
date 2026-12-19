@@ -230,6 +230,8 @@ export interface Translations {
   voiceAlertUncertain: string;
   voiceAlertRoutine: string;
   voiceAlertNormal: string;
+  modelScoreLabel: string;
+  placeholderScoreLabel: string;
   realModelNotice: (version: string) => string;
   legacyModelNotice: string;
   selectRetinalImageAria: string;
@@ -363,6 +365,8 @@ export interface Translations {
 
   // Onboarding Modal (5 steps)
   onboardingAria: string;
+  referralSlip: string;
+  referralSlipError: string;
   onboardingStepCounter: (current: number, total: number) => string;
   onboardingSkip: string;
   onboardingBack: string;
@@ -603,10 +607,12 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
 
     caseDetailAria: 'Case detail',
     voiceAlertTitle: 'Spoken Triage Alert',
-    voiceAlertUrgent: 'Urgent: Referable diabetic retinopathy signs found. Doctor review and referral needed.',
+    voiceAlertUrgent: 'Priority review: The screening flagged this case for the doctor.',
     voiceAlertUncertain: 'Priority review: AI confidence is low or uncertain. Sent to doctor.',
-    voiceAlertRoutine: 'Routine review: Mild or moderate changes detected. Doctor will review.',
-    voiceAlertNormal: 'No urgent signs found. Doctor will confirm and schedule routine follow-up.',
+    voiceAlertRoutine: 'Routine review: The model flagged possible retinal changes. A doctor will review the scan.',
+    voiceAlertNormal: 'Routine review: The scan has been sent to the doctor for assessment.',
+    modelScoreLabel: 'Model score',
+    placeholderScoreLabel: 'Placeholder score',
     realModelNotice: () => 'AI Screening Aid — Requires doctor review; not a diagnosis.',
     legacyModelNotice: 'LEGACY PLACEHOLDER OUTPUT. These values are not clinical predictions.',
     selectRetinalImageAria: 'Select retinal image',
@@ -748,6 +754,8 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     a11yOnboardingDesc: 'Replay the 5-step walkthrough anytime in your selected language.',
 
     onboardingAria: 'Quick onboarding guide',
+    referralSlip: 'Download referral slip',
+    referralSlipError: 'Could not download the referral slip. Try again.',
     onboardingStepCounter: (c, tot) => `Step ${c} of ${tot}`,
     onboardingSkip: 'Skip guide',
     onboardingBack: 'Back',
@@ -758,7 +766,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
         phraseId: 'onboarding_1',
         icon: '🌐',
         title: 'Choose your language & voice',
-        body: 'Switch between English, Telugu and Hindi anytime. Turn Voice On so quality warnings and urgent results are read aloud.',
+        body: 'Switch between English, Telugu and Hindi anytime. Tap Listen to hear a quality warning or screening alert.',
         tip: 'Your choice is saved automatically on this phone.',
       },
       {
@@ -779,7 +787,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
         phraseId: 'onboarding_4',
         icon: '🔊',
         title: 'Check photo quality warnings',
-        body: 'If an image is blurry, too dark, or off-center, you will see and hear a clear retake alert. Dark photos can be preview-enhanced.',
+        body: 'If an image is blurry, too dark, or off-center, follow the retake guidance. Tap Listen to hear the warning.',
         tip: 'Blurry photos should always be retaken for accurate screening.',
       },
       {
@@ -1017,10 +1025,12 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
 
     caseDetailAria: 'కేసు వివరాలు',
     voiceAlertTitle: 'స్వర ట్రైయాజ్ హెచ్చరిక',
-    voiceAlertUrgent: 'అత్యవసరం: డయాబెటిక్ రెటినోపతి తీవ్ర లక్షణాలు కనిపించాయి. వెంటనే డాక్టర్ సమీక్ష మరియు రిఫరల్ అవసరం.',
+    voiceAlertUrgent: 'ప్రాధాన్యత సమీక్ష: ఈ స్క్రీనింగ్ కేసును వైద్యుడి సమీక్ష కోసం గుర్తించింది.',
     voiceAlertUncertain: 'ప్రాధాన్యత సమీక్ష: AI నమ్మకం తక్కువగా లేదా అనిశ్చితంగా ఉంది. డాక్టర్‌కు పంపబడింది.',
-    voiceAlertRoutine: 'సాధారణ సమీక్ష: స్వల్ప లేదా మధ్యస్థ మార్పులు గుర్తించబడ్డాయి. డాక్టర్ సమీక్షిస్తారు.',
-    voiceAlertNormal: 'అత్యవసర లక్షణాలు కనిపించలేదు. డాక్టర్ నిర్ధారించి తదుపరి ఫాలో-అప్ సూచిస్తారు.',
+    voiceAlertRoutine: 'సాధారణ సమీక్ష: రెటీనాలో మార్పులు ఉండవచ్చని నమూనా సూచించింది. వైద్యుడు స్కాన్‌ను సమీక్షిస్తారు.',
+    voiceAlertNormal: 'సాధారణ సమీక్ష: స్కాన్‌ను పరిశీలన కోసం వైద్యుడికి పంపాము.',
+    modelScoreLabel: 'నమూనా స్కోరు',
+    placeholderScoreLabel: 'ఉదాహరణ స్కోరు',
     realModelNotice: () => 'AI స్క్రీనింగ్ సహాయం — డాక్టర్ సమీక్ష అవసరం; ఇది నిర్ధారణ కాదు.',
     legacyModelNotice: 'పాత నమూనా అవుట్‌పుట్. ఇవి వైద్య అంచనాలు కావు.',
     selectRetinalImageAria: 'రెటీనా చిత్రాన్ని ఎంచుకోండి',
@@ -1162,6 +1172,8 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     a11yOnboardingDesc: 'ఎంచుకున్న భాషలో 5-దశల గైడ్‌ను ఎప్పుడైనా మళ్ళీ చూడండి.',
 
     onboardingAria: 'త్వరిత మార్గదర్శి గైడ్',
+    referralSlip: 'రిఫరల్ పత్రాన్ని డౌన్‌లోడ్ చేయండి',
+    referralSlipError: 'రిఫరల్ పత్రాన్ని డౌన్‌లోడ్ చేయలేకపోయాము. మళ్లీ ప్రయత్నించండి.',
     onboardingStepCounter: (c, tot) => `దశ ${c} / ${tot}`,
     onboardingSkip: 'దాటవేయి',
     onboardingBack: 'వెనుకకు',
@@ -1172,7 +1184,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
         phraseId: 'onboarding_1',
         icon: '🌐',
         title: 'మీ భాష & స్వరాన్ని ఎంచుకోండి',
-        body: 'ఎప్పుడైనా తెలుగు, హిందీ లేదా ఇంగ్లీష్‌లోకి మారండి. నాణ్యత మరియు అత్యవసర హెచ్చరికలను వినడానికి స్వరాన్ని ఆన్‌లో ఉంచండి.',
+        body: 'ఎప్పుడైనా తెలుగు, హిందీ లేదా ఇంగ్లీష్‌లోకి మారండి. నాణ్యత లేదా స్క్రీనింగ్ హెచ్చరికను వినడానికి వినండి బటన్‌ను నొక్కండి.',
         tip: 'మీ ఎంపిక ఈ ఫోన్‌లో స్వయంచాలకంగా సేవ్ అవుతుంది.',
       },
       {
@@ -1193,7 +1205,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
         phraseId: 'onboarding_4',
         icon: '🔊',
         title: 'ఫోటో నాణ్యత హెచ్చరికలను గమనించండి',
-        body: 'ఫోటో మసకగా, చీకటిగా లేదా పక్కకు ఉన్నట్లయితే తెరపై మరియు స్వరంతో హెచ్చరిక వస్తుంది. చీకటి ఫోటోలను మెరుగుపరచవచ్చు.',
+        body: 'ఫోటో మసకగా, చీకటిగా లేదా పక్కకు ఉంటే మళ్లీ తీయడానికి ఇచ్చిన సూచనలు పాటించండి. హెచ్చరికను వినడానికి వినండి బటన్‌ను నొక్కండి.',
         tip: 'మసక ఫోటోలను ఎల్లప్పుడూ మళ్ళీ తీయండి.',
       },
       {
@@ -1431,10 +1443,12 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
 
     caseDetailAria: 'केस विवरण',
     voiceAlertTitle: 'वॉइस ट्राइएज अलर्ट',
-    voiceAlertUrgent: 'अत्यावश्यक: गंभीर डायबिटिक रेटिनोपैथी के संकेत मिले। तुरंत डॉक्टर समीक्षा व रेफ़रल आवश्यक है।',
+    voiceAlertUrgent: 'प्राथमिकता समीक्षा: स्क्रीनिंग ने यह मामला डॉक्टर की समीक्षा के लिए चिह्नित किया है।',
     voiceAlertUncertain: 'प्राथमिकता समीक्षा: AI विश्वास कम या अनिश्चित है। डॉक्टर को भेजा गया।',
-    voiceAlertRoutine: 'सामान्य समीक्षा: हल्के या मध्यम बदलाव दिखे। डॉक्टर समीक्षा करेंगे।',
-    voiceAlertNormal: 'कोई अत्यावश्यक संकेत नहीं मिले। डॉक्टर पुष्टि करके नियमित फॉलो-अप तय करेंगे।',
+    voiceAlertRoutine: 'सामान्य समीक्षा: मॉडल ने रेटिना में संभावित बदलाव चिह्नित किए हैं। डॉक्टर स्कैन की समीक्षा करेंगे।',
+    voiceAlertNormal: 'सामान्य समीक्षा: स्कैन जाँच के लिए डॉक्टर को भेजा गया है।',
+    modelScoreLabel: 'मॉडल स्कोर',
+    placeholderScoreLabel: 'उदाहरण स्कोर',
     realModelNotice: () => 'AI स्क्रीनिंग सहायता — डॉक्टर समीक्षा आवश्यक; यह निदान नहीं है।',
     legacyModelNotice: 'पुराना नमूना आउटपुट। ये नैदानिक अनुमान नहीं हैं।',
     selectRetinalImageAria: 'रेटिना छवि चुनें',
@@ -1576,6 +1590,8 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     a11yOnboardingDesc: 'अपनी चुनी हुई भाषा में 5-चरणीय गाइड को कभी भी दोबारा देखें।',
 
     onboardingAria: 'त्वरित ऑनबोर्डिंग गाइड',
+    referralSlip: 'रेफ़रल पर्ची डाउनलोड करें',
+    referralSlipError: 'रेफ़रल पर्ची डाउनलोड नहीं हुई। फिर से प्रयास करें।',
     onboardingStepCounter: (c, tot) => `चरण ${c} / ${tot}`,
     onboardingSkip: 'गाइड छोड़ें',
     onboardingBack: 'पीछे',
@@ -1586,7 +1602,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
         phraseId: 'onboarding_1',
         icon: '🌐',
         title: 'अपनी भाषा और आवाज़ चुनें',
-        body: 'कभी भी हिन्दी, तेलुगु या अंग्रेज़ी में बदलें। गुणवत्ता चेतावनी व अत्यावश्यक नतीजे सुनने के लिए आवाज़ चालू रखें।',
+        body: 'कभी भी हिन्दी, तेलुगु या अंग्रेज़ी में बदलें। गुणवत्ता चेतावनी या स्क्रीनिंग अलर्ट सुनने के लिए सुनें दबाएँ।',
         tip: 'आपकी पसंद इस फ़ोन पर अपने-आप सहेजी जाती है।',
       },
       {
@@ -1607,7 +1623,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
         phraseId: 'onboarding_4',
         icon: '🔊',
         title: 'फ़ोटो गुणवत्ता चेतावनियाँ सुनें',
-        body: 'धुंधली, अंधेरी या कटी फ़ोटो पर स्क्रीन और आवाज़ से तुरंत चेतावनी मिलेगी। अंधेरी फ़ोटो को एन्हांस कर सकते हैं।',
+        body: 'धुंधली, अंधेरी या कटी फ़ोटो दोबारा लेने के लिए स्क्रीन पर दिए निर्देश देखें। चेतावनी सुनने के लिए सुनें दबाएँ।',
         tip: 'धुंधली फ़ोटो हमेशा दोबारा लेनी चाहिए।',
       },
       {

@@ -2,13 +2,13 @@
 
 **Can a health worker get a usable retinal image to an available specialist and return a reviewed result to the patient?** Follow one demonstration case across roles. Track the same case ID throughout. Use synthetic patient details and a permitted retinal example.
 
-[Local setup and accounts](../README.md#quick-start) · [Verification commands](QUALITY_GATES.md) · [Patient app setup](../patient_app/README.md) · [Model results](calibration.md)
+[Phase 2 requirement-by-requirement audit](PHASE2_REQUIREMENTS.md) · [Local setup and accounts](../README.md#quick-start) · [Verification commands](QUALITY_GATES.md) · [Patient app setup](../patient_app/README.md) · [Model results](calibration.md)
 
-## Local verification on 18 December 2026
+## Local Phase 2 verification
 
-[Run snapshot](verification-snapshot.json) · [Automated checks](../.github/workflows/verify.yml)
+[Current checklist and measurements](PHASE2_REQUIREMENTS.md) · [Automated checks](../.github/workflows/verify.yml)
 
-The Windows working tree passed 49 web tests, 211 Python tests including six live integration checks with zero skips, and 39 Git-tracked Flutter tests. The web production build, Flutter analysis and separate model contract also passed. These are software checks. They do not measure clinical performance. Use the latest CI run for a later revision.
+The local Phase 2 run passed 56 web tests and 242 Python tests, including six live integration checks with zero skips. Branch-aware backend coverage was 73.27%. Use the latest CI run for the submitted revision.
 
 ## What to inspect
 
@@ -21,16 +21,16 @@ The Windows working tree passed 49 web tests, 211 Python tests including six liv
 | What continues after review? | [Patient API](../services/backend/patient_api.py), [Flutter client](../patient_app/lib/main.dart) | [Consent and handoff](../tests/patient_handoff_test.py), [mobile recovery](../patient_app/test/reliability_test.dart) |
 | How is uncertainty measured? | [Training](../services/ml/train_robust.py), [calibration profile](../services/ml/models/robust_efficientnet_b4_dr.calibration.json) | [Held-out results and exclusions](calibration.md), [calibration tests](../tests/calibration_test.py) |
 
-## Suggested two-minute recording
+## Three-minute recording outline
 
 | Time | Show on screen | Suggested narration |
 | --- | --- | --- |
-| 0–12 s | Worker intake and doctor queue side by side | “A screening visit creates two jobs. The worker needs a usable photograph, and someone needs to take responsibility for reviewing it.” |
-| 12–32 s | Enter synthetic details, confirm consent and a village. Try the [negative fixture](../tests/fixtures/non-fundus.png), then replace it with the [integration fixture](audit-assets/non_referable-original.png) in single-eye mode. | “A rejected upload gives the worker a chance to retake the image while the patient is still here.” |
-| 32–52 s | Submit, show the case ID, score, overlay and routing reason. | “The model proposes a grade. The overlay shows regions influencing that prediction. We use the confirmed location and pending queues to select a doctor.” |
-| 52–78 s | Open the assigned doctor's account. Show the original image and pending status, then record an independent demonstration review. | “The specialist can disagree with the model. Until review, the report link withholds the image and clinical details.” |
-| 78–98 s | Show the reviewed PDF. Switch to a prepared, consented demo patient account for the app view. Label any separate example. | “The reviewed result can travel back to the patient. The app also supports follow-up after the visit.” |
-| 98–120 s | Show the [calibration table](calibration.md) and the latest test summary. | “On 101 held-out photographs the model matched 41 grades. Calibration lowered confidence error from 36.52 to 18.47 percent. It did not correct a single grade. This prototype requires specialist review.” |
+| 0–25 s | Replay the capture guide at 360 px, switch to Telugu and open the live camera. | “Live feedback checks blur, brightness and visible field before we save the photo.” |
+| 25–55 s | Use synthetic intake details, reject a dark image, tap Listen, replace the image, save offline, reload and reconnect. Show the [20-pair comparison](R1_RETAKE_EVALUATION.md). | “The capture survives an offline reload. In our controlled image test, 16 first attempts failed quality checks and all 20 replacement images passed.” |
+| 55–85 s | Show the result, per-eye Grad-CAM, uncertainty priority, reliability diagram and [APTOS results](MC2_EVALUATION_REPORT.md). | “The held-out APTOS test reached 0.9109 kappa. On a separate IDRiD test, temperature scaling reduced confidence error from 36.52 to 18.47 percent. A doctor reviews the case.” |
+| 85–125 s | Open the assigned doctor’s queue, override one grade, record notes, create the referral and open the slip. Show a follow-up date from a configured test template. | “The override is recorded. The slip names the nearest registered eye care facility, and the configured grade template supplies a follow-up date.” |
+| 125–150 s | Sign in as the admin and show the review audit event. Show a wrong-role 403 and the login integration’s 429 assertion. | “The audit view shows the action, case, actor and timestamp. It does not expose the clinical notes.” |
+| 150–180 s | Show the start command, browser accessibility report, coverage summary and CPU benchmark with cold and warm results. | “All 242 Python tests passed, including six live integrations. On this computer, warmed grading took no more than 1.11 seconds. The first request took 7.13 seconds.” |
 
 The location lookup needs connectivity. For an offline walkthrough after dependency installation, use the [verification runner](../scripts/verify.py). Its integration tests sign a fixed test location and use the real local model and database. The bilateral tests use deterministic substitutes for inference. A simulated queue cannot establish patient impact.
 

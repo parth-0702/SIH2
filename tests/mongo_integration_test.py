@@ -16,6 +16,7 @@ import os
 import sys
 import uuid
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,6 +71,9 @@ class TestMongoIntegration(unittest.TestCase):
         cls.hw_token = cls.login("priya.hw", "Netra@HW1", "health_worker")
         cls.doc_token = cls.login("arjun.doc", "Netra@Doc1", "doctor")
         cls.other_doc_token = cls.login("sunita.doc", "Netra@Doc2", "doctor")
+        cls.test_db.users.insert_one({"id": 100, "username": "audit.admin", "name": "Test admin", "role": "admin",
+                                      "password": bcrypt.hashpw(b"test-only-password", bcrypt.gensalt()).decode()})
+        cls.admin_token = cls.login("audit.admin", "test-only-password", "admin")
 
     @classmethod
     def cleanup_database(cls):
@@ -109,6 +113,7 @@ class TestMongoIntegration(unittest.TestCase):
             self.skipTest("Set TEST_MONGODB_URI to a dedicated test database server.")
         self.test_db.cases.delete_many({})
         self.test_db.case_events.delete_many({})
+        self.test_db.care_templates.delete_many({})
         fs = gridfs.GridFS(self.test_db)
         for f in fs.find():
             fs.delete(f._id)
@@ -150,6 +155,22 @@ class TestMongoIntegration(unittest.TestCase):
         # Doctor cannot access health worker submit
         doc_auth = {"Authorization": f"Bearer {self.doc_token}"}
         self.assertEqual(self.client.get("/api/hw/cases", headers=doc_auth).status_code, 403)
+        self.assertEqual(self.client.get("/api/admin/audit", headers=doc_auth).status_code, 403)
+        admin_auth = {"Authorization": f"Bearer {self.admin_token}"}
+        self.assertEqual(self.client.get("/api/doc/cases", headers=admin_auth).status_code, 403)
+        self.test_db.case_events.insert_one({"case_id": "case-a", "event_type": "review",
+                                              "actor_id": 4, "created_at": "2026-12-19T12:00:00Z",
+                                              "detail": "Private note"})
+        response = self.client.get("/api/admin/audit", headers=admin_auth)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(set(response.json["events"][0]), {"case_id", "event_type", "actor_id", "created_at"})
+        with patch("rate_limit.time", return_value=1_800_000_001):
+            for _ in range(12):
+                invalid = self.client.post("/api/login", json={"username": "missing", "password": "x", "role": "doctor"})
+                self.assertEqual(invalid.status_code, 401)
+            limited = self.client.post("/api/login", json={"username": "missing", "password": "x", "role": "doctor"})
+            self.assertEqual(limited.status_code, 429)
+            self.assertEqual(limited.headers["Retry-After"], "59")
 
     def test_03_submission_and_gridfs_persistence(self):
         res = self.submit_case()
@@ -204,15 +225,26 @@ class TestMongoIntegration(unittest.TestCase):
         report = "/api/public/report/" + token
         self.assertEqual(self.client.get(report + "/image").status_code, 409)
 
-        # Review
+        self.test_db.care_templates.insert_one({
+            "scope": "grade", "grade": 2, "status": "active", "clinically_validated": True,
+            "config": {"follow_up": {"interval_days": 14}},
+        })
+        # Use a test-only interval for the approved grade template.
         rev_res = self.client.post(
             f"/api/doc/cases/{case_id}/review",
             headers=doc_headers,
-            json={"action": "review", "doctor_grade": 2, "doctor_note": "Early signs verified"},
+            json={"action": "refer", "doctor_grade": 2, "doctor_note": "Early signs verified",
+                  "referral_note": "Bring this slip to the eye care facility."},
         )
         self.assertEqual(rev_res.status_code, 200)
-        self.assertEqual(rev_res.json["status"], "Reviewed")
+        self.assertEqual(rev_res.json["status"], "Referred")
         self.assertEqual(rev_res.json["doctor_grade"], 2)
+        self.assertEqual(rev_res.json["referral"]["selection"], "nearest_registered")
+        self.assertEqual(rev_res.json["referral"]["facility"], "Hyderabad District Hospital")
+        self.assertEqual(rev_res.json["care_plan"]["plan"]["follow_up_interval"], "14 days")
+        self.assertTrue(rev_res.json["care_plan"]["plan"]["follow_up_date"])
+        self.assertIsNotNone(self.test_db.case_events.find_one({"case_id": case_id, "event_type": "grade_override"}))
+        self.assertNotIn("Early signs verified", self.test_db.case_events.find_one({"case_id": case_id, "event_type": "refer"})["detail"])
         self.assertEqual(self.client.get(report).json["doctor_grade"], 2)
         self.assertEqual(self.client.get(report + "/image").data, self.synthetic_photo)
 
@@ -220,6 +252,9 @@ class TestMongoIntegration(unittest.TestCase):
         pdf_res = self.client.get(f"/api/doc/cases/{case_id}/pdf", headers=doc_headers)
         self.assertEqual(pdf_res.status_code, 200)
         self.assertTrue(pdf_res.data.startswith(b"%PDF"))
+        slip = self.client.get(f"/api/doc/cases/{case_id}/referral-slip", headers=doc_headers)
+        self.assertEqual(slip.status_code, 200)
+        self.assertTrue(slip.data.startswith(b"%PDF"))
 
     def test_05_profile_update_affects_only_new_assignments(self):
         doc_headers = {"Authorization": f"Bearer {self.doc_token}"}

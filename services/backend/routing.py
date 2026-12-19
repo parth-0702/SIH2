@@ -39,6 +39,28 @@ def _valid_coordinates(lat, lon) -> bool:
     return math.isfinite(lat_f) and math.isfinite(lon_f) and -90 <= lat_f <= 90 and -180 <= lon_f <= 180
 
 
+def nearest_referral_facility(database, case):
+    """Pick from registered doctors' facilities independently of the review queue."""
+    lat, lon = case.get("patient_latitude"), case.get("patient_longitude")
+    doctors = list(database.users.find({"role": "doctor", "place_name": {"$type": "string", "$ne": ""}},
+                                       {"id": 1, "place_name": 1, "latitude": 1, "longitude": 1, "_id": 0}))
+    if _valid_coordinates(lat, lon):
+        candidates = [
+            (haversine_km(float(lat), float(lon), float(doc["latitude"]), float(doc["longitude"])),
+             doc["place_name"], doc["id"])
+            for doc in doctors if _valid_coordinates(doc.get("latitude"), doc.get("longitude"))
+        ]
+        if candidates:
+            distance, name, doctor_id = min(candidates)
+            return {"facility": name, "doctor_id": doctor_id, "distance_km": round(distance, 1),
+                    "selection": "nearest_registered"}
+    assigned = next((doc for doc in doctors if doc["id"] == case.get("assigned_doctor_id")), None)
+    if assigned:
+        return {"facility": assigned["place_name"], "doctor_id": assigned["id"], "distance_km": None,
+                "selection": "reviewing_facility"}
+    return None
+
+
 def build_forward_options(
     doctors: list,
     pending_counts: dict,

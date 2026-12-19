@@ -27,7 +27,7 @@ export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
   );
 }
 
-export function AccessibilityBar() {
+export function AccessibilityBar({ onReplayGuide }: { onReplayGuide?: () => void }) {
   const { t } = useI18n();
   const [online, setOnline] = useState<boolean>(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
 
@@ -48,6 +48,9 @@ export function AccessibilityBar() {
         <LanguageSwitcher />
       </div>
       <div className="r5-a11y-right">
+        {onReplayGuide && <button type="button" className="r5-tool-btn" onClick={onReplayGuide}>
+          {t.a11yOnboardingHeading}
+        </button>}
         <span className={`r5-net-pill ${online ? 'is-online' : 'is-offline'}`} role="status">
           <span className="r5-net-dot" aria-hidden="true" />
           {online ? t.onlineStatus : t.offlineStatus}

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { api, type Eye } from '../api';
 import { useI18n } from '../i18n/I18nContext';
 import { useR1Strings } from '../i18n/r1-strings';
+import { LiveRetinaCamera } from './LiveRetinaCamera';
+import { ListenToAlert } from './ListenToAlert';
 import './eyes.css';
 
 export const sides: Eye[] = ['right', 'left'];
@@ -85,6 +87,7 @@ export function EyeCapture({ value: c, onChange, busy, offline, error }: Props) 
   const { t } = useI18n();
   const r1 = useR1Strings();
   const [working, setWorking] = useState<Eye>();
+  const [cameraEye, setCameraEye] = useState<Eye>();
   const [issue, setIssue] = useState('');
   const refs = useRef<Partial<Record<Eye, HTMLInputElement | null>>>({});
   const locked = busy || !!working;
@@ -168,21 +171,22 @@ export function EyeCapture({ value: c, onChange, busy, offline, error }: Props) 
       <div className="eye-grid">
         {active(c).map(side => {
           const shot = c[side];
+          const chooseLabel = working === side ? t.processingPhoto : shot ? t.replacePhoto : t.dropOrSelect;
+          const fileLabel = shot?.file.name ?? t.fileHint;
           return (
             <div key={side} className="eye-slot">
               <strong>{sideLabels[side]}</strong>
               <button
                 type="button"
                 className="upload-drop"
-                aria-label={t.chooseEyeAria(sideWords[side])}
                 onClick={() => refs.current[side]?.click()}
                 onDragOver={e => e.preventDefault()}
                 onDrop={e => { e.preventDefault(); void choose(side, e.dataTransfer.files[0]); }}
               >
                 {shot && <Preview file={shot.file} label={sideLabels[side]} />}
                 {shot?.enhanced && <Preview file={shot.enhanced} label={`${sideLabels[side]} — ${t.enhanceImage}`} />}
-                <span>{working === side ? t.processingPhoto : shot ? t.replacePhoto : t.dropOrSelect}</span>
-                <small>{shot?.file.name ?? t.fileHint}</small>
+                <span>{chooseLabel} <span className="capture-accessible-label">{sideLabels[side]}</span></span>
+                <small>{fileLabel}</small>
               </button>
               <input
                 hidden
@@ -202,12 +206,17 @@ export function EyeCapture({ value: c, onChange, busy, offline, error }: Props) 
                   onChange={e => { void choose(side, e.target.files?.[0]); e.target.value = ''; }}
                 />
               </label>
+              <button type="button" className="button" onClick={() => setCameraEye(side)}>
+                {r1.openLiveCamBtn}
+              </button>
 
               {shot?.qualityIssues && <div aria-live="polite">
                 {shot.qualityIssues.length ? <ul className="dash-error">
                   {shot.qualityIssues.map(message => <li key={message}>{r1.qcIssuesMap[message] ?? message}</li>)}
                 </ul> : <p className="eye-qc-pass">{r1.qcPassOnDevice}</p>}
               </div>}
+              {!!shot?.qualityIssues?.length && <ListenToAlert message={shot.qualityIssues
+                .map(message => r1.qcIssuesMap[message] ?? message).join(' ')} />}
               {error?.side === side && (
                 <p className="dash-error" role="alert">{error.message}</p>
               )}
@@ -258,6 +267,8 @@ export function EyeCapture({ value: c, onChange, busy, offline, error }: Props) 
         />
         <span>{t.eyesConfirmedLabel}</span>
       </label>
+      {cameraEye && <LiveRetinaCamera eyeLabel={sideLabels[cameraEye]} onClose={() => setCameraEye(undefined)}
+        onCapture={file => { setCameraEye(undefined); void choose(cameraEye, file); }} />}
     </fieldset>
   );
 }

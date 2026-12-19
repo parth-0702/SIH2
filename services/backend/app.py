@@ -15,6 +15,7 @@ import datetime
 import re
 import logging
 from pathlib import Path
+import json
 from PIL import Image, UnidentifiedImageError
 
 from flask import Flask, request, jsonify, send_file, g
@@ -40,7 +41,9 @@ from config import (
 )
 from db import init_db, get_db, ping_db, doc_to_dict
 from auth import make_token, login_required, role_required
-from routing import assign_doctor, build_forward_options, pending_case_count, haversine_km
+from rate_limit import rate_limit
+from routing import assign_doctor, build_forward_options, pending_case_count, haversine_km, nearest_referral_facility
+from follow_up import apply_grade_follow_up
 from transfers import (
     compute_expires_at, expire_overdue_transfers, is_transfer_urgent,
     new_transfer_id, to_iso, transfer_summary, utc_now, validate_reason_type,
@@ -49,7 +52,7 @@ from duplicate_eye import same_capture
 from image_qc import check_quality, enhance_dark_image, ENHANCEMENT_VERSION
 from geocoding import GeocodingError, resolve_place_token, search_place, reverse_geocode_place
 from model_service import ImageQualityError, ModelUnavailableError, predict as model_predict
-from pdf_report import build_pdf
+from pdf_report import build_pdf, build_referral_slip
 from storage import save_image_to_gridfs, get_image_from_gridfs, delete_case_images
 from patient_api import bp as patient_bp, normalize_email, validate_plan, finalize_case
 from care_suggestions import options_for, selection_record, COLLECTION_VERSION, REVIEW_DUE
@@ -485,22 +488,28 @@ def public_report_pdf(token):
 
 @app.route("/api/login", methods=["POST"])
 def login():
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "JSON object required"}), 400
 
-    username = str(data.get("username", "")).strip()
-    password = str(data.get("password", ""))
+    username = data.get("username", "")
+    password = data.get("password", "")
     role = data.get("role")
 
-    if role not in ("health_worker", "doctor"):
-        return jsonify({"error": "Select health_worker or doctor role"}), 400
+    if role not in ("health_worker", "doctor", "admin"):
+        return jsonify({"error": "Select health_worker, doctor or admin role"}), 400
+    if not isinstance(username, str) or not isinstance(password, str) or len(username) > 120:
+        return jsonify({"error": "Invalid username or password format"}), 400
+    username = username.strip()
     if len(password.encode("utf-8")) > 72:
         return jsonify({"error": "Invalid credentials"}), 401
     if not username or not password:
         return jsonify({"error": "Username and password required"}), 400
 
     db = get_db()
+    limited = rate_limit(db, "staff_login", request.remote_addr or "unknown", 12, 60)
+    if limited is not None:
+        return limited
     user = db.users.find_one({"username": username})
     if not user or user.get("role") != role:
         return jsonify({"error": "Invalid credentials"}), 401
@@ -525,6 +534,14 @@ def login():
         max_age=43200,  # 12 h
     )
     return resp
+
+
+@app.get("/api/admin/audit")
+@role_required("admin", limit=30)
+def admin_audit():
+    projection = {"_id": 0, "case_id": 1, "actor_id": 1, "event_type": 1, "created_at": 1}
+    cursor = get_db().case_events.find({}, projection).sort("created_at", -1).limit(100)
+    return jsonify(events=list(cursor))
 
 
 @app.route("/api/logout", methods=["POST"])
@@ -650,7 +667,7 @@ def hw_doctors():
 
 
 @app.route("/api/hw/enhance", methods=["POST"])
-@role_required("health_worker")
+@role_required("health_worker", limit=15)
 def hw_enhance():
     """Return an optional, deterministic derivative without storing either image."""
     photo = request.files.get("photo")
@@ -958,7 +975,7 @@ def _report_photos(db, case):
 
 
 @app.route("/api/hw/submit", methods=["POST"])
-@role_required("health_worker")
+@role_required("health_worker", limit=20)
 def hw_submit():
     # Validate shared patient fields
     form = request.form
@@ -1756,7 +1773,7 @@ def hw_pdf(case_id):
 # ── Doctor routes ─────────────────────────────────────────────────────────────
 
 @app.route("/api/doc/cases", methods=["GET"])
-@role_required("doctor")
+@role_required("doctor", limit=60)
 def doc_cases():
     db = get_db()
     doc_id = g.user["id"]
@@ -1957,7 +1974,7 @@ def rag_selection_record(db, case, data, care_plan):
 
 
 @app.route("/api/doc/cases/<case_id>/review", methods=["POST"])
-@role_required("doctor")
+@role_required("doctor", limit=30)
 def doc_review(case_id):
     db = get_db()
     case = db.cases.find_one({"id": case_id})
@@ -2025,15 +2042,19 @@ def doc_review(case_id):
         return jsonify({"error": "Referral note required"}), 400
 
     new_status = "Reviewed" if action == "review" else "Referred"
-    now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    reviewed_at = datetime.datetime.now(datetime.timezone.utc)
+    now_iso = reviewed_at.isoformat()
+    care_plan = apply_grade_follow_up(db, doctor_grade, care_plan, reviewed_at)
+    referral = nearest_referral_facility(db, case) if action == "refer" else None
 
-    db.cases.update_one(
-        {"id": case_id},
+    update = db.cases.update_one(
+        {"id": case_id, "assigned_doctor_id": g.user["id"]},
         {"$set": {
             "doctor_grade": doctor_grade,
             **({"eye_grades": eye_grades} if case.get("eyes") else {}),
             "doctor_note": doctor_note,
             "referral_note": referral_note,
+            "referral": referral,
             "status": new_status,
             "reviewed_at": now_iso,
             "updated_at": now_iso,
@@ -2041,13 +2062,20 @@ def doc_review(case_id):
             "care_context": care_context,
         }}
     )
+    if not update.matched_count:
+        return jsonify(error="Case assignment changed. Refresh the queue."), 409
     log_event(
         db,
         case_id,
         g.user["id"],
         action,
-        f"Status={new_status}, Grade={doctor_grade}, Note={doctor_note[:50]}",
+        f"Status={new_status}, Grade={doctor_grade}",
     )
+    model_grades = {side: eye.get("ai_grade") for side, eye in (case.get("eyes") or {}).items()}
+    before, after = (model_grades, eye_grades) if model_grades else (case.get("ai_grade"), doctor_grade)
+    if before != after:
+        log_event(db, case_id, g.user["id"], "grade_override",
+                  json.dumps({"model": before, "doctor": after}, sort_keys=True))
     for override in exercise_overrides:
         log_event(
             db,
@@ -2080,7 +2108,7 @@ def doc_review(case_id):
         notify_review_completed(
             db, updated_case, report_url,
             referred=(action == "refer"),
-            referral_hospital=doctor_place,
+            referral_hospital=referral["facility"] if referral else doctor_place,
         )
     except Exception:
         logger.exception("Patient email notify failed after review for case %s", case_id)
@@ -2089,6 +2117,23 @@ def doc_review(case_id):
     latest_plan = db.care_plans.find_one({"case_id": case_id}, sort=[("version", -1)])
     result["care_plan"] = doctor_plan_record(db, latest_plan) if latest_plan else None
     return jsonify(result)
+
+
+@app.get("/api/<workspace>/cases/<case_id>/referral-slip")
+@role_required("health_worker", "doctor", limit=30)
+def referral_slip(workspace, case_id):
+    role = g.user["role"]
+    if workspace != ("hw" if role == "health_worker" else "doc"):
+        return jsonify(error="Forbidden"), 403
+    db = get_db()
+    ownership = "health_worker_id" if role == "health_worker" else "assigned_doctor_id"
+    case = db.cases.find_one({"id": case_id, ownership: g.user["id"], "status": "Referred"})
+    if not case:
+        return jsonify(error="Referral not found"), 404
+    buffer = io.BytesIO()
+    build_referral_slip(enrich_case(db, doc_to_dict(case)), buffer)
+    return send_file(buffer, as_attachment=True, download_name=f"netra_referral_{case_id[:8]}.pdf",
+                     mimetype="application/pdf")
 
 
 @app.route("/api/doc/cases/<case_id>/image", methods=["GET"])

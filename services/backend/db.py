@@ -129,6 +129,7 @@ def init_db(database: Optional[Database] = None):
     db.patient_entries.create_index([("patient_id", ASCENDING), ("kind", ASCENDING), ("client_id", ASCENDING)], unique=True)
     db.patient_audit.create_index([("patient_id", ASCENDING), ("created_at", DESCENDING)])
     db.auth_attempts.create_index("created_at", expireAfterSeconds=3600)
+    db.request_limits.create_index("expires_at", expireAfterSeconds=0)
     db.patient_invitations.create_index("case_id", unique=True, sparse=True)
     db.patient_privacy_requests.create_index([("patient_id", ASCENDING), ("created_at", DESCENDING)])
 

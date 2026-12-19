@@ -36,6 +36,7 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
   { label: 'Dr. Mohammed Irfan — Nalgonda (District Eye Hospital)', username: 'irfan.doc', password: 'Netra@Doc3', role: 'doctor' },
   { label: 'Dr. Kavitha Reddy — Karimnagar (Retina Clinic)', username: 'kavitha.doc', password: 'Netra@Doc4', role: 'doctor' },
 ];
+const ADMIN_LABEL = { en: 'Administrator', te: 'నిర్వాహకుడు', hi: 'प्रशासक' };
 
 export default function Login() {
   const { login } = useAuth();
@@ -55,11 +56,8 @@ export default function Login() {
     setBusy(true);
     try {
       const authenticatedRole = await login(username.trim(), password, role);
-      if (authenticatedRole !== 'health_worker' && authenticatedRole !== 'doctor') {
-        setError(t.loginRoleError);
-        return;
-      }
-      navigate(authenticatedRole === 'health_worker' ? '/health-worker' : '/doctor', { replace: true });
+      const home = { health_worker: '/health-worker', doctor: '/doctor', admin: '/admin' };
+      navigate(home[authenticatedRole], { replace: true });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
@@ -98,16 +96,20 @@ export default function Login() {
                 if (first) {
                   setUsername(first.username);
                   setPassword(first.password);
+                } else {
+                  setUsername('');
+                  setPassword('');
                 }
               }}
               disabled={busy}
             >
               <option value="health_worker">{t.loginRoleHW}</option>
               <option value="doctor">{t.loginRoleDoc}</option>
+              <option value="admin">{ADMIN_LABEL[lang]}</option>
             </select>
           </label>
 
-          {(import.meta.env.VITE_ENABLE_DEMO_AUTOFILL === 'true' || import.meta.env.VITE_COMPETITION_MODE === 'true' || import.meta.env.DEV) && (
+          {role !== 'admin' && (import.meta.env.VITE_ENABLE_DEMO_AUTOFILL === 'true' || import.meta.env.VITE_COMPETITION_MODE === 'true' || import.meta.env.DEV) && (
             <label className="login-field" htmlFor="demo-account-select">
               <span>{t.loginDemoAccount}</span>
               <select

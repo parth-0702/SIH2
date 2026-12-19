@@ -23,6 +23,14 @@ html[lang="hi"] body,
   overflow-x: clip;
 }
 
+.clinical-workspace .dash-nav button:not(.active),
+.clinical-workspace .queue-role-tag,
+.clinical-workspace .intake-heading > span,
+.clinical-workspace .intake-heading > div > p,
+.clinical-workspace .screening-form .dash-note {
+  color: #385362;
+}
+
 /* Skip-to-main-content link (keyboard & screen readers) */
 .r5-skip-link {
   position: fixed;

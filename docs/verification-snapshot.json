@@ -1,25 +1,40 @@
 {
-  "date": "2026-12-18",
-  "scope": "Local Windows working tree, prior to submission. Re-run CI for the submitted revision.",
+  "date": "2026-12-19",
+  "scope": "Local Phase 2 Windows working tree with real loopback MongoDB and CPU inference. Re-run on the submitted revision.",
   "web": {
     "command": "npm test",
-    "passed": 49,
+    "passed": 56,
     "build": "passed"
   },
   "python": {
     "status": "passed",
     "suite": "Python discovery including MongoDB, GridFS and CPU inference",
-    "tests": 211,
+    "tests": 242,
     "integrationPassed": 6,
     "skipped": 0,
     "failures": 0,
     "errors": 0,
-    "checkpointSha256": "70c4d541af43cd1f5ad2273abf557b5cea965b43ae0ddd934d97516f98e69e18"
+    "checkpointSha256": "70c4d541af43cd1f5ad2273abf557b5cea965b43ae0ddd934d97516f98e69e18",
+    "backendCoveragePercent": 73.27,
+    "backendCoverageTargetPercent": 60
   },
   "mlContract": "passed",
   "flutter": {
-    "scope": "Git-tracked tests only",
-    "passed": 39,
+    "passed": 49,
     "analysis": "no issues found"
+  },
+  "browser": {
+    "viewportWidthPixels": 360,
+    "lighthouseCaptureAccessibilityScore": 100,
+    "axeViolations": 0,
+    "offlineCaptureAndSpeechHandoff": "passed",
+    "pairedEyeWorkflow": "passed"
+  },
+  "cpuBenchmark": {
+    "predictRequestsAfterWarmup": 12,
+    "firstRequestSeconds": 7.131,
+    "warmMedianSeconds": 0.70655,
+    "warmMaxSeconds": 1.1142,
+    "warmTargetSeconds": 3
   }
 }

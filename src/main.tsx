@@ -19,12 +19,14 @@ import './r5-accessibility.css';
 const HealthWorker = lazy(() => import('./pages/HealthWorker'));
 const RetinaViewer = lazy(() => import('./pages/RetinaViewer'));
 const Doctor = lazy(() => import('./pages/Doctor'));
+const AdminAudit = lazy(() => import('./pages/AdminAudit'));
 const ScanReport = lazy(() => import('./pages/ScanReport'));
 const PatientStart = lazy(() => import('./pages/PatientStart'));
 
 function homeForRole(role: string): string {
   if (role === 'health_worker') return '/health-worker';
   if (role === 'doctor') return '/doctor';
+  if (role === 'admin') return '/admin';
   return '/login';
 }
 
@@ -40,6 +42,7 @@ function RequireRole({ role, children }: { role: string; children: React.ReactNo
 const router = createBrowserRouter([
   { path: '/', element: <App /> },
   { path: '/login', element: <Login /> },
+  { path: '/admin', element: <RequireRole role="admin"><Suspense fallback={<LogoLoader fullscreen label="Loading audit events…" />}><AdminAudit /></Suspense></RequireRole> },
   { path: '/patient/start', element: <Suspense fallback={<LogoLoader fullscreen label="Opening your patient guide…" />}><PatientStart /></Suspense> },
   { path: '/report/:token', element: <Suspense fallback={<LogoLoader fullscreen label="Verifying your report…" />}><ScanReport /></Suspense> },
   { path: '/scan/:token', element: <Suspense fallback={<LogoLoader fullscreen label="Verifying your report…" />}><ScanReport /></Suspense> },

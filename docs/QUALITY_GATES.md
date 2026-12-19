@@ -6,13 +6,18 @@ From the repository root, install the combined test dependencies once in the bac
 
 ```powershell
 services/backend/.venv/Scripts/python -m pip install -r tests/patient_requirements.txt
-services/backend/.venv/Scripts/python scripts/verify.py
+services/backend/.venv/Scripts/python scripts/verify.py --coverage
 services/backend/.venv/Scripts/python tests/ml_contract.py
+services/backend/.venv/Scripts/python scripts/benchmark_cpu.py
 ```
 
 On Linux use an activated virtual environment and replace the interpreter path with `python`. Pass `--mongod "path/to/mongod.exe"` for a nonstandard install or `--mongo-port 27029` for an existing dedicated loopback test server. The default creates a temporary data directory and starts its own MongoDB process. Both modes start CPU inference on a free loopback port, exercise Flask through its test client and remove the unique test database during cleanup. No demo seed, API keys or hosted database are needed.
 
-The runner exits unsuccessfully on errors, failures, skips or fewer than six successful live integration checks. [The workflow](../.github/workflows/verify.yml) uploads `tmp/verification.json` with counts and the checkpoint digest. A startup interruption leaves an incomplete status. The JSON covers Python discovery only. The separate ML contract, web and Flutter jobs report their own results. Keep raw debug logs private.
+The runner exits unsuccessfully on errors, failures, skips or fewer than six successful live integration checks. With `--coverage` it also requires 60% branch-aware coverage across `services/backend`. [The workflow](../.github/workflows/verify.yml) uploads `tmp/verification.json` and `tmp/backend-coverage.json`. The separate ML contract, web and Flutter jobs report their own results.
+
+The CPU script reports first-request and warmed timings separately for the real inference endpoint. It includes image decode, quality checks, calibrated grading and the Grad-CAM overlay. The JSON is written to `tmp/phase2-cpu-benchmark.json`. It exits unsuccessfully if any warmed sample reaches 3 seconds.
+
+Run `npm run build` and then `node tests/offline-capture-browser.cjs` for the 360 px capture and offline workflow. It uses installed Microsoft Edge by default. To add the axe audit, make `axe-core` resolvable and set `NETRA_CHECK_AXE=1`. For the Lighthouse snapshot, install `lighthouse` and `puppeteer-core` alongside it, set `NETRA_TEST_BROWSER=chrome` and set `NETRA_LIGHTHOUSE_PORT` to an unused loopback port such as 9337. Use `NODE_PATH` if the tools are installed outside the project dependencies. The test requires at least 90/100 and writes `tmp/phase2-lighthouse.json`. The speech check verifies the text and locale sent to the browser. An installed device voice is needed for audible playback.
 
 
 ## Individual suites

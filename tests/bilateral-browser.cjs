@@ -21,6 +21,7 @@ const {preview}=require('vite');
   return r.fulfill({json:path.endsWith('/me')?{role:'health_worker',name:'Demo',place_name:'Test',id:1}:path.endsWith('/geocode')?{results:[{token:'test',display_name:'Test village'}]}:[]});
  });
  await page.goto('http://127.0.0.1:5186/health-worker',{waitUntil:'domcontentloaded'});
+ await page.getByRole('button',{name:'Skip guide'}).click();
  await page.getByRole('button',{name:/New screening/i}).first().click();
  await page.getByLabel('Pseudonymous Patient ID').fill('PHC-001');
  await page.getByLabel('Patient Name').fill('Test');

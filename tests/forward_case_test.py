@@ -137,6 +137,8 @@ class FakeEvents:
 
 class FakeDB:
     def __init__(self, users, cases):
+        from mongomock import MongoClient
+        self.request_limits = MongoClient().test.request_limits
         self.users = FakeUsers(users)
         self.cases = FakeCases(cases)
         self.case_events = FakeEvents()

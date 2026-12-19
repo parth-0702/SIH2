@@ -1,6 +1,7 @@
 import { LogoLoader } from '../components/LogoLoader';
 import { Brand } from '../components/Brand';
 import { AccessibilityBar } from '../components/AccessibilityBar';
+import { CaptureOnboarding, captureGuideSeenKey } from '../components/CaptureOnboarding';
 import { useState, useEffect, useCallback, useRef, type FormEvent } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth-context';
@@ -28,6 +29,10 @@ export default function HealthWorker() {
   const isProfile = useLocation().pathname === '/health-worker/profile';
 
   const [tab, setTab] = useState<'new' | 'cases'>('cases');
+  const [guideOpen, setGuideOpen] = useState(() => {
+    try { return localStorage.getItem(captureGuideSeenKey) !== 'yes'; }
+    catch { return true; }
+  });
   const [cases, setCases] = useState<Case[]>([]);
   const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -325,13 +330,19 @@ export default function HealthWorker() {
     navigate('/login');
   };
 
+  function closeGuide() {
+    setGuideOpen(false);
+    try { localStorage.setItem(captureGuideSeenKey, 'yes'); }
+    catch { /* The guide remains replayable without storage. */ }
+  }
+
   return (
     <div className="dash-root clinical-workspace" lang={lang}>
       <a className="r5-skip-link" href="#hw-main">{t.skipToMain}</a>
 
       {/* Sidebar */}
       <aside className="dash-sidebar">
-        <Link to="/" className="brand dash-brand" aria-label="Netra-Screen">
+        <Link to="/" className="brand dash-brand">
           <Brand />
         </Link>
         <div className="dash-user">
@@ -382,7 +393,12 @@ export default function HealthWorker() {
 
       {/* Main content */}
       <main id="hw-main" className="dash-main" tabIndex={-1}>
-        <AccessibilityBar />
+        <AccessibilityBar onReplayGuide={() => setGuideOpen(true)} />
+        {guideOpen && <CaptureOnboarding onClose={closeGuide} onStart={() => {
+          closeGuide();
+          setTab('new');
+          if (isProfile) navigate('/health-worker');
+        }} />}
 
         <p className="dash-alert" role="note">{t.workspaceAlert}</p>
         {online && loadError && <p className="dash-error" role="alert">{loadError}</p>}
@@ -495,7 +511,6 @@ export default function HealthWorker() {
                           <button
                             type="button"
                             className="button"
-                            aria-label={r1.generateIdAria}
                             onClick={() => {
                               setForm(f => ({ ...f, screening_patient_id: generatePseudoId() }));
                               setCapture(prev => prev.confirmed ? { ...prev, confirmed: false } : prev);

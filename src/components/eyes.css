@@ -20,3 +20,39 @@
 @media (max-width: 480px) {
   .r1-pseudo-row .button { width:100%; justify-content:center; }
 }
+.capture-dialog {
+  box-sizing: border-box;
+  width: min(520px, calc(100% - 24px));
+  max-height: 92dvh;
+  margin: auto;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid #cfe0de;
+  border-radius: 16px;
+  color: #183640;
+  background: #fff;
+}
+
+.capture-dialog::backdrop { background: rgb(14 34 42 / 65%); }
+.capture-preview { position: relative; background: #12242b; }
+.capture-dialog video { display: block; width: 100%; aspect-ratio: 4 / 3; max-height: 40dvh; object-fit: contain; }
+.capture-guide {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(55%, 26dvh);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border: 2px solid white;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.capture-guide.ready { border-color: #66ebaf; }
+.capture-accessible-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.capture-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }

@@ -34,6 +34,29 @@ GRADE_COLORS = {
 }
 
 
+def build_referral_slip(case, buffer):
+    styles = getSampleStyleSheet()
+    referral = case.get("referral") or {}
+    distance = referral.get("distance_km")
+    facility = referral.get("facility") or case.get("doctor_place") or "Contact the reviewing doctor"
+    fields = [
+        ("Patient screening ID", case.get("screening_patient_id") or "Not recorded"),
+        ("Case", case["id"]),
+        ("Eye care facility", facility),
+        ("Distance from screening location", f"{distance:.1f} km by straight line" if distance is not None else "Unavailable"),
+        ("Referring doctor", case.get("doctor_name") or "Not recorded"),
+        ("Review date", (case.get("reviewed_at") or "")[:10] or "Not recorded"),
+        ("Doctor's grade", GRADE_LABELS.get(case.get("doctor_grade"), "Not recorded")),
+        ("Referral instructions", case.get("referral_note") or "Contact the reviewing doctor"),
+    ]
+    story = [Paragraph("Netra-Screen eye care referral", styles["Title"])]
+    for label, value in fields:
+        story.append(Paragraph(f"<b>{escape(label)}</b><br/>{escape(str(value))}", styles["BodyText"]))
+        story.append(Spacer(1, 8))
+    SimpleDocTemplate(buffer, pagesize=A4, title="Netra-Screen eye care referral").build(story)
+    buffer.seek(0)
+
+
 def _brand_symbol(size=16 * mm) -> Drawing:
     """Vector reproduction of public/brand/netra-symbol.svg."""
     drawing = Drawing(size, size)

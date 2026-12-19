@@ -307,6 +307,14 @@ def seed():
         if _ensure_user(db, u, "doctor"):
             created += 1
 
+    admin_password = os.getenv("DEMO_ADMIN_PASSWORD", "")
+    if admin_password:
+        if not 12 <= len(admin_password.encode("utf-8")) <= 72:
+            raise ValueError("DEMO_ADMIN_PASSWORD must contain 12 to 72 UTF-8 bytes.")
+        admin = {"id": 100, "username": "demo.admin", "name": "Demo administrator",
+                 "password": admin_password, "place_name": "Demo audit office"}
+        created += _ensure_user(db, admin, "admin", log_password=False)
+
     print("=" * 60)
     print("  Seeding complete on database:", db.name)
     print(f"  New accounts created: {created} (existing left unchanged)")
