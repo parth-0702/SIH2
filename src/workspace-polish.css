@@ -176,3 +176,28 @@
   .clinical-workspace *, .clinical-workspace *::before, .light-login *, .light-login *::before { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   .clinical-workspace .upload-drop:hover .upload-icon, .clinical-workspace .case-card:hover .queue-card-footer b, .light-login .button:hover { transform: none; }
 }
+
+.login-password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.login-password-wrap input {
+  width: 100%;
+  padding-right: 64px;
+}
+.login-password-toggle {
+  position: absolute;
+  right: 8px;
+  border: 0;
+  background: transparent;
+  color: #26746f;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.login-password-toggle:hover:not(:disabled) {
+  background: #e6f2ef;
+}
