@@ -48,20 +48,24 @@ def _case_doctor_id(case: dict | None):
     return case.get("assigned_doctor_id") if case.get("assigned_doctor_id") is not None else case.get("doctor_id")
 
 MAX_PHOTO_BYTES = 5 * 1024 * 1024       # 5 MB
-MAX_AUDIO_BYTES = 6 * 1024 * 1024       # 6 MB (D-ID limit)
-MAX_TIMELINE_EVENTS = 1200
+MAX_AUDIO_BYTES = 8 * 1024 * 1024       # 8 MB (under D-ID's 10 MB limit)
+MAX_VIDEO_BYTES = 20 * 1024 * 1024      # 20 MB (optional direct doctor camera clip)
+MAX_TIMELINE_EVENTS = 2400
 MAX_DURATION_MS = 180_000               # 3 minutes
+STALE_PROCESSING_SECONDS = 600          # Recover stuck D-ID jobs after 10 min
 ALLOWED_PHOTO_TYPES = {"image/jpeg", "image/png", "image/jpg"}
 ALLOWED_AUDIO_TYPES = {
     "audio/webm", "video/webm", "audio/mp4", "audio/m4a", "audio/x-m4a",
     "audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/ogg",
 }
+ALLOWED_VIDEO_TYPES = {"video/mp4", "video/webm"}
 ALLOWED_EVENT_KINDS = {"move", "pin", "circle"}
 ALLOWED_EYES = {"right", "left", "primary"}
 
 DID_DEFAULT_BASE = "https://api.d-id.com"
+DID_DEFAULT_DRIVER_URL = "bank://natural/"
 DID_POLL_INTERVAL_SECONDS = 3.0
-DID_MAX_POLL_ATTEMPTS = 45              # ~135 seconds max wait
+DID_MAX_POLL_ATTEMPTS = 90              # ~270 seconds max wait for longer explanations
 
 
 def _utc_iso() -> str:
@@ -129,6 +133,53 @@ def _did_upload(endpoint: str, field: str, filename: str, content_type: str, raw
     return uploaded_url
 
 
+def _extract_did_error_message(exc: urllib.error.HTTPError, api_key: str) -> str:
+    detail = ""
+    try:
+        raw = exc.read(2048).decode("utf-8", errors="ignore")
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            detail = str(parsed.get("description") or parsed.get("message") or parsed.get("error") or "")
+        else:
+            detail = raw
+    except Exception:
+        detail = ""
+    detail = re.sub(r"[\x00-\x1f\x7f]+", " ", detail).strip()
+    if api_key:
+        detail = detail.replace(api_key, "[redacted]")
+    if detail:
+        detail = detail[:200]
+        return f"D-ID returned HTTP {exc.code}: {detail}"
+    return f"D-ID returned HTTP {exc.code}. Check API key, photo framing, or credits."
+
+
+def _is_stale_processing(doc: dict | None) -> bool:
+    if not doc or doc.get("video_status") != "processing":
+        return False
+    updated = doc.get("updated_at")
+    if not isinstance(updated, str):
+        return False
+    try:
+        ts = dt.datetime.fromisoformat(updated.replace("Z", "+00:00"))
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=dt.timezone.utc)
+        return (dt.datetime.now(dt.timezone.utc) - ts).total_seconds() > STALE_PROCESSING_SECONDS
+    except ValueError:
+        return False
+
+
+def _recover_stale_lipsync(db, doc: dict | None) -> dict | None:
+    if not _is_stale_processing(doc):
+        return doc
+    msg = "Lip-sync rendering timed out on the server. Tap Generate lip-sync video to retry."
+    now_iso = _utc_iso()
+    db.walkthroughs.update_one(
+        {"id": doc["id"], "video_status": "processing"},
+        {"$set": {"video_status": "failed", "video_error": msg, "updated_at": now_iso}},
+    )
+    return {**doc, "video_status": "failed", "video_error": msg, "updated_at": now_iso}
+
+
 def generate_did_lipsync_video(
     *,
     photo_bytes: bytes,
@@ -157,7 +208,16 @@ def generate_did_lipsync_video(
         payload={
             "source_url": image_url,
             "script": {"type": "audio", "audio_url": audio_url},
-            "config": {"fluent": False, "pad_audio": 0.0, "stitch": True},
+            "driver_url": os.getenv("D_ID_DRIVER_URL", DID_DEFAULT_DRIVER_URL).strip() or DID_DEFAULT_DRIVER_URL,
+            "config": {
+                "fluent": True,
+                "stitch": True,
+                "sharpen": True,
+                "auto_match": True,
+                "normalization_factor": 1,
+                "pad_audio": 0.0,
+                "result_format": "mp4",
+            },
         },
         timeout=30,
     )
@@ -271,7 +331,7 @@ def _serialize_walkthrough(doc: dict | None, doctor: dict | None, media_base: st
         "video_url": f"{media_base}?kind=video" if has_video else None,
         "video_status": doc.get("video_status", "fallback"),
         "video_error": doc.get("video_error"),
-        "lipsync_provider": "d-id" if doc.get("video_status") in ("processing", "ready") else None,
+        "lipsync_provider": doc.get("lipsync_provider") or ("d-id" if doc.get("video_status") in ("processing", "ready") else None),
         "lipsync_configured": bool(_did_api_key()),
         "published": bool(doc.get("published", True)),
         "updated_at": doc.get("updated_at"),
@@ -356,14 +416,15 @@ def _start_lipsync_job(walkthrough_id: str, case_id: str, doctor_id: int) -> Non
             )
             logger.info("D-ID lip-sync video ready walkthrough_id=%s bytes=%d", walkthrough_id, len(mp4_bytes))
         except urllib.error.HTTPError as exc:
-            logger.warning("D-ID HTTP error walkthrough_id=%s status=%d", walkthrough_id, exc.code)
+            err_msg = _extract_did_error_message(exc, api_key)
+            logger.warning("D-ID HTTP error walkthrough_id=%s status=%d msg=%s", walkthrough_id, exc.code, err_msg)
             try:
                 get_db().walkthroughs.update_one(
                     {"id": walkthrough_id},
                     {
                         "$set": {
                             "video_status": "failed",
-                            "video_error": f"D-ID returned HTTP {exc.code}. Check API key or credits.",
+                            "video_error": err_msg,
                             "updated_at": _utc_iso(),
                         }
                     },
@@ -521,7 +582,7 @@ def doc_save_walkthrough(case_id: str):
     if not audio_bytes:
         return jsonify({"error": "Audio recording is empty."}), 400
     if len(audio_bytes) > MAX_AUDIO_BYTES:
-        return jsonify({"error": "Audio recording must be 6 MB or smaller (approx. 3 minutes)."}), 413
+        return jsonify({"error": "Audio recording must be 8 MB or smaller (approx. 3 minutes)."}), 413
 
     audio_mime = (audio_file.mimetype or "").split(";", 1)[0].strip().lower()
     if audio_mime not in ALLOWED_AUDIO_TYPES:
@@ -535,6 +596,31 @@ def doc_save_walkthrough(case_id: str):
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
+    # Optional direct camera clip (gives instant real talking-doctor lip-sync without third-party APIs)
+    video_file = request.files.get("video")
+    video_file_id = None
+    video_mime = None
+    if video_file and getattr(video_file, "filename", None):
+        video_bytes = video_file.read(MAX_VIDEO_BYTES + 1)
+        if video_bytes:
+            if len(video_bytes) > MAX_VIDEO_BYTES:
+                return jsonify({"error": "Camera video must be 20 MB or smaller."}), 413
+            raw_v_mime = (video_file.mimetype or "").split(";", 1)[0].strip().lower()
+            if raw_v_mime not in ALLOWED_VIDEO_TYPES:
+                guessed_v, _ = mimetypes.guess_type(video_file.filename or "")
+                raw_v_mime = (guessed_v or "").lower()
+                if raw_v_mime not in ALLOWED_VIDEO_TYPES:
+                    return jsonify({"error": "Unsupported video format. Use MP4 or WebM."}), 400
+            video_mime = raw_v_mime
+            v_ext = "mp4" if "mp4" in video_mime else "webm"
+            video_file_id = save_image_to_gridfs(
+                db,
+                video_bytes,
+                filename=f"walkthrough_{case_id[:8]}_{uuid.uuid4().hex[:8]}.{v_ext}",
+                content_type=video_mime,
+                metadata={"case_id": case_id, "type": "walkthrough_camera_video"},
+            )
+
     published = str(request.form.get("published", "true")).lower() in ("true", "1", "yes")
     ext = "wav" if "wav" in audio_mime else ("mp3" if "mpeg" in audio_mime or "mp3" in audio_mime else ("m4a" if "mp4" in audio_mime or "m4a" in audio_mime else ("ogg" if "ogg" in audio_mime else "webm")))
     walkthrough_id = uuid.uuid4().hex
@@ -546,7 +632,7 @@ def doc_save_walkthrough(case_id: str):
         metadata={"case_id": case_id, "walkthrough_id": walkthrough_id, "type": f"walkthrough_audio_{walkthrough_id}"},
     )
 
-    can_lipsync = bool(_did_api_key()) and bool(doctor.get("photo_file_id")) and bool(doctor.get("lipsync_consent"))
+    can_lipsync = (video_file_id is None) and bool(_did_api_key()) and bool(doctor.get("photo_file_id")) and bool(doctor.get("lipsync_consent"))
     now_iso = _utc_iso()
     record = {
         "id": walkthrough_id,
@@ -560,8 +646,10 @@ def doc_save_walkthrough(case_id: str):
         "summary_note": timeline["summary_note"],
         "audio_file_id": audio_file_id,
         "audio_mime": audio_mime,
-        "video_file_id": None,
-        "video_status": "processing" if can_lipsync else "fallback",
+        "video_file_id": video_file_id,
+        "video_mime": video_mime,
+        "video_status": "ready" if video_file_id else ("processing" if can_lipsync else "fallback"),
+        "lipsync_provider": "camera" if video_file_id else ("d-id" if can_lipsync else None),
         "video_error": None,
         "published": published,
         "created_at": now_iso,
@@ -590,7 +678,7 @@ def doc_get_walkthrough(case_id: str):
         return jsonify({"error": "Case not found."}), 404
     if _case_doctor_id(case) != g.user["id"]:
         return jsonify({"error": "Forbidden"}), 403
-    doc = db.walkthroughs.find_one({"case_id": case_id})
+    doc = _recover_stale_lipsync(db, db.walkthroughs.find_one({"case_id": case_id}))
     if not doc:
         return jsonify({"walkthrough": None, "lipsync_configured": bool(_did_api_key())})
     doctor = db.users.find_one({"id": doc["doctor_id"]}, {"password": 0})
@@ -620,6 +708,8 @@ def doc_retry_lipsync(case_id: str):
         return jsonify({"error": "No walkthrough recorded for this case."}), 404
     if doc["doctor_id"] != doctor["id"]:
         return jsonify({"error": "Only the recording doctor can animate this explanation."}), 403
+    if doc.get("lipsync_provider") == "camera" and doc.get("video_file_id"):
+        return jsonify({"error": "This walkthrough already has a direct camera recording."}), 400
     if not _did_api_key():
         return jsonify({"error": "D_ID_API_KEY is not configured on the server."}), 503
     if not doctor.get("photo_file_id"):
@@ -629,10 +719,11 @@ def doc_retry_lipsync(case_id: str):
 
     db.walkthroughs.update_one(
         {"id": doc["id"]},
-        {"$set": {"video_status": "processing", "video_error": None, "updated_at": _utc_iso()}},
+        {"$set": {"video_status": "processing", "lipsync_provider": "d-id", "video_error": None, "updated_at": _utc_iso()}},
     )
     _start_lipsync_job(doc["id"], case_id, doctor["id"])
     doc["video_status"] = "processing"
+    doc["lipsync_provider"] = "d-id"
     doc["video_error"] = None
     return jsonify(_serialize_walkthrough(
         doc_to_dict(doc),
@@ -690,7 +781,7 @@ def patient_get_walkthrough(case_id: str):
     })
     if not case:
         return jsonify({"error": "Case not found."}), 404
-    doc = db.walkthroughs.find_one({"case_id": case_id, "published": True})
+    doc = _recover_stale_lipsync(db, db.walkthroughs.find_one({"case_id": case_id, "published": True}))
     if not doc:
         return jsonify({"walkthrough": None})
     doctor = db.users.find_one({"id": doc["doctor_id"]}, {"password": 0})

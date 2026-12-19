@@ -10,6 +10,7 @@ interface WalkthroughPlayerProps {
   title?: string;
   /** Optional local preview URLs before upload */
   localAudioUrl?: string;
+  localVideoUrl?: string;
   localDoctorPhotoUrl?: string;
 }
 
@@ -21,13 +22,13 @@ function formatMs(ms: number): string {
 }
 
 function interpolatePointer(events: WalkthroughEvent[], tMs: number): { x: number; y: number; active: boolean } {
-  if (!events.length) return { x: 0.5, y: 0.5, active: false };
-  const sorted = events;
-  if (tMs <= sorted[0].t) return { x: sorted[0].x, y: sorted[0].y, active: tMs >= sorted[0].t - 250 };
-  for (let i = 1; i < sorted.length; i++) {
-    if (sorted[i].t >= tMs) {
-      const prev = sorted[i - 1];
-      const next = sorted[i];
+  const moveEvents = events.filter(ev => ev.kind === 'move' || ev.kind === 'pin');
+  if (!moveEvents.length) return { x: 0.5, y: 0.5, active: false };
+  if (tMs <= moveEvents[0].t) return { x: moveEvents[0].x, y: moveEvents[0].y, active: tMs >= moveEvents[0].t - 250 };
+  for (let i = 1; i < moveEvents.length; i++) {
+    if (moveEvents[i].t >= tMs) {
+      const prev = moveEvents[i - 1];
+      const next = moveEvents[i];
       const gap = next.t - prev.t;
       if (gap <= 0 || gap > 3500) return { x: prev.x, y: prev.y, active: true };
       const ratio = (tMs - prev.t) / gap;
@@ -38,7 +39,7 @@ function interpolatePointer(events: WalkthroughEvent[], tMs: number): { x: numbe
       };
     }
   }
-  const last = sorted[sorted.length - 1];
+  const last = moveEvents[moveEvents.length - 1];
   return { x: last.x, y: last.y, active: true };
 }
 
@@ -70,6 +71,7 @@ export function WalkthroughPlayer({
   language = 'en',
   title,
   localAudioUrl,
+  localVideoUrl,
   localDoctorPhotoUrl,
 }: WalkthroughPlayerProps) {
   const hi = language === 'hi';
@@ -81,29 +83,44 @@ export function WalkthroughPlayer({
   const [speed, setSpeed] = useState(1);
   const [muted, setMuted] = useState(false);
   const [cornerLeft, setCornerLeft] = useState(false);
-  const [showTooltipId, setShowTooltipId] = useState<number | null>(null);
+  const [pipExpanded, setPipExpanded] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const [showTooltipKey, setShowTooltipKey] = useState<string | null>(null);
 
   const imgSrc = useMaybeAuthMedia(retinaPhotoUrl, authenticated);
   const audioSrc = useMaybeAuthMedia(localAudioUrl ?? walkthrough.audio_url, authenticated && !localAudioUrl);
-  const videoSrc = useMaybeAuthMedia(walkthrough.has_video ? walkthrough.video_url : null, authenticated);
+  const remoteVideoUrl = !localVideoUrl && walkthrough.has_video ? walkthrough.video_url : null;
+  const videoSrc = useMaybeAuthMedia(localVideoUrl ?? remoteVideoUrl, authenticated && !localVideoUrl);
   const photoSrc = useMaybeAuthMedia(localDoctorPhotoUrl ?? walkthrough.doctor_photo_url, authenticated && !localDoctorPhotoUrl);
+  const showVideo = Boolean(videoSrc) && !videoFailed;
+  const isCameraVideo = walkthrough.lipsync_provider === 'camera';
 
-  const pins = useMemo(
-    () => walkthrough.events.filter(ev => ev.kind === 'pin'),
+  const marks = useMemo(
+    () => walkthrough.events.filter(ev => ev.kind === 'pin' || ev.kind === 'circle'),
     [walkthrough.events],
   );
+  const pins = useMemo(() => marks.filter(ev => ev.kind === 'pin'), [marks]);
+  const circles = useMemo(() => marks.filter(ev => ev.kind === 'circle'), [marks]);
   const pointer = useMemo(
     () => interpolatePointer(walkthrough.events, currentMs),
     [walkthrough.events, currentMs],
   );
+  const trailPath = useMemo(() => {
+    const recent = walkthrough.events
+      .filter(ev => ev.kind === 'move' && ev.t <= currentMs && currentMs - ev.t <= 1200)
+      .slice(-26);
+    if (recent.length < 2) return '';
+    return recent.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x * 100} ${pt.y * 100}`).join(' ');
+  }, [walkthrough.events, currentMs]);
 
   useEffect(() => {
     setPlaying(false);
     setCurrentMs(0);
+    setVideoFailed(false);
     setDurationMs(walkthrough.duration_ms || 0);
-  }, [walkthrough.id, walkthrough.duration_ms]);
+  }, [walkthrough.id, walkthrough.duration_ms, localVideoUrl]);
 
-  // Smooth RAF timer synced directly to <audio>.currentTime so finger animation never drifts
+  // Tight RAF sync driven directly by <audio>.currentTime so lips & hand never drift
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
@@ -113,21 +130,29 @@ export function WalkthroughPlayer({
         const ms = el.currentTime * 1000;
         setCurrentMs(ms);
         const vid = videoRef.current;
-        if (vid && Math.abs(vid.currentTime - el.currentTime) > 0.25) {
-          vid.currentTime = el.currentTime;
+        if (vid && showVideo && vid.readyState >= 2) {
+          if (Math.abs(vid.currentTime - el.currentTime) > 0.08) {
+            vid.currentTime = el.currentTime;
+          }
+          if (vid.playbackRate !== el.playbackRate) {
+            vid.playbackRate = el.playbackRate;
+          }
+          if (!el.paused && vid.paused) {
+            void vid.play().catch(() => {});
+          }
         }
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing]);
+  }, [playing, showVideo]);
 
-  const activePinIdx = useMemo(() => {
+  const activeMarkIdx = useMemo(() => {
     let idx = -1;
-    pins.forEach((p, i) => { if (currentMs >= p.t - 300) idx = i; });
+    marks.forEach((p, i) => { if (currentMs >= p.t - 300) idx = i; });
     return idx;
-  }, [pins, currentMs]);
+  }, [marks, currentMs]);
 
   const togglePlay = async () => {
     const el = audioRef.current;
@@ -139,9 +164,10 @@ export function WalkthroughPlayer({
       return;
     }
     try {
+      if (el.ended) el.currentTime = 0;
       el.playbackRate = speed;
       await el.play();
-      if (videoRef.current && videoSrc) {
+      if (videoRef.current && showVideo) {
         videoRef.current.currentTime = el.currentTime;
         videoRef.current.playbackRate = speed;
         void videoRef.current.play().catch(() => {});
@@ -156,7 +182,7 @@ export function WalkthroughPlayer({
     const clamped = Math.max(0, Math.min(durationMs || ms, ms));
     setCurrentMs(clamped);
     if (audioRef.current) audioRef.current.currentTime = clamped / 1000;
-    if (videoRef.current && videoSrc) videoRef.current.currentTime = clamped / 1000;
+    if (videoRef.current && showVideo) videoRef.current.currentTime = clamped / 1000;
   };
 
   const cycleSpeed = () => {
@@ -185,8 +211,12 @@ export function WalkthroughPlayer({
             {walkthrough.doctor_name}{walkthrough.doctor_place ? ` · ${walkthrough.doctor_place}` : ''}
           </p>
         </div>
-        {walkthrough.video_status === 'ready' && walkthrough.has_video ? (
-          <span className="wt-status-pill is-ready">{hi ? 'लिप-सिंक वीडियो' : 'Lip-sync video ready'}</span>
+        {showVideo ? (
+          <span className="wt-status-pill is-ready">
+            {isCameraVideo
+              ? (hi ? 'डॉक्टर वीडियो' : 'Recorded video')
+              : (hi ? 'लिप-सिंक वीडियो' : 'Lip-sync video ready')}
+          </span>
         ) : walkthrough.video_status === 'processing' ? (
           <span className="wt-status-pill is-processing">{hi ? 'वीडियो तैयार हो रहा है' : 'Video rendering'}</span>
         ) : (
@@ -194,7 +224,7 @@ export function WalkthroughPlayer({
         )}
       </div>
 
-      {/* Main retinal stage with synced pointer, pins, and Zoom-style corner doctor bubble */}
+      {/* Main retinal stage with synced trail, pointer, circles, pins, and corner doctor bubble */}
       <div className="wt-stage-wrap">
         {imgSrc ? (
           <img src={imgSrc} alt={hi ? 'रेटिना छवि' : 'Retinal photograph'} className="wt-stage-img" />
@@ -202,25 +232,66 @@ export function WalkthroughPlayer({
           <div className="wt-stage-placeholder">{hi ? 'रेटिना छवि लोड हो रही है…' : 'Loading retinal photograph…'}</div>
         )}
 
-        {pins.map((pin, idx) => (
-          <button
-            key={`${pin.t}-${idx}`}
-            type="button"
-            className={`wt-pin${activePinIdx === idx ? ' is-active' : ''}`}
-            style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
-            aria-label={`Jump to marker ${idx + 1}${pin.label ? `: ${pin.label}` : ''}`}
-            onClick={() => seekTo(pin.t)}
-            onMouseEnter={() => setShowTooltipId(idx)}
-            onMouseLeave={() => setShowTooltipId(null)}
-            onFocus={() => setShowTooltipId(idx)}
-            onBlur={() => setShowTooltipId(null)}
-          >
-            {idx + 1}
-            {(showTooltipId === idx || activePinIdx === idx) && pin.label && (
-              <span className="wt-pin-tooltip">{pin.label}</span>
-            )}
-          </button>
-        ))}
+        {/* Fading motion trail behind pointer */}
+        {trailPath && (
+          <svg className="wt-trail-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <path d={trailPath} fill="none" stroke="rgba(255,255,255,0.68)" strokeWidth="0.85" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        )}
+
+        {/* Highlighted retinal circles */}
+        {circles.map((c, idx) => {
+          const isActive = Math.abs(currentMs - c.t) <= 3500 && currentMs >= c.t - 300;
+          const key = `c-${idx}`;
+          const rPct = (c.r ?? 0.08) * 100;
+          return (
+            <button
+              key={`circle-${c.t}-${idx}`}
+              type="button"
+              className={`wt-circle-mark${isActive ? ' is-active' : ''}`}
+              style={{
+                left: `${c.x * 100}%`,
+                top: `${c.y * 100}%`,
+                width: `${rPct * 2}%`,
+                aspectRatio: '1',
+              }}
+              aria-label={`Jump to area ${idx + 1}${c.label ? `: ${c.label}` : ''}`}
+              onClick={() => seekTo(c.t)}
+              onMouseEnter={() => setShowTooltipKey(key)}
+              onMouseLeave={() => setShowTooltipKey(null)}
+              onFocus={() => setShowTooltipKey(key)}
+              onBlur={() => setShowTooltipKey(null)}
+            >
+              {(showTooltipKey === key || isActive) && c.label && (
+                <span className="wt-pin-tooltip">{c.label}</span>
+              )}
+            </button>
+          );
+        })}
+
+        {pins.map((pin, idx) => {
+          const key = `p-${idx}`;
+          const isActive = marks[activeMarkIdx] === pin;
+          return (
+            <button
+              key={`${pin.t}-${idx}`}
+              type="button"
+              className={`wt-pin${isActive ? ' is-active' : ''}`}
+              style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
+              aria-label={`Jump to marker ${idx + 1}${pin.label ? `: ${pin.label}` : ''}`}
+              onClick={() => seekTo(pin.t)}
+              onMouseEnter={() => setShowTooltipKey(key)}
+              onMouseLeave={() => setShowTooltipKey(null)}
+              onFocus={() => setShowTooltipKey(key)}
+              onBlur={() => setShowTooltipKey(null)}
+            >
+              {idx + 1}
+              {(showTooltipKey === key || isActive) && pin.label && (
+                <span className="wt-pin-tooltip">{pin.label}</span>
+              )}
+            </button>
+          );
+        })}
 
         {pointer.active && (
           <div
@@ -242,10 +313,20 @@ export function WalkthroughPlayer({
         )}
 
         {/* Corner Zoom-style Doctor Bubble */}
-        <div className={`wt-corner-pip${cornerLeft ? ' is-left' : ''}${playing ? ' is-speaking' : ''}`}>
+        <div
+          className={`wt-corner-pip${cornerLeft ? ' is-left' : ''}${pipExpanded ? ' is-expanded' : ''}${playing ? ' is-speaking' : ''}`}
+        >
           <div className="wt-pip-media">
-            {videoSrc ? (
-              <video ref={videoRef} src={videoSrc} muted playsInline preload="metadata" />
+            {showVideo ? (
+              <video
+                ref={videoRef}
+                src={videoSrc}
+                muted
+                playsInline
+                preload="auto"
+                style={isCameraVideo ? { transform: 'scaleX(-1)' } : undefined}
+                onError={() => setVideoFailed(true)}
+              />
             ) : photoSrc ? (
               <img src={photoSrc} alt={walkthrough.doctor_name || 'Doctor'} />
             ) : (
@@ -260,7 +341,20 @@ export function WalkthroughPlayer({
             >
               ↔
             </button>
-            {videoSrc && <span className="wt-pip-badge">{hi ? 'AI सिंक' : 'Synced'}</span>}
+            <button
+              type="button"
+              className="wt-pip-size"
+              title={pipExpanded ? 'Shrink doctor view' : 'Enlarge doctor view'}
+              aria-label={pipExpanded ? 'Shrink doctor view' : 'Enlarge doctor view'}
+              onClick={() => setPipExpanded(v => !v)}
+            >
+              {pipExpanded ? '−' : '+'}
+            </button>
+            {showVideo && (
+              <span className="wt-pip-badge">
+                {isCameraVideo ? (hi ? 'वीडियो' : 'Camera') : (hi ? 'AI सिंक' : 'Synced')}
+              </span>
+            )}
           </div>
           <div className="wt-pip-caption">{walkthrough.doctor_name || (hi ? 'डॉक्टर' : 'Specialist')}</div>
         </div>
@@ -272,7 +366,7 @@ export function WalkthroughPlayer({
           ref={audioRef}
           src={audioSrc}
           muted={muted}
-          preload="metadata"
+          preload="auto"
           onLoadedMetadata={e => {
             const d = e.currentTarget.duration;
             if (Number.isFinite(d) && d > 0) setDurationMs(Math.round(d * 1000));
@@ -328,18 +422,20 @@ export function WalkthroughPlayer({
         </button>
       </div>
 
-      {/* Jump to numbered retinal spots */}
-      {pins.length > 0 && (
+      {/* Jump to numbered retinal spots and circled areas */}
+      {marks.length > 0 && (
         <div className="wt-pin-row" aria-label={hi ? 'चिह्नित बिंदु' : 'Marked spots'}>
-          {pins.map((pin, idx) => (
+          {marks.map((mark, idx) => (
             <button
-              key={`chip-${pin.t}-${idx}`}
+              key={`chip-${mark.kind}-${mark.t}-${idx}`}
               type="button"
-              className={`wt-pin-chip${activePinIdx === idx ? ' is-active' : ''}`}
-              onClick={() => seekTo(pin.t)}
+              className={`wt-pin-chip${activeMarkIdx === idx ? ' is-active' : ''}`}
+              onClick={() => seekTo(mark.t)}
             >
-              <b>{idx + 1}</b>
-              <span>{pin.label || (hi ? `बिंदु ${idx + 1}` : `Spot ${idx + 1}`)} · {formatMs(pin.t)}</span>
+              <b className={mark.kind === 'circle' ? 'is-circle' : undefined}>
+                {mark.kind === 'circle' ? '○' : pins.indexOf(mark) + 1}
+              </b>
+              <span>{mark.label || (hi ? `बिंदु ${idx + 1}` : mark.kind === 'circle' ? 'Area' : `Spot ${idx + 1}`)} · {formatMs(mark.t)}</span>
             </button>
           ))}
         </div>
@@ -350,13 +446,17 @@ export function WalkthroughPlayer({
       )}
 
       <p className="wt-disclosure">
-        {walkthrough.has_video && walkthrough.video_status === 'ready'
+        {showVideo && isCameraVideo
           ? (hi
-            ? `कोने का वीडियो ${walkthrough.doctor_name} की प्रोफ़ाइल फोटो और उनकी वास्तविक रिकॉर्ड की गई आवाज़ से AI लिप-सिंक द्वारा बनाया गया है। रेटिना बिंदु डॉक्टर ने स्वयं चिह्नित किए हैं।`
-            : `Corner clip is AI lip-synced from ${walkthrough.doctor_name}'s consented profile photo and recorded voice. Retinal spots were marked manually by the doctor.`)
-          : (hi
-            ? `डॉक्टर ${walkthrough.doctor_name} द्वारा रिकॉर्ड की गई आवाज़ और हाथ से चिह्नित रेटिना बिंदु। यह अंतिम निदान नहीं है।`
-            : `Recorded voice and manually marked retinal spots by ${walkthrough.doctor_name}. Screening explanation only — not a substitute for in-person care.`)}
+            ? `डॉक्टर ${walkthrough.doctor_name} का वास्तविक रिकॉर्ड किया गया वीडियो, आवाज़ और हाथ से चिह्नित रेटिना बिंदु। यह अंतिम निदान नहीं है।`
+            : `Recorded directly by ${walkthrough.doctor_name} with live camera, voice, and manually marked retinal spots. Screening explanation only — not a substitute for in-person care.`)
+          : showVideo
+            ? (hi
+              ? `कोने का वीडियो ${walkthrough.doctor_name} की प्रोफ़ाइल फोटो और उनकी वास्तविक रिकॉर्ड की गई आवाज़ से AI लिप-सिंक द्वारा बनाया गया है। रेटिना बिंदु डॉक्टर ने स्वयं चिह्नित किए हैं।`
+              : `Corner clip is AI lip-synced from ${walkthrough.doctor_name}'s consented profile photo and recorded voice. Retinal spots were marked manually by the doctor.`)
+            : (hi
+              ? `डॉक्टर ${walkthrough.doctor_name} द्वारा रिकॉर्ड की गई आवाज़ और हाथ से चिह्नित रेटिना बिंदु। यह अंतिम निदान नहीं है।`
+              : `Recorded voice and manually marked retinal spots by ${walkthrough.doctor_name}. Screening explanation only — not a substitute for in-person care.`)}
       </p>
     </section>
   );

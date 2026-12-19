@@ -32,12 +32,15 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
   VideoPlayerController? _video;
   bool _failed = false;
   bool _cornerLeft = false;
+  bool _pipExpanded = false;
   bool _syncing = false;
   double _speed = 1;
   double? _dragMs;
   Timer? _poll;
   List<Map<String, dynamic>> _events = [];
+  List<Map<String, dynamic>> _marks = [];
   List<Map<String, dynamic>> _pins = [];
+  List<Map<String, dynamic>> _circles = [];
 
   bool get _playing => _audio?.value.isPlaying ?? false;
   double get _currentMs =>
@@ -88,7 +91,11 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
         return;
       }
       _events = (wt['events'] as List).cast<Map<String, dynamic>>();
+      _marks = _events
+          .where((e) => e['kind'] == 'pin' || e['kind'] == 'circle')
+          .toList();
       _pins = _events.where((e) => e['kind'] == 'pin').toList();
+      _circles = _events.where((e) => e['kind'] == 'circle').toList();
       final eye = wt['eye'];
       final side = eye == 'left' || eye == 'right' ? eye as String : null;
       final token = await widget.api.token;
@@ -199,7 +206,7 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
       if (video.value.playbackSpeed != _speed) {
         await video.setPlaybackSpeed(_speed);
       }
-      if ((video.value.position - value.position).inMilliseconds.abs() > 240) {
+      if ((video.value.position - value.position).inMilliseconds.abs() > 120) {
         await video.seekTo(value.position);
       }
       final play = value.isPlaying && !value.isBuffering;
@@ -223,7 +230,9 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
   }
 
   ({double x, double y, bool active}) _pointerAt(double tMs) {
-    final events = _events;
+    final events = _events
+        .where((e) => e['kind'] == 'move' || e['kind'] == 'pin')
+        .toList();
     if (events.isEmpty) return (x: 0.5, y: 0.5, active: false);
     double numOf(Object? v, double fallback) =>
         v is num ? v.toDouble() : fallback;
@@ -306,12 +315,29 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
   Widget _player() {
     final wt = _walkthrough!;
     final pins = _pins;
+    final circles = _circles;
+    final marks = _marks;
     final pointer = _pointerAt(_currentMs);
     final doctorName = '${wt['doctor_name'] ?? 'Specialist'}';
     final summaryNote = '${wt['summary_note'] ?? ''}'.trim();
+    final isCameraVideo = wt['lipsync_provider'] == 'camera';
     final hasVideo =
         _video?.value.isInitialized == true && !_video!.value.hasError;
-    final activePin = pins.lastIndexWhere((pin) => pin['t'] <= _currentMs);
+    final activePin = pins.lastIndexWhere(
+      (pin) => ((pin['t'] as num?)?.toDouble() ?? 0) <= _currentMs,
+    );
+    final pipWidth = _pipExpanded ? 152.0 : 94.0;
+    final trailPoints = _events
+        .where(
+          (e) =>
+              e['kind'] == 'move' &&
+              ((e['t'] as num?)?.toDouble() ?? 0) <= _currentMs &&
+              _currentMs - ((e['t'] as num?)?.toDouble() ?? 0) <= 1200,
+        )
+        .toList();
+    final visibleTrail = trailPoints.length > 26
+        ? trailPoints.sublist(trailPoints.length - 26)
+        : trailPoints;
     return Container(
       margin: const EdgeInsets.only(top: 16),
       padding: const EdgeInsets.all(14),
@@ -369,7 +395,9 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
                   ),
                 ),
                 child: Text(
-                  hasVideo ? 'Lip-sync ready' : 'Voice + spots',
+                  hasVideo
+                      ? (isCameraVideo ? 'Doctor video' : 'Lip-sync ready')
+                      : 'Voice + spots',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
@@ -412,6 +440,52 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
                             ),
                           ),
                         ),
+                      if (visibleTrail.length >= 2)
+                        IgnorePointer(
+                          child: CustomPaint(
+                            painter: _TrailPainter(visibleTrail),
+                          ),
+                        ),
+                      for (var i = 0; i < circles.length; i++) ...[
+                        () {
+                          final c = circles[i];
+                          final cx = ((c['x'] as num?)?.toDouble() ?? 0.5) * w;
+                          final cy = ((c['y'] as num?)?.toDouble() ?? 0.5) * h;
+                          final rPx =
+                              (((c['r'] as num?)?.toDouble() ?? 0.08).clamp(
+                                0.025,
+                                0.35,
+                              )) *
+                              w;
+                          final ct = (c['t'] as num?)?.toDouble() ?? 0;
+                          final active =
+                              _currentMs >= ct - 300 &&
+                              (_currentMs - ct).abs() <= 3500;
+                          return Positioned(
+                            left: cx - rPx,
+                            top: cy - rPx,
+                            width: rPx * 2,
+                            height: rPx * 2,
+                            child: GestureDetector(
+                              onTap: () => _seek(ct),
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: const Color(
+                                    0xfff59e0b,
+                                  ).withValues(alpha: active ? 0.24 : 0.12),
+                                  border: Border.all(
+                                    color: active
+                                        ? const Color(0xfffbbf24)
+                                        : const Color(0xfff59e0b),
+                                    width: active ? 3 : 2,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }(),
+                      ],
                       for (var i = 0; i < pins.length; i++)
                         Positioned(
                           left:
@@ -478,12 +552,13 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
                         bottom: 8,
                         child: GestureDetector(
                           onTap: () =>
-                              setState(() => _cornerLeft = !_cornerLeft),
-                          child: Container(
-                            width: 74,
+                              setState(() => _pipExpanded = !_pipExpanded),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            width: pipWidth,
                             decoration: BoxDecoration(
                               color: Colors.white,
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: _playing ? _teal : Colors.white,
                                 width: 2,
@@ -495,14 +570,21 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
                               children: [
                                 AspectRatio(
                                   aspectRatio: 1,
-                                  child: hasVideo && !_video!.value.isBuffering
-                                      ? VideoPlayer(_video!)
-                                      : _doctorPhotoBytes != null
-                                      ? Image.memory(
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      if (hasVideo)
+                                        Transform.flip(
+                                          flipX: isCameraVideo,
+                                          child: VideoPlayer(_video!),
+                                        )
+                                      else if (_doctorPhotoBytes != null)
+                                        Image.memory(
                                           _doctorPhotoBytes!,
                                           fit: BoxFit.cover,
                                         )
-                                      : Container(
+                                      else
+                                        Container(
                                           color: const Color(0xff142830),
                                           alignment: Alignment.center,
                                           child: const Icon(
@@ -510,6 +592,31 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
                                             color: Colors.white70,
                                           ),
                                         ),
+                                      Positioned(
+                                        top: 3,
+                                        right: 3,
+                                        child: GestureDetector(
+                                          onTap: () => setState(
+                                            () => _cornerLeft = !_cornerLeft,
+                                          ),
+                                          child: Container(
+                                            width: 22,
+                                            height: 22,
+                                            alignment: Alignment.center,
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xaa0c171c),
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: const Icon(
+                                              Icons.swap_horiz_rounded,
+                                              size: 14,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                                 Container(
                                   width: double.infinity,
@@ -518,7 +625,7 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
                                       : const Color(0xff142830),
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 4,
-                                    vertical: 2,
+                                    vertical: 3,
                                   ),
                                   child: Text(
                                     doctorName,
@@ -527,7 +634,7 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(
                                       color: Colors.white,
-                                      fontSize: 9,
+                                      fontSize: 9.5,
                                     ),
                                   ),
                                 ),
@@ -578,18 +685,22 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
             ],
           ),
 
-          if (pins.isNotEmpty) ...[
+          if (marks.isNotEmpty) ...[
             const SizedBox(height: 6),
             Wrap(
               spacing: 8,
               runSpacing: 6,
               children: [
-                for (var i = 0; i < pins.length; i++)
+                for (var i = 0; i < marks.length; i++)
                   ActionChip(
                     avatar: CircleAvatar(
-                      backgroundColor: _teal,
+                      backgroundColor: marks[i]['kind'] == 'circle'
+                          ? const Color(0xffd97706)
+                          : _teal,
                       child: Text(
-                        '${i + 1}',
+                        marks[i]['kind'] == 'circle'
+                            ? '○'
+                            : '${pins.indexOf(marks[i]) + 1}',
                         style: const TextStyle(
                           fontSize: 11,
                           color: Colors.white,
@@ -597,10 +708,10 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
                       ),
                     ),
                     label: Text(
-                      '${pins[i]['label'] ?? 'Spot ${i + 1}'} · ${_formatMs(((pins[i]['t'] as num?)?.toDouble() ?? 0))}',
+                      '${marks[i]['label'] ?? (marks[i]['kind'] == 'circle' ? 'Area' : 'Spot ${i + 1}')} · ${_formatMs(((marks[i]['t'] as num?)?.toDouble() ?? 0))}',
                       style: const TextStyle(fontSize: 12),
                     ),
-                    onPressed: () => _seek((pins[i]['t'] as num).toDouble()),
+                    onPressed: () => _seek((marks[i]['t'] as num).toDouble()),
                   ),
               ],
             ),
@@ -612,7 +723,10 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
             value: _speed,
             items: [
               for (final speed in [0.75, 1.0, 1.25, 1.5, 2.0])
-                DropdownMenuItem(value: speed, child: Text("${uiWord(context, 'playback_speed')} $speed×")),
+                DropdownMenuItem(
+                  value: speed,
+                  child: Text("${uiWord(context, 'playback_speed')} $speed×"),
+                ),
             ],
             onChanged: (speed) async {
               if (speed == null) return;
@@ -641,7 +755,11 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
           Text(
             uiWord(
               context,
-              hasVideo ? 'walkthrough_video_notice' : 'walkthrough_audio_notice',
+              hasVideo
+                  ? (isCameraVideo
+                        ? 'walkthrough_camera_notice'
+                        : 'walkthrough_video_notice')
+                  : 'walkthrough_audio_notice',
             ),
             style: const TextStyle(fontSize: 11, color: _muted, height: 1.4),
           ),
@@ -649,4 +767,39 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
       ),
     );
   }
+}
+
+class _TrailPainter extends CustomPainter {
+  _TrailPainter(this.points);
+
+  final List<Map<String, dynamic>> points;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (points.length < 2) return;
+    final paint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.68)
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+    final path = Path();
+    for (var i = 0; i < points.length; i++) {
+      final px = ((points[i]['x'] as num?)?.toDouble() ?? 0.5) * size.width;
+      final py = ((points[i]['y'] as num?)?.toDouble() ?? 0.5) * size.height;
+      if (i == 0) {
+        path.moveTo(px, py);
+      } else {
+        path.lineTo(px, py);
+      }
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _TrailPainter oldDelegate) =>
+      oldDelegate.points.length != points.length ||
+      (points.isNotEmpty &&
+          oldDelegate.points.isNotEmpty &&
+          oldDelegate.points.last['t'] != points.last['t']);
 }

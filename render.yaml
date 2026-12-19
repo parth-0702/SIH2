@@ -52,3 +52,7 @@ services:
         value: https://photon.komoot.io
       - key: GEOCODING_COUNTRY_CODES
         value: in
+      - key: D_ID_API_KEY
+        sync: false
+      - key: D_ID_API_BASE
+        value: https://api.d-id.com

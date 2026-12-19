@@ -31,6 +31,8 @@ class Api extends PatientApi {
 }
 
 class Media extends VideoPlayerPlatform {
+  Media({this.expectedVersion = 'v1'});
+  final String expectedVersion;
   int count = 0;
   final positions = <int, Duration>{};
   final playing = <int>{};
@@ -43,7 +45,7 @@ class Media extends VideoPlayerPlatform {
   @override
   Future<int> createWithOptions(VideoCreationOptions options) async {
     expect(options.dataSource.httpHeaders['Authorization'], 'Bearer fake');
-    expect(options.dataSource.uri, contains('version=v1'));
+    expect(options.dataSource.uri, contains('version=$expectedVersion'));
     return ++count;
   }
 
@@ -82,6 +84,38 @@ class Media extends VideoPlayerPlatform {
   Widget buildViewWithOptions(VideoViewOptions options) => const Text('Avatar');
 }
 
+class CameraApi extends Api {
+  @override
+  Future<Map<String, dynamic>> walkthrough(String id) async => {
+    'id': 'v2',
+    'eye': 'left',
+    'duration_ms': 6000,
+    'has_audio': true,
+    'has_video': true,
+    'lipsync_provider': 'camera',
+    'summary_note': 'Camera explanation',
+    'events': [
+      {'kind': 'move', 'x': 0.2, 'y': 0.3, 't': 200},
+      {'kind': 'move', 'x': 0.5, 'y': 0.4, 't': 600},
+      {
+        'kind': 'circle',
+        'x': 0.5,
+        'y': 0.4,
+        'r': 0.14,
+        't': 1500,
+        'label': 'Macula area',
+      },
+    ],
+  };
+  @override
+  Future<Uint8List> eyeImage(String id, String? side) async {
+    expect(side, 'left');
+    return base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII=',
+    );
+  }
+}
+
 void main() {
   testWidgets('authenticated playback and pin seeking', (tester) async {
     final media = Media();
@@ -105,6 +139,24 @@ void main() {
     await tester.tap(find.byTooltip('Pause explanation'));
     await tester.pump(const Duration(milliseconds: 200));
     expect(media.playing, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('camera video label and circle highlight chip render cleanly', (
+    tester,
+  ) async {
+    final media = Media(expectedVersion: 'v2');
+    VideoPlayerPlatform.instance = media;
+    await tester.binding.setSurfaceSize(const Size(360, 850));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PatientWalkthroughPage(api: CameraApi(), caseId: 'demo'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Doctor video'), findsOneWidget);
+    expect(find.text('Macula area · 0:01'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   });

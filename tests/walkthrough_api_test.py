@@ -249,5 +249,110 @@ class WalkthroughApiTest(unittest.TestCase):
         )
         self.assertEqual(resp.status_code, 400)
 
+    def test_camera_video_walkthrough_ready_immediately(self) -> None:
+        fake_mp4 = b"\x00\x00\x00\x18ftypmp42" + b"camera-video"
+        timeline = {
+            "eye": "left",
+            "duration_ms": 8000,
+            "events": [
+                {"t": 500, "x": 0.4, "y": 0.5, "kind": "move"},
+                {"t": 1200, "x": 0.5, "y": 0.5, "r": 0.12, "kind": "circle", "label": "Macula zone"},
+            ],
+            "summary_note": "Direct camera walkthrough.",
+        }
+        with patch.dict(os.environ, {"D_ID_API_KEY": ""}, clear=False):
+            resp = self.http.post(
+                "/api/doc/cases/case-reviewed/walkthrough",
+                headers=self.doc1,
+                data={
+                    "audio": (io.BytesIO(b"RIFFfakewav"), "walkthrough.wav", "audio/wav"),
+                    "video": (io.BytesIO(fake_mp4), "cam.mp4", "video/mp4"),
+                    "timeline": json.dumps(timeline),
+                },
+                content_type="multipart/form-data",
+            )
+            self.assertEqual(resp.status_code, 201)
+            body = resp.get_json()
+            self.assertEqual(body["video_status"], "ready")
+            self.assertTrue(body["has_video"])
+            self.assertEqual(body["lipsync_provider"], "camera")
+            self.assertEqual(body["events"][1]["kind"], "circle")
+            self.assertEqual(body["events"][1]["r"], 0.12)
+
+            # Retry D-ID must not accidentally overwrite a direct camera video
+            retry = self.http.post("/api/doc/cases/case-reviewed/walkthrough/retry-lipsync", headers=self.doc1)
+            self.assertEqual(retry.status_code, 400)
+
+            patient = self.http.get("/api/v1/patient/cases/case-reviewed/walkthrough", headers=self.pat1).get_json()["walkthrough"]
+            self.assertEqual(patient["lipsync_provider"], "camera")
+            self.assertEqual(self.http.get(patient["video_url"], headers=self.pat1).data, fake_mp4)
+            self.assertEqual(self.http.get(patient["video_url"], headers=self.pat2).status_code, 404)
+
+    def test_did_payload_uses_natural_fluent_config(self) -> None:
+        captured: dict = {}
+
+        def fake_upload(endpoint, _field, _filename, _ctype, _raw, _key):
+            return "https://d-id.example/" + endpoint.rsplit("/", 1)[-1]
+
+        def fake_json(method, url, _key, payload=None, timeout=30):
+            if method == "POST" and url.endswith("/talks"):
+                captured.update(payload or {})
+                return {"id": "tlk_natural"}
+            return {"status": "done", "result_url": "https://d-id.example/out.mp4"}
+
+        class _FakeResp:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def read(self):
+                return b"mp4-output"
+
+        with patch.object(walkthrough_api, "_did_upload", side_effect=fake_upload), \
+             patch.object(walkthrough_api, "_did_json_request", side_effect=fake_json), \
+             patch.object(walkthrough_api.urllib.request, "urlopen", return_value=_FakeResp()):
+            video_bytes, talk_id = walkthrough_api.generate_did_lipsync_video(
+                photo_bytes=b"png",
+                photo_mime="image/png",
+                audio_bytes=b"wav",
+                audio_mime="audio/wav",
+                api_key="secret-key",
+                poll_interval=0,
+                max_polls=2,
+            )
+        self.assertEqual(video_bytes, b"mp4-output")
+        self.assertEqual(talk_id, "tlk_natural")
+        self.assertEqual(captured.get("driver_url"), "bank://natural/")
+        cfg = captured.get("config", {})
+        self.assertTrue(cfg.get("fluent"))
+        self.assertTrue(cfg.get("stitch"))
+        self.assertTrue(cfg.get("sharpen"))
+        self.assertTrue(cfg.get("auto_match"))
+
+    def test_did_error_sanitizes_key_and_recovers_stale_processing(self) -> None:
+        err = walkthrough_api.urllib.error.HTTPError(
+            "https://api.d-id.com/talks",
+            400,
+            "Bad Request",
+            {},
+            io.BytesIO(b'{"description":"Face not detected for key secret-did-token"}'),
+        )
+        msg = walkthrough_api._extract_did_error_message(err, "secret-did-token")
+        self.assertIn("Face not detected", msg)
+        self.assertNotIn("secret-did-token", msg)
+
+        self.db.walkthroughs.insert_one({
+            "id": "stale-wt",
+            "case_id": "case-reviewed",
+            "doctor_id": 1,
+            "video_status": "processing",
+            "updated_at": "2020-01-01T00:00:00+00:00",
+            "published": True,
+        })
+        res = self.http.get("/api/doc/cases/case-reviewed/walkthrough", headers=self.doc1).get_json()["walkthrough"]
+        self.assertEqual(res["video_status"], "failed")
+        self.assertIn("timed out", res["video_error"].lower())
+
+
 if __name__ == "__main__":
     unittest.main()
