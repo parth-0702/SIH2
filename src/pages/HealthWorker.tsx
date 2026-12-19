@@ -14,7 +14,7 @@ import { WorkspaceIcon } from '../components/WorkspaceIcon';
 import CaseResultCard from '../components/CaseResultCard';
 import ForwardCaseModal from '../components/ForwardCaseModal';
 import HealthWorkerProfile from '../components/HealthWorkerProfile';
-import { EyeCapture, emptyCapture, passesOfflineQuality, type Capture } from '../components/EyeCapture';
+import { EyeCapture, emptyCapture, hasRequiredPhotos, passesOfflineQuality, type Capture } from '../components/EyeCapture';
 
 import {
   canRetry, deleteCapture, emptyIntake, enableOfflineCapture, offlineEnabled,
@@ -45,6 +45,7 @@ export default function HealthWorker() {
   const [forwardSuccess, setForwardSuccess] = useState('');
   const [form, setForm] = useState(emptyIntake);
   const [capture, setCapture] = useState<Capture>(emptyCapture);
+  const [processingPhoto, setProcessingPhoto] = useState(false);
   const [eyeError, setEyeError] = useState<{ side: Eye; message: string; issues: string[] }>();
   const [geocoding, setGeocoding] = useState(false);
   const [locationMatches, setLocationMatches] = useState<{ display_name: string; token: string }[]>([]);
@@ -230,9 +231,12 @@ export default function HealthWorker() {
   const emailTrimmed = form.patient_email.trim();
   const emailLooksValid = !emailTrimmed || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed.toLowerCase());
   const emailHasBreaks = /[\s\r\n]/.test(form.patient_email);
+  const submitDisabled = submitting || processingPhoto || !hasRequiredPhotos(capture) ||
+    !form.consent || (Boolean(emailTrimmed) && (!form.email_consent || !emailLooksValid));
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (submitting || processingPhoto || !hasRequiredPhotos(capture)) return;
     const saveForSync = !navigator.onLine ||
       (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'queue';
     if (!form.consent) { setSubmitError(t.errConsentRequired); return; }
@@ -250,7 +254,10 @@ export default function HealthWorker() {
     const id = editing?.id || submissionId || Array.from(crypto.getRandomValues(new Uint8Array(16)),
       byte => byte.toString(16).padStart(2, '0')).join('');
     setSubmissionId(id);
-    const item: QueuedCapture = {id, owner, form, capture, createdAt: editing?.createdAt ?? Date.now()};
+    const item: QueuedCapture = {
+      id, owner, form, capture: { ...capture, confirmed: true },
+      createdAt: editing?.createdAt ?? Date.now(),
+    };
     const resetForm = () => {
       setForm(emptyIntake);
       setLocationMatches([]);
@@ -671,6 +678,7 @@ export default function HealthWorker() {
                       <WorkspaceIcon name="eye" />
                     </div>
                     <EyeCapture
+                      onProcessingChange={setProcessingPhoto}
                       value={capture}
                       error={eyeError}
                       busy={submitting}
@@ -700,6 +708,7 @@ export default function HealthWorker() {
                     </label>
 
                     {submitError && <p className="dash-error" role="alert">{submitError}</p>}
+                    <small id="capture-confirmation-note" className="dash-note">{t.captureConfirmationNote}</small>
 
                     <div className="form-actions">
                       <button
@@ -707,12 +716,14 @@ export default function HealthWorker() {
                         id="hw-submit-btn"
                         value={online ? 'upload' : 'queue'}
                         className="button primary"
-                        disabled={submitting || !capture.confirmed || !form.consent || (Boolean(emailTrimmed) && !form.email_consent) || (Boolean(emailTrimmed) && !emailLooksValid)}
+                        aria-describedby="capture-confirmation-note"
+                        disabled={submitDisabled}
                       >
                         {submitting ? t.submittingBtn : online ? t.submitBtn : r1.saveForSyncBtn}
                       </button>
                       {online && offlineReady && <button type="submit" className="button" value="queue"
-                        disabled={submitting || !capture.confirmed || !form.consent || (Boolean(emailTrimmed) && !form.email_consent) || (Boolean(emailTrimmed) && !emailLooksValid)}>
+                        aria-describedby="capture-confirmation-note"
+                        disabled={submitDisabled}>
                         {r1.saveForSyncBtn}
                       </button>}
                       {editing && <button type="button" className="button" onClick={() => {

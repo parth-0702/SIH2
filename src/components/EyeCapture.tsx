@@ -15,6 +15,8 @@ export type Capture = Partial<Record<Eye, Shot>> & {
 export const emptyCapture = (): Capture => ({ mode: 'both', reason: '', override: '', confirmed: false });
 const active = (c: Capture) => sides.filter(side => c.mode === 'both' || c.mode === side);
 
+export const hasRequiredPhotos = (c: Capture) => active(c).every(side => Boolean(c[side]));
+
 export const passesOfflineQuality = (c: Capture) => active(c).every(side => c[side]?.qualityIssues?.length === 0);
 
 function conflict(side: Eye, file?: File) {
@@ -78,12 +80,13 @@ function Preview({ file, label }: { file: File; label: string }) {
 type Props = {
   value: Capture;
   onChange: (c: Capture) => void;
+  onProcessingChange: (processing: boolean) => void;
   busy: boolean;
   offline?: boolean;
   error?: { side: string; message: string; issues: string[] };
 };
 
-export function EyeCapture({ value: c, onChange, busy, offline, error }: Props) {
+export function EyeCapture({ value: c, onChange, onProcessingChange, busy, offline, error }: Props) {
   const { t } = useI18n();
   const r1 = useR1Strings();
   const [working, setWorking] = useState<Eye>();
@@ -103,6 +106,7 @@ export function EyeCapture({ value: c, onChange, busy, offline, error }: Props) 
     if (!file || locked) return;
     onChange({ ...c, confirmed: false });
     setWorking(side);
+    onProcessingChange(true);
     try {
       if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 15 * 1024 * 1024) {
         throw new Error(t.errFileFormat);
@@ -118,12 +122,13 @@ export function EyeCapture({ value: c, onChange, busy, offline, error }: Props) 
     } catch (e) {
       update({ [side]: undefined, override: '' });
       setIssue(`${sideLabels[side]} — ${e instanceof Error && !(e instanceof DOMException) ? e.message : t.errCannotOpenImage}`);
-    } finally { setWorking(undefined); }
+    } finally { setWorking(undefined); onProcessingChange(false); }
   };
 
   async function enhance(side: Eye, shot: Shot) {
     onChange({ ...c, confirmed: false });
     setWorking(side);
+    onProcessingChange(true);
     try {
       const fd = new FormData(); fd.append('photo', shot.file);
       const result = await api.hw.enhance(fd);
@@ -134,7 +139,7 @@ export function EyeCapture({ value: c, onChange, busy, offline, error }: Props) 
       update({ [side]: { ...shot, enhanced: new File([blob], 'enhanced.png', { type: 'image/png' }), useEnhanced: true } });
     } catch (e) {
       setIssue(e instanceof Error ? e.message : t.errEnhanceFailed);
-    } finally { setWorking(undefined); }
+    } finally { setWorking(undefined); onProcessingChange(false); }
   }
 
   const warnings = active(c).filter(side => conflict(side, c[side]?.file));
@@ -257,16 +262,6 @@ export function EyeCapture({ value: c, onChange, busy, offline, error }: Props) 
 
       {issue && <p role="alert" className="dash-error">{issue}</p>}
 
-      <label className="consent-label">
-        <input
-          type="checkbox"
-          required
-          disabled={!active(c).every(side => c[side])}
-          checked={c.confirmed}
-          onChange={e => update({ confirmed: e.target.checked })}
-        />
-        <span>{t.eyesConfirmedLabel}</span>
-      </label>
       {cameraEye && <LiveRetinaCamera eyeLabel={sideLabels[cameraEye]} onClose={() => setCameraEye(undefined)}
         onCapture={file => { setCameraEye(undefined); void choose(cameraEye, file); }} />}
     </fieldset>

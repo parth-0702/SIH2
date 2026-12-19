@@ -3,6 +3,47 @@ const assert = require('node:assert/strict');
 const {createServer, preview} = require('vite');
 const {writeFileSync} = require('node:fs');
 
+async function readOfflineStorage(page, writeLegacy = false) {
+  return page.evaluate(async writeLegacy => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('netra-offline-capture', 2);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(['captures', 'keys'], writeLegacy ? 'readwrite' : 'readonly');
+        const store = tx.objectStore('captures');
+        const capture = store.getAll();
+        const key = tx.objectStore('keys').get('capture-v2');
+        capture.onsuccess = () => {
+          if (!writeLegacy) return;
+          const [row] = capture.result;
+          const original = row.photos.right.original;
+          store.put({
+            id: row.id, owner: row.owner, createdAt: row.createdAt,
+            form: {screening_patient_id: 'PHC-015', patient_name: 'Demo Patient', patient_mobile: '1234567890',
+              patient_place: 'Rajkot', patient_age: '55', diabetes_duration: '8', place_token: '',
+              consent: true, patient_email: '', email_consent: false},
+            capture: {mode: 'right', reason: 'Single eye for demo', override: '', confirmed: true,
+              right: {file: new File([original], 'Demo Patient OD.png', {type: original.type}), qualityIssues: []}},
+          });
+        };
+        tx.onabort = () => reject(tx.error);
+        tx.oncomplete = () => {
+          const [row] = capture.result;
+          resolve(row ? {
+            fields: Object.keys(row).sort(), version: row.version,
+            nonExtractableKey: key.result?.extractable === false,
+            anonymousPhoto: row.photos?.right.original instanceof Blob && !(row.photos.right.original instanceof File),
+            ciphertext: row.payload ? Array.from(new Uint8Array(row.payload)) : [],
+          } : null);
+        };
+      });
+    } finally { db.close(); }
+  }, writeLegacy);
+}
+
 async function auditCaptureWithLighthouse(url, port) {
   const {snapshot} = require('lighthouse');
   const {connect} = require('puppeteer-core');
@@ -139,22 +180,35 @@ async function main() {
     await page.getByRole('button', {name: 'English'}).click();
     await file.setInputFiles('docs/audit-assets/non_referable-original.png');
     await page.getByText(/Passes on-device focus/).waitFor();
-    await page.getByLabel(/I verified the patient/).check();
     await page.getByLabel(/I confirm the patient/).check();
     await page.getByRole('button', {name: 'Save for sync'}).click();
     await page.getByText('Pending sync', {exact: false}).waitFor();
     assert.equal(uploads.length, 0);
+    const saved = await readOfflineStorage(page);
+    assert.deepEqual(saved.fields, ['createdAt', 'id', 'nonce', 'owner', 'payload', 'photos', 'version']);
+    assert.equal(saved.nonExtractableKey, true);
+    assert.equal(saved.anonymousPhoto, true);
+    assert.ok(!Buffer.from(saved.ciphertext).includes(Buffer.from('Demo Patient')));
 
+    // Recreate the previous release's record format before reopening the capture page.
+    await readOfflineStorage(page, true);
     await page.reload({waitUntil: 'domcontentloaded'});
     await page.getByText('Pending sync', {exact: false}).waitFor();
+    const migrated = await readOfflineStorage(page);
+    assert.equal(migrated.version, 2);
+    assert.deepEqual(migrated.fields, saved.fields);
+    assert.equal(migrated.anonymousPhoto, true);
+    assert.notDeepEqual(migrated.ciphertext, saved.ciphertext);
     await context.setOffline(false);
     await page.getByText('Upload will retry when the server is reachable.').waitFor();
     await page.getByRole('button', {name: 'Sync now'}).click();
     await page.getByText('1 capture synced.', {exact: true}).waitFor();
     assert.equal(await page.getByText('Pending sync', {exact: false}).count(), 0);
     assert.equal(uploads.length, 2);
+    assert.equal(await readOfflineStorage(page), null);
     for (const upload of uploads) {
       assert.match(upload, /name="screening_patient_id"\r\n\r\nPHC-015/);
+      assert.match(upload, /name="patient_name"\r\n\r\nDemo Patient/);
       assert.match(upload, /name="patient_age"\r\n\r\n55/);
       assert.match(upload, /name="diabetes_duration"\r\n\r\n8/);
       assert.match(upload, /name="place_token"\r\n\r\nsigned-place/);
@@ -163,7 +217,7 @@ async function main() {
     const submissionId = upload => upload.match(/name="submission_id"\r\n\r\n([\w-]+)/)?.[1];
     assert.ok(submissionId(uploads[0]));
     assert.equal(submissionId(uploads[0]), submissionId(uploads[1]));
-    console.log('360px capture, live camera, five-step replay, Telugu/Hindi speech handoff, offline queue and retry passed.');
+    console.log('360px capture, live camera, onboarding, speech handoff, encrypted queue migration and offline retry passed.');
   } catch (error) {
     if (page) console.error(await page.evaluate(async () => ({
       text: document.body.innerText, url: location.href, online: navigator.onLine,

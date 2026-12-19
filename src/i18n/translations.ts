@@ -214,7 +214,7 @@ export interface Translations {
   useEnhancedLabel: string;
   swapEyesBtn: string;
   filenameConflict: (sidesText: string) => string;
-  eyesConfirmedLabel: string;
+  captureConfirmationNote: string;
   errFileFormat: string;
   errDuplicateEye: string;
   errCannotOpenImage: string;
@@ -596,7 +596,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     useEnhancedLabel: 'Use enhanced preview below the original. This aid is unvalidated. The original is retained.',
     swapEyesBtn: 'Swap left and right',
     filenameConflict: sidesText => `Filename conflicts with ${sidesText} eye. Swap or replace the photo, or explain how you verified the side.`,
-    eyesConfirmedLabel: 'I verified the patient and eye labels against the capture record.',
+    captureConfirmationNote: 'Submitting or saving confirms you checked the patient and eye labels against the capture record.',
     errFileFormat: 'Choose a JPEG or PNG up to 15 MB.',
     errDuplicateEye: 'This photo is already in the other slot. Select a separate capture.',
     errCannotOpenImage: 'Cannot open this image.',
@@ -1014,7 +1014,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     useEnhancedLabel: 'అసలు ఫోటో క్రింద ఉన్న మెరుగుపరిచిన ఫోటోను ఉపయోగించండి. అసలు ఫోటో సురక్షితంగా ఉంటుంది.',
     swapEyesBtn: 'కుడి మరియు ఎడమ మార్చండి',
     filenameConflict: sidesText => `ఫైల్ పేరు ${sidesText} కంటితో సరిపోలడం లేదు. ఫోటోను మార్చండి లేదా ఎలా నిర్ధారించారో రాయండి.`,
-    eyesConfirmedLabel: 'నేను రోగి మరియు కంటి లేబుళ్లను రికార్డుతో సరిచూశాను.',
+    captureConfirmationNote: 'సమర్పించడం లేదా సేవ్ చేయడం ద్వారా రోగి వివరాలు, కంటి లేబుళ్లను రికార్డుతో సరిచూశారని నిర్ధారిస్తున్నారు.',
     errFileFormat: '15 MB లోపు JPEG లేదా PNG ఫోటోను ఎంచుకోండి.',
     errDuplicateEye: 'ఈ ఫోటో మరో కంటి స్లాట్‌లో ఇప్పటికే ఉంది. వేరు ఫోటోను ఎంచుకోండి.',
     errCannotOpenImage: 'ఈ ఫోటోను తెరవలేకపోయాము.',
@@ -1432,7 +1432,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     useEnhancedLabel: 'मूल फ़ोटो के नीचे बेहतर की गई फ़ोटो का उपयोग करें। मूल फ़ोटो सुरक्षित रहेगी।',
     swapEyesBtn: 'दाईं और बाईं बदलें',
     filenameConflict: sidesText => `फ़ाइल नाम ${sidesText} आँख से मेल नहीं खाता। फ़ोटो बदलें या सत्यापन कारण लिखें।`,
-    eyesConfirmedLabel: 'मैंने मरीज़ और आँख के लेबल रिकॉर्ड से सत्यापित कर लिए हैं।',
+    captureConfirmationNote: 'जमा करने या सहेजने से आप पुष्टि करते हैं कि आपने रिकॉर्ड से मरीज़ और आँख के लेबल की जाँच की है।',
     errFileFormat: '15 MB तक की JPEG या PNG फ़ोटो चुनें।',
     errDuplicateEye: 'यह फ़ोटो दूसरी आँख के स्लॉट में पहले से है। अलग फ़ोटो चुनें।',
     errCannotOpenImage: 'यह फ़ोटो नहीं खुल सकी।',

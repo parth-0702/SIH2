@@ -3,6 +3,7 @@ import datetime
 import uuid
 from typing import Optional
 
+from case_identity import read_identity
 from config import (
     TRANSFER_REASON_TYPES,
     TRANSFER_TIMEOUT_NORMAL_HOURS,
@@ -96,7 +97,7 @@ def transfer_summary(db, row: dict) -> dict:
         "to_doctor_id": row.get("to_doctor_id"),
         "from_doctor_name": sender.get("name") or "—",
         "to_doctor_name": target.get("name") or "—",
-        "patient_name": case.get("patient_name") or "—",
+        "patient_name": read_identity(db, case).get("patient_name") or "—",
         "patient_id": case.get("id", "")[:8] if case.get("id") else None,
         "ai_grade": case.get("ai_grade"),
         "is_urgent": bool(row.get("is_urgent")),

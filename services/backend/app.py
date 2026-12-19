@@ -41,6 +41,8 @@ from config import (
 )
 from db import init_db, get_db, ping_db, doc_to_dict
 from auth import make_token, login_required, role_required
+from case_identity import REFERENCE, FIELDS as IDENTITY_FIELDS, legacy_identity, read_identity, reference_filter, replace_identity, with_identity, write_identity
+from private_records import PrivateDataUnavailable, check_key, email_lookup_key, init_local_key
 from rate_limit import rate_limit
 from routing import assign_doctor, build_forward_options, pending_case_count, haversine_km, nearest_referral_facility
 from follow_up import apply_grade_follow_up
@@ -118,6 +120,12 @@ def api_internal_error(error):
                     "code": "service_error"}), 500
 
 
+@app.errorhandler(PrivateDataUnavailable)
+def private_data_unavailable(_error):
+    logger.error("Patient identity storage is unavailable")
+    return jsonify(error="Patient data is temporarily unavailable.", code="patient_data_unavailable"), 503
+
+
 # ── Health & Liveness Endpoints ──────────────────────────────────────────────
 
 @app.route("/healthz", methods=["GET"])
@@ -136,6 +144,7 @@ def healthz():
 @app.route("/api/ready", methods=["GET"])
 def readyz():
     """Readiness probe: verifies connection to MongoDB Atlas."""
+    check_key()
     if ping_db():
         return jsonify({
             "status": "ready",
@@ -183,6 +192,9 @@ def log_event(db, case_id: str, actor_id: int | None, event_type: str, detail: s
 
 def enrich_case(db, case: dict) -> dict:
     """Attach doctor name, doctor place, and health worker name to a case dict."""
+    case = with_identity(db, case)
+    for field in (REFERENCE, "patient_latitude", "patient_longitude", "geocoding_place_id", "geocoding_display_name"):
+        case.pop(field, None)
     assigned_doc_id = case.get("assigned_doctor_id")
     hw_id = case.get("health_worker_id")
     forwarded_by = case.get("forwarded_by")
@@ -319,8 +331,9 @@ def notifications_unsubscribe(token):
             {"Content-Type": "text/html; charset=utf-8"},
         )
 
-    case_email = str(case.get("patient_email") or "").strip().lower()
-    if case_email and case_email != payload["email"]:
+    case_email = str(read_identity(db, case).get("patient_email") or "").strip().lower()
+    expected = email_lookup_key(case_email) if case_email and "email_key" in payload else case_email
+    if not case_email or expected != payload.get("email_key", payload.get("email")):
         return (
             "<!DOCTYPE html><html><body><h1>Invalid link</h1>"
             "<p>This unsubscribe link does not match the case contact email.</p></body></html>",
@@ -329,10 +342,12 @@ def notifications_unsubscribe(token):
         )
 
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    db.cases.update_one(
-        {"id": payload["case_id"]},
+    result = db.cases.update_one(
+        {"id": payload["case_id"], **reference_filter(case)},
         {"$set": {"email_opt_out": True, "updated_at": now_iso}},
     )
+    if not result.matched_count:
+        return jsonify(error="Patient contact changed. Use the latest unsubscribe link."), 409
     log_event(db, payload["case_id"], None, "email_opt_out", "Patient unsubscribed via email link")
     return (
         "<!DOCTYPE html><html><body style='font-family:sans-serif;max-width:32rem;margin:3rem auto'>"
@@ -744,6 +759,7 @@ def case_patient_contact(case_id):
     case, error = _require_hw_case(db, case_id)
     if error:
         return error
+    identity = read_identity(db, case)
 
     data = request.get_json(silent=True) or {}
     if not isinstance(data, dict):
@@ -753,7 +769,7 @@ def case_patient_contact(case_id):
     if "patient_email" not in data and "email_consent" not in data and "patient_email_consent" not in data:
         return jsonify({"error": "Provide patient_email and/or email_consent"}), 400
 
-    raw_email = data.get("patient_email", case.get("patient_email"))
+    raw_email = data.get("patient_email", identity.get("patient_email"))
     if raw_email is None or raw_email == "":
         patient_email = ""
     else:
@@ -771,7 +787,6 @@ def case_patient_contact(case_id):
     if not patient_email:
         email_consent = False
         updates = {
-            "patient_email": None,
             "email_consent": False,
             "email_consent_at": None,
             "patient_email_consent": False,
@@ -783,7 +798,6 @@ def case_patient_contact(case_id):
                 "error": "Patient email consent is required when an email address is provided"
             }), 400
         updates = {
-            "patient_email": patient_email,
             "email_consent": True,
             "email_consent_at": case.get("email_consent_at") or now_iso,
             "patient_email_consent": True,
@@ -791,7 +805,9 @@ def case_patient_contact(case_id):
             "updated_at": now_iso,
         }
 
-    db.cases.update_one({"id": case_id, "health_worker_id": g.user["id"]}, {"$set": updates})
+    if not replace_identity(db, case, {**identity, "patient_email": patient_email or None},
+                            case_changes=updates, guards={"health_worker_id": g.user["id"]}):
+        return jsonify(error="Patient contact changed. Reload the case and try again."), 409
     log_event(db, case_id, g.user["id"], "patient_contact_updated",
               "Email removed" if not patient_email else f"Email updated (consent={email_consent})")
     updated = db.cases.find_one({"id": case_id})
@@ -1128,7 +1144,8 @@ def hw_submit():
     except RuntimeError:
         return jsonify({"error": "No doctors available. Contact the administrator."}), 503
 
-    # 8. Store images in GridFS and create Case document
+    # 8. Store images in GridFS and create the screening and identity records.
+    check_key()
     case_id = str(uuid.uuid4())
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
     try:
@@ -1188,16 +1205,29 @@ def hw_submit():
 
     if submission_key:
         case_doc["_id"] = submission_key
+    identity = legacy_identity(case_doc)
+    for field in IDENTITY_FIELDS:
+        case_doc.pop(field, None)
+    identity_ref = None
     try:
+        identity_ref = write_identity(db, case_id, identity)
+        case_doc[REFERENCE] = identity_ref
         db.cases.insert_one(case_doc)
     except DuplicateKeyError:
+        if identity_ref:
+            db.case_identities.delete_one({"_id": identity_ref})
         delete_case_images(db, case_id)
         existing = db.cases.find_one({"_id": submission_key}) if submission_key else None
         if existing:
             return jsonify(enrich_case(db, doc_to_dict(existing)))
         return jsonify(error="Database error recording screening case. Please try again."), 500
     except Exception:
-        logger.exception("Failed to insert screening %s", case_id)
+        logger.error("Failed to insert screening %s", case_id)
+        # Do not delete files or identity when MongoDB may have committed the case.
+        if db.cases.find_one({"id": case_id}):
+            return jsonify(enrich_case(db, doc_to_dict(case_doc))), 200
+        if identity_ref:
+            db.case_identities.delete_one({"_id": identity_ref})
         delete_case_images(db, case_id)
         return jsonify(error="Database error recording screening case. Please try again."), 500
 
@@ -1219,6 +1249,7 @@ def hw_submit():
         logger.error("Failed to insert case document for case %s: %s", case_id, e)
         # Never leave a submitted case pointing at deleted files after an audit failure.
         db.cases.delete_one({"id": case_id})
+        db.case_identities.delete_many({"case_id": case_id})
         db.case_events.delete_many({"case_id": case_id})
         delete_case_images(db, case_id)
         return jsonify({"error": "Database error recording screening case."}), 500
@@ -1228,7 +1259,7 @@ def hw_submit():
 
     doctor_row = db.users.find_one({"id": doctor_id}, {"name": 1, "place_name": 1, "_id": 0}) or {}
     try:
-        notify_case_received(db, {**case_doc, **enriched}, doctor_row)
+        notify_case_received(db, case_doc, doctor_row)
     except Exception:
         logger.exception("Patient email notify failed after create for case %s", case_id)
 
@@ -1258,6 +1289,7 @@ def case_forward_options(case_id):
     case, error = _require_hw_case(db, case_id)
     if error:
         return error
+    case = with_identity(db, case)
 
     doctors = list(db.users.find(
         {"role": "doctor"},
@@ -1284,6 +1316,7 @@ def case_forward(case_id):
     case, error = _require_hw_case(db, case_id)
     if error:
         return error
+    case = with_identity(db, case)
 
     if case.get("status") != "Pending":
         return jsonify({
@@ -1425,6 +1458,7 @@ def case_transfer_options(case_id):
     case, error = _require_assigned_doctor_case(db, case_id)
     if error:
         return error
+    case = with_identity(db, case)
     doctors = list(db.users.find(
         {"role": "doctor"},
         {"_id": 0, "id": 1, "name": 1, "place_name": 1, "latitude": 1, "longitude": 1},
@@ -1980,6 +2014,7 @@ def doc_review(case_id):
     case = db.cases.find_one({"id": case_id})
     if not case or case.get("assigned_doctor_id") != g.user["id"]:
         return jsonify({"error": "Not found"}), 404
+    case = with_identity(db, case)
 
     data = request.get_json(silent=True) or {}
     if not isinstance(data, dict):
@@ -2350,5 +2385,9 @@ if os.getenv("MONGODB_URI"):
         pass
 
 if __name__ == "__main__":
+    if IS_PRODUCTION:
+        check_key()
+    else:
+        init_local_key()
     init_app()
     app.run(host=HOST, port=PORT, debug=False)

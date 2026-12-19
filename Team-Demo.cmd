@@ -36,6 +36,7 @@ uv pip check --python "%PY%" || exit /b 1
 echo ready>".team\.venv\ready.flag"
 
 :start
+"%PY%" services\backend\private_records.py --init-local || exit /b 1
 "%PY%" -c "import pymongo, os; pymongo.MongoClient(os.environ['MONGODB_URI'],serverSelectionTimeoutMS=3000).admin.command('ping')" || (echo Start local MongoDB on port 27017 and try again. & exit /b 1)
 "%PY%" services\backend\seed.py || exit /b 1
 echo Open http://127.0.0.1:5174 after all three services start.

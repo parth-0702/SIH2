@@ -2,6 +2,7 @@ flask>=3.1.0
 flask-cors>=4.0.0
 itsdangerous>=2.1.0
 bcrypt>=4.0.0
+cryptography>=45,<52
 PyJWT>=2.8.0
 opencv-python-headless>=4.8.0
 Pillow>=10.0.0

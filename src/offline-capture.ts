@@ -14,6 +14,19 @@ export type QueuedCapture = {
   createdAt: number;
   issue?: string;
 };
+type StoredPhoto = { original: Blob; enhanced?: Blob };
+type PhotoFiles = Partial<Record<'right' | 'left', StoredPhoto>>;
+type StoredCapture = Pick<QueuedCapture, 'id' | 'owner' | 'createdAt'> & {
+  version: 2;
+  payload: ArrayBuffer;
+  nonce: Uint8Array<ArrayBuffer>;
+  photos: PhotoFiles;
+};
+type QueueRecord = QueuedCapture | StoredCapture;
+type Shot = NonNullable<Capture['right']>;
+type StoredShot = Omit<Shot, 'file' | 'enhanced'> & { file: string; enhanced?: string };
+type StoredCaptureDetails = Omit<Capture, 'right' | 'left'> & Partial<Record<'right' | 'left', StoredShot>>;
+type PrivateCapture = Pick<QueuedCapture, 'form' | 'issue'> & { capture: StoredCaptureDetails };
 
 const cacheName = 'netra-capture';
 const sessionKey = 'netra-offline-staff';
@@ -69,8 +82,7 @@ export async function enableOfflineCapture(user: User) {
     typeof path !== 'string' || !/^assets\/[\w.-]+\.(js|css)$/.test(path))) {
     throw new Error('The offline asset list is invalid.');
   }
-  const db = await openQueue();
-  db.close();
+  await queueKey();
   await navigator.serviceWorker.register('/capture-worker.js', {updateViaCache: 'none'});
   await Promise.race([
     navigator.serviceWorker.ready,
@@ -93,21 +105,25 @@ export async function enableOfflineCapture(user: User) {
 
 function openQueue(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('netra-offline-capture', 1);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore('captures', {keyPath: 'id'}).createIndex('owner', 'owner');
+    const request = indexedDB.open('netra-offline-capture', 2);
+    request.onupgradeneeded = event => {
+      if (event.oldVersion === 0) {
+        request.result.createObjectStore('captures', {keyPath: 'id'}).createIndex('owner', 'owner');
+      }
+      request.result.createObjectStore('keys');
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error('Close other capture tabs before updating offline storage.'));
   });
 }
 
-async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>, name = 'captures'): Promise<T> {
   const db = await openQueue();
   try {
     return await new Promise<T>((resolve, reject) => {
-      const transaction = db.transaction('captures', mode);
-      const request = run(transaction.objectStore('captures'));
+      const transaction = db.transaction(name, mode);
+      const request = run(transaction.objectStore(name));
       transaction.oncomplete = () => resolve(request.result);
       transaction.onabort = () => reject(transaction.error ?? new Error('Could not save the offline capture.'));
     });
@@ -116,11 +132,86 @@ async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
   }
 }
 
-export const saveCapture = (item: QueuedCapture) => transact('readwrite', store => store.put(item));
+async function queueKey(): Promise<CryptoKey> {
+  const get = () => transact<CryptoKey | undefined>('readonly', store => store.get('capture-v2'), 'keys');
+  const existing = await get();
+  if (existing) return existing;
+  const key = await crypto.subtle.generateKey({name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);
+  try {
+    await transact('readwrite', store => store.add(key, 'capture-v2'), 'keys');
+    return key;
+  } catch (error) {
+    const concurrent = await get();
+    if (concurrent) return concurrent;
+    throw error;
+  }
+}
+
+const eyeSides = ['right', 'left'] as const;
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const binding = (item: Pick<QueuedCapture, 'id' | 'owner'>) =>
+  encoder.encode(JSON.stringify(['netra-capture-v2', item.id, item.owner]));
+
+async function protectCapture(item: QueuedCapture, key: CryptoKey): Promise<StoredCapture> {
+  const {id, owner, createdAt, form, issue} = item;
+  const photos: PhotoFiles = {};
+  const {right, left, ...settings} = item.capture;
+  const capture: StoredCaptureDetails = settings;
+  for (const side of eyeSides) {
+    const shot = side === 'right' ? right : left;
+    if (!shot) continue;
+    const {file, enhanced} = shot;
+    photos[side] = {original: file.slice(0, file.size, file.type),
+      enhanced: enhanced?.slice(0, enhanced.size, enhanced.type)};
+    // Only file names are written to the encrypted JSON. Images stay in anonymous blobs.
+    capture[side] = {...shot, file: file.name, enhanced: enhanced?.name};
+  }
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const payload = await crypto.subtle.encrypt({name: 'AES-GCM', iv: nonce, additionalData: binding(item)},
+    key, encoder.encode(JSON.stringify({form, capture, issue})));
+  return {id, owner, createdAt, version: 2, nonce, payload, photos};
+}
+
+async function openCapture(item: StoredCapture, key: CryptoKey): Promise<QueuedCapture> {
+  const raw = await crypto.subtle.decrypt({name: 'AES-GCM', iv: item.nonce, additionalData: binding(item)}, key, item.payload);
+  const {form, capture: {right, left, ...settings}, issue} = JSON.parse(decoder.decode(raw)) as PrivateCapture;
+  const capture: Capture = settings;
+  for (const side of eyeSides) {
+    const shot = side === 'right' ? right : left;
+    const files = item.photos[side];
+    if (!shot || !files) continue;
+    capture[side] = {...shot, file: new File([files.original], shot.file, {type: files.original.type}),
+      enhanced: files.enhanced && new File([files.enhanced], shot.enhanced ?? 'enhanced.png', {type: files.enhanced.type})};
+  }
+  return {id: item.id, owner: item.owner, createdAt: item.createdAt, form, capture, issue};
+}
+
+export async function saveCapture(item: QueuedCapture) {
+  const stored = await protectCapture(item, await queueKey());
+  return transact('readwrite', store => store.put(stored));
+}
 export const deleteCapture = (id: string) => transact('readwrite', store => store.delete(id));
 export async function queuedCaptures(owner: number): Promise<QueuedCapture[]> {
-  const rows = await transact('readonly', store => store.index('owner').getAll(owner));
-  return rows.sort((a, b) => a.createdAt - b.createdAt);
+  const rows = await transact<QueueRecord[]>('readonly', store => store.index('owner').getAll(owner));
+  if (!rows.length) return [];
+  const key = await queueKey();
+  const result = await Promise.all(rows.map(async row => {
+    if ('version' in row) return openCapture(row, key);
+    const protectedRow = await protectCapture(row, key);
+    let replacement: QueueRecord | undefined;
+    await transact('readwrite', store => {
+      const request = store.get(row.id);
+      request.onsuccess = () => {
+        replacement = request.result;
+        if (replacement && !('version' in replacement)) store.put(protectedRow);
+      };
+      return request;
+    });
+    if (!replacement) return null;
+    return 'version' in replacement ? openCapture(replacement, key) : row;
+  }));
+  return result.filter(row => row !== null).sort((a, b) => a.createdAt - b.createdAt);
 }
 
 export function submitCapture(item: QueuedCapture) {

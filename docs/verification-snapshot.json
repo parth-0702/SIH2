@@ -9,13 +9,13 @@
   "python": {
     "status": "passed",
     "suite": "Python discovery including MongoDB, GridFS and CPU inference",
-    "tests": 242,
+    "tests": 244,
     "integrationPassed": 6,
     "skipped": 0,
     "failures": 0,
     "errors": 0,
     "checkpointSha256": "70c4d541af43cd1f5ad2273abf557b5cea965b43ae0ddd934d97516f98e69e18",
-    "backendCoveragePercent": 73.27,
+    "backendCoveragePercent": 72.89,
     "backendCoverageTargetPercent": 60
   },
   "mlContract": "passed",
@@ -28,6 +28,7 @@
     "lighthouseCaptureAccessibilityScore": 100,
     "axeViolations": 0,
     "offlineCaptureAndSpeechHandoff": "passed",
+    "encryptedOfflineQueueAndLegacyMigration": "passed",
     "pairedEyeWorkflow": "passed"
   },
   "cpuBenchmark": {

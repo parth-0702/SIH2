@@ -14,6 +14,7 @@ flowchart LR
     API -->|"Quality-approved image"| Model["Private FastAPI · EfficientNet-B4, temperature scaling and Grad-CAM"]
     Model -->|"Grade, uncertainty and overlay"| API
     API --> Store[("MongoDB · cases, users, audit events and care plans")]
+    API --> Identity[("MongoDB · encrypted case identities")]
     API --> Photos[("GridFS · case-ID retinal files")]
     Doctor["Doctor workspace"] -->|"Assigned queue, grade and referral"| API
     Admin["Admin audit view"] -->|"Recent metadata-only events"| API
@@ -37,6 +38,8 @@ Install Git, Node.js 24, uv and MongoDB Community Server. Start the local MongoD
 The first run downloads Python 3.12 and dependencies, seeds **netrascreen_team_demo** on loopback, prints new demo logins and starts the web app, API and CPU model. Open http://127.0.0.1:5174. Use synthetic records only. Stop with Ctrl+C. Run `.\Team-Demo.cmd setup` after dependency changes or an interrupted install.
 
 For the admin audit demo, set `DEMO_ADMIN_PASSWORD` in the shell before the first seed and sign in as `demo.admin` with the Administrator role. The seed accepts 12–72 UTF-8 bytes and leaves existing accounts intact.
+
+The local start script creates a persistent patient-data key under the ignored `.netra/` directory. A deployed API requires a stable `PATIENT_DATA_KEY` supplied through its secrets settings. For an existing database, follow the [R4.4 migration and verification steps](docs/PATIENT_DATA_STORAGE.md).
 
 The checkpoint and calibration profile ship with Git. No training datasets, private environment files or Gemini key are needed. Choose **Use local guidelines without AI** for local-only drafting. **Generate draft** opens cited templates first and requests personalization separately when configured. The launcher ignores Python dotenv files. Only set GEMINI_API_KEY in the current shell if you intend to enable external generation. Do not commit keys.
 
@@ -217,7 +220,7 @@ When a health worker enters a patient email **and** records consent, Netra-Scree
 | `APP_PUBLIC_URL` | frontend origin | Report + unsubscribe base |
 | `API_PUBLIC_URL` | backend origin | Unsubscribe when `/api` is not proxied |
 
-If SMTP is missing, cases still save; messages are stored as `skipped` and printed to the server log for demos.
+If mail delivery is unconfigured, cases still save. The outbox records the notification as skipped and encrypts the delivery details. The server records the event ID and skip reason.
 
 **QR codes & patient email report links** use `PUBLIC_REPORT_BASE_URL` (default `https://netrascreen.vercel.app`). Never set that to `127.0.0.1` — phones cannot open loopback. For a link opened on any network to show the case, local `MONGODB_URI` must be the **same MongoDB Atlas database** as Render (not only `mongodb://127.0.0.1`).
 

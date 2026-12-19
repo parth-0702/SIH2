@@ -124,15 +124,15 @@ def migrate(sqlite_path: Path, mongo_uri: str, mongo_db_name: str, uploads_dir: 
                 mime = "image/jpeg" if p.suffix.lower() in (".jpg", ".jpeg") else "image/png"
                 gridfs_ops.append({
                     "bytes": photo_bytes,
-                    "filename": p.name,
+                    "filename": f"{case_id}-photo",
                     "content_type": mime,
-                    "metadata": {"case_id": case_id, "type": "photo", "original_path": str(p)},
+                    "metadata": {"case_id": case_id, "type": "photo"},
                     "setter": "image_file_id",
                     "case_id": case_id,
                 })
             else:
                 missing_photos += 1
-                logger.warning("Case %s references image file not found on disk: %s", case_id, img_path_str)
+                logger.warning("Case %s references an unavailable image file", case_id)
 
         if hm_path_str and hm_path_str != "simulated":
             hp = Path(hm_path_str)
@@ -143,9 +143,9 @@ def migrate(sqlite_path: Path, mongo_uri: str, mongo_db_name: str, uploads_dir: 
                 hm_bytes = hp.read_bytes()
                 gridfs_ops.append({
                     "bytes": hm_bytes,
-                    "filename": hp.name,
+                    "filename": f"{case_id}-heatmap",
                     "content_type": "image/png",
-                    "metadata": {"case_id": case_id, "type": "heatmap", "original_path": str(hp)},
+                    "metadata": {"case_id": case_id, "type": "heatmap"},
                     "setter": "heatmap_file_id",
                     "case_id": case_id,
                 })
@@ -170,6 +170,9 @@ def migrate(sqlite_path: Path, mongo_uri: str, mongo_db_name: str, uploads_dir: 
         return
 
     # Execute LIVE migration
+    from case_identity import FIELDS, REFERENCE, legacy_identity, write_identity
+    from private_records import check_key
+    check_key()
     logger.info("Proceeding with live write to MongoDB...")
 
     # 1. Upsert users
@@ -203,6 +206,9 @@ def migrate(sqlite_path: Path, mongo_uri: str, mongo_db_name: str, uploads_dir: 
     cases_col = db.cases
     for c in cases_payload:
         cid = c["id"]
+        for field in ("image_path", "heatmap_path"):
+            if c.get(field) != "simulated":
+                c[field] = None
         if cid in case_file_map:
             for field, fid in case_file_map[cid].items():
                 c[field] = fid
@@ -210,7 +216,14 @@ def migrate(sqlite_path: Path, mongo_uri: str, mongo_db_name: str, uploads_dir: 
                     c["image_path"] = f"gridfs://{fid}"
                 elif field == "heatmap_file_id":
                     c["heatmap_path"] = f"gridfs://{fid}"
+        existing = cases_col.find_one({"id": cid}, {REFERENCE: 1})
+        if not c.get("simulated"):
+            c[REFERENCE] = write_identity(db, cid, legacy_identity(c))
+            for field in FIELDS:
+                c.pop(field, None)
         cases_col.replace_one({"id": cid}, c, upsert=True)
+        if existing and existing.get(REFERENCE):
+            db.case_identities.delete_one({"_id": existing[REFERENCE], "case_id": cid})
     logger.info("Migrated %d cases into MongoDB.", len(cases_payload))
 
     # 4. Upsert case events
