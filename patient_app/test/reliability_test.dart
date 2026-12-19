@@ -243,6 +243,14 @@ void main() {
                   'has_walkthrough': hasWalkthrough,
                   'submitted_at': '2026-12-18',
                   'doctor_grade': 1,
+                  'doctor_note': 'Please bring your previous eye report.',
+                  'referral_note': 'Book a follow-up with your clinic.',
+                  'care_plan': {
+                    'version': 1,
+                    'plan': {
+                      'follow_up': 'Bring your current medication list.',
+                    },
+                  },
                   'eye_grades': {'left': 0, 'right': 1},
                   'status': 'Reviewed',
                 },
@@ -266,24 +274,45 @@ void main() {
       );
       await tester.pumpWidget(screen());
       await tester.pumpAndSettle();
+      expect(find.text('Reviewed by your doctor'), findsNWidgets(2));
+      expect(find.text('Left eye · Doctor grade 0'), findsNothing);
+      expect(find.textContaining('Please bring'), findsNothing);
+      expect(find.textContaining('medication list'), findsNothing);
+      expect(requested, isEmpty);
+
+      await tester.tap(find.text('Review details').first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Please bring'), findsOneWidget);
+      expect(find.textContaining('Book a follow-up'), findsOneWidget);
+      await tester.tap(find.text('Review details').first);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Doctor-approved plan').first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('medication list'), findsOneWidget);
+      await tester.tap(find.text('Doctor-approved plan').first);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Retinal photos').first);
+      await tester.pumpAndSettle();
       expect(find.text('Left eye · Doctor grade 0'), findsOneWidget);
       expect(find.text('Watch your doctor’s explanation'), findsNothing);
-      expect(requested, ['right', 'left', null]);
+      expect(requested, ['right', 'left']);
 
       await tester.pumpWidget(screen());
       await tester.pumpAndSettle();
-      expect(requested, ['right', 'left', null]);
+      expect(requested, ['right', 'left']);
 
       await tester.pumpWidget(screen(isVisible: false));
       hasWalkthrough = true;
       await tester.pumpWidget(screen());
       await tester.pumpAndSettle();
       expect(find.text('Watch your doctor’s explanation'), findsOneWidget);
-      expect(requested, ['right', 'left', null]);
+      expect(requested, ['right', 'left']);
 
       await tester.tap(find.text('Try again').first);
       await tester.pumpAndSettle();
-      expect(requested, ['right', 'left', null, 'right']);
+      expect(requested, ['right', 'left', 'right']);
     },
   );
   test(
@@ -320,11 +349,7 @@ void main() {
         http.Response(
           jsonEncode({
             'cases': [
-              {
-                'id': 'case-1',
-                'status': 'Reviewed',
-                'has_walkthrough': false,
-              },
+              {'id': 'case-1', 'status': 'Reviewed', 'has_walkthrough': false},
             ],
           }),
           200,
