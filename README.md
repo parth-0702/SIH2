@@ -2,7 +2,23 @@
 
 A health worker can submit one or both retinal photographs, see why an image needs a retake, and route a case to a specialist. The doctor reviews each eye and decides the final grade and follow-up. The patient can then access the reviewed report and care plan.
 
-**[Review the evidence and demo](docs/SUBMISSION.md)** · [Run the checks](docs/QUALITY_GATES.md) · [Patient app](patient_app/README.md) · [Model evaluation](docs/calibration.md) · [Deployment](DEPLOYMENT.md)
+**[Phase 2 requirements and evidence](docs/PHASE2_REQUIREMENTS.md)** · [Demo](docs/SUBMISSION.md) · [Run the checks](docs/QUALITY_GATES.md) · [Patient app](patient_app/README.md) · [Deployment](DEPLOYMENT.md)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Worker["Health worker · React PWA"] -->|"Live quality guidance and consent"| Queue["IndexedDB offline capture queue"]
+    Queue -->|"Reconnect and retry with submission ID"| API["Flask API · identity, image QC and routing"]
+    Worker -->|"Online capture"| API
+    API -->|"Quality-approved image"| Model["Private FastAPI · EfficientNet-B4, temperature scaling and Grad-CAM"]
+    Model -->|"Grade, uncertainty and overlay"| API
+    API --> Store[("MongoDB · cases, users, audit events and care plans")]
+    API --> Photos[("GridFS · case-ID retinal files")]
+    Doctor["Doctor workspace"] -->|"Assigned queue, grade and referral"| API
+    Admin["Admin audit view"] -->|"Recent metadata-only events"| API
+    API -->|"Reviewed report and approved plan"| Patient["Patient portal and Flutter app"]
+```
 
 This research prototype connects a React workstation and Flutter patient app to a Flask API, MongoDB/GridFS and a private FastAPI inference service. If verified inference is unavailable, submission fails with a service error. The system never substitutes a generated grade.
 
@@ -19,6 +35,8 @@ Install Git, Node.js 24, uv and MongoDB Community Server. Start the local MongoD
 ```
 
 The first run downloads Python 3.12 and dependencies, seeds **netrascreen_team_demo** on loopback, prints new demo logins and starts the web app, API and CPU model. Open http://127.0.0.1:5174. Use synthetic records only. Stop with Ctrl+C. Run `.\Team-Demo.cmd setup` after dependency changes or an interrupted install.
+
+For the admin audit demo, set `DEMO_ADMIN_PASSWORD` in the shell before the first seed and sign in as `demo.admin` with the Administrator role. The seed accepts 12–72 UTF-8 bytes and leaves existing accounts intact.
 
 The checkpoint and calibration profile ship with Git. No training datasets, private environment files or Gemini key are needed. Choose **Use local guidelines without AI** for local-only drafting. **Generate draft** opens cited templates first and requests personalization separately when configured. The launcher ignores Python dotenv files. Only set GEMINI_API_KEY in the current shell if you intend to enable external generation. Do not commit keys.
 
@@ -261,7 +279,7 @@ services/backend/.venv/Scripts/python -m unittest tests/image_qc_test.py tests/m
 
 The focused backend tests verify image-quality regressions and ensure the model bridge rejects missing provenance or fabricated explanations. They do not test clinical accuracy.
 
-`tests/browser_audit.cjs` uses Playwright and installed Microsoft Edge. It starts isolated servers on ports 5180 and 5101 and a unique test database. Set `NODE_PATH` to a Playwright installation if it is not locally installed, then run `node tests/browser_audit.cjs`. Run the API audit first to create its synthetic image fixture.
+For the current browser checks, build the app and run `node tests/offline-capture-browser.cjs` with Microsoft Edge installed. The script runs on loopback and uses synthetic intake values. [Browser and accessibility commands](docs/QUALITY_GATES.md#reproduce-the-screening-workflow)
 
 Screening support tool. Not a diagnosis. The doctor makes the final decision.
 

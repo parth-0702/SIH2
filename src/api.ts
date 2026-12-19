@@ -17,7 +17,14 @@ function handleExpiredSession(status: number, path: string, token: string | null
   window.dispatchEvent(new CustomEvent('netra:session-expired'));
 }
 
-export type Role = "health_worker" | "doctor";
+export type Role = "health_worker" | "doctor" | "admin";
+
+export type AuditEvent = {
+  case_id: string;
+  actor_id: number | null;
+  event_type: string;
+  created_at: string;
+};
 
 export interface CareTemplate {
   id: string; key: string; scope: string; grade: number | null; profile_tag: string | null;
@@ -527,6 +534,9 @@ export function apiMediaUrl(path: string | null | undefined): string {
 }
 
 export const api = {
+  admin: {
+    audit: () => req<{ events: AuditEvent[] }>("/admin/audit"),
+  },
   login: (username: string, password: string, role: Role) =>
     req<{ token: string; role: Role; name: string; id: number }>("/login", {
       method: "POST",

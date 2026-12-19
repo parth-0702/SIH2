@@ -3,3 +3,4 @@ mongomock>=4.3,<5
 -r ../services/backend/requirements.txt
 -r ../services/ml/requirements.txt
 httpx>=0.27,<1
+coverage>=7.6,<8

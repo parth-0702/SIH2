@@ -7,6 +7,7 @@ from functools import wraps
 from flask import request, jsonify, g
 from config import SECRET_KEY, JWT_ALGORITHM, JWT_EXPIRY_HOURS
 from db import get_db, doc_to_dict
+from rate_limit import rate_limit
 
 
 def make_token(user_id: int, role: str, session_version: int = 0) -> str:
@@ -68,7 +69,7 @@ def login_required(f):
     return decorated
 
 
-def role_required(*roles):
+def role_required(*roles, limit=None):
     """Enforce that the authenticated user possesses one of the allowed roles."""
     def decorator(f):
         @wraps(f)
@@ -76,6 +77,10 @@ def role_required(*roles):
         def decorated(*args, **kwargs):
             if g.user.get("role") not in roles:
                 return jsonify({"error": "Forbidden"}), 403
+            if limit is not None:
+                limited = rate_limit(get_db(), request.endpoint, g.user["id"], limit, 60)
+                if limited is not None:
+                    return limited
             return f(*args, **kwargs)
         return decorated
     return decorator

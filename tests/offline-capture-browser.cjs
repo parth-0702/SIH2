@@ -1,6 +1,25 @@
 const {chromium} = require('playwright');
 const assert = require('node:assert/strict');
 const {createServer, preview} = require('vite');
+const {writeFileSync} = require('node:fs');
+
+async function auditCaptureWithLighthouse(url, port) {
+  const {snapshot} = require('lighthouse');
+  const {connect} = require('puppeteer-core');
+  const chrome = await connect({browserURL: `http://127.0.0.1:${port}`});
+  try {
+    const pages = await Promise.all(chrome.browserContexts().map(context => context.pages()));
+    const page = pages.flat().find(candidate => candidate.url() === url);
+    assert.ok(page, 'Lighthouse could not locate the authenticated capture page');
+    const {lhr} = await snapshot(page, {flags: {onlyCategories: ['accessibility'], logLevel: 'error'}});
+    writeFileSync('tmp/phase2-lighthouse.json', JSON.stringify(lhr));
+    const score = Math.round(lhr.categories.accessibility.score * 100);
+    console.log(`360px Lighthouse capture accessibility: ${score}/100`);
+    assert.ok(score >= 90);
+  } finally {
+    await chrome.disconnect();
+  }
+}
 
 async function main() {
   const options = {host: '127.0.0.1', port: Number(process.env.NETRA_TEST_PORT || 5187), strictPort: true};
@@ -10,9 +29,14 @@ async function main() {
   if (dev) await server.listen();
   let browser;
   let page;
+  const debugPort = Number(process.env.NETRA_LIGHTHOUSE_PORT || 0);
   try {
-    browser = await chromium.launch({channel: process.env.NETRA_TEST_BROWSER || 'msedge', headless: true});
-    const context = await browser.newContext();
+    browser = await chromium.launch({
+      channel: process.env.NETRA_TEST_BROWSER || 'msedge', headless: true,
+      args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
+        ...(debugPort ? [`--remote-debugging-port=${debugPort}`] : [])],
+    });
+    const context = await browser.newContext({viewport: {width: 360, height: 800}, reducedMotion: 'reduce'});
     page = await context.newPage();
     page.on('pageerror', error => console.error(error.message));
     page.on('requestfailed', request => {
@@ -23,6 +47,11 @@ async function main() {
     const claims = Buffer.from(JSON.stringify({sub: '1', role: 'health_worker',
       exp: Math.floor(Date.now() / 1000) + 3600})).toString('base64url');
     await page.addInitScript(token => localStorage.setItem('netra_jwt', token), `header.${claims}.signature`);
+    await page.addInitScript(() => {
+      window.spokenAlerts = [];
+      speechSynthesis.getVoices = () => [];
+      speechSynthesis.speak = alert => window.spokenAlerts.push({lang: alert.lang, text: alert.text});
+    });
     const uploads = [];
     await context.route('**/api/**', async route => {
       const path = new URL(route.request().url()).pathname;
@@ -41,6 +70,17 @@ async function main() {
     });
     const url = origin + '/health-worker';
     await page.goto(url, {waitUntil: 'domcontentloaded'});
+    const guide = page.getByRole('dialog', {name: 'Quick onboarding guide'});
+    await guide.getByText('Step 1 of 5').waitFor();
+    for (let step = 2; step <= 5; step++) {
+      await guide.getByRole('button', {name: 'Next step'}).click();
+      await guide.getByText(`Step ${step} of 5`).waitFor();
+    }
+    await guide.getByRole('button', {name: 'Start screening'}).click();
+    await page.getByRole('button', {name: 'Quick onboarding guide'}).click();
+    await guide.getByText('Step 1 of 5').waitFor();
+    await guide.getByRole('button', {name: 'Skip guide'}).click();
+    if (debugPort) await auditCaptureWithLighthouse(url, debugPort);
     await page.getByRole('button', {name: 'Enable offline capture'}).click();
     await page.getByRole('button', {name: 'Download offline files'}).click();
     await page.getByRole('status').filter({hasText: 'Ready for offline capture.'}).waitFor();
@@ -48,7 +88,18 @@ async function main() {
     await context.setOffline(true);
     await page.goto(url, {waitUntil: 'domcontentloaded'});
     await page.getByRole('heading', {name: 'New screening'}).waitFor();
-    await page.getByLabel('Pseudonymous Patient ID').fill('PHC-015');
+    if (process.env.NETRA_CHECK_AXE === '1') {
+      await page.addScriptTag({path: require.resolve('axe-core/axe.min.js')});
+      const violations = await page.evaluate(async () => {
+        const results = await window.axe.run({
+          runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']},
+        });
+        return results.violations.map(({id, impact, nodes}) => ({id, impact, targets: nodes.map(node => node.target)}));
+      });
+      console.log('360px axe accessibility results:', JSON.stringify(violations));
+      assert.deepEqual(violations.filter(item => item.impact === 'critical'), []);
+    }
+    await page.getByRole('textbox', {name: /Pseudonymous Patient ID/}).fill('PHC-015');
     await page.getByLabel('Patient Name').fill('Demo Patient');
     await page.getByLabel('Mobile Number').fill('1234567890');
     await page.getByLabel('Age *', {exact: true}).fill('55');
@@ -57,6 +108,14 @@ async function main() {
     await page.getByLabel('Eyes captured').selectOption('right');
     await page.getByLabel('Why is the left eye missing?').fill('Single eye for demo');
     const file = page.locator('.eye-slot input[type=file]:not([capture])');
+    await page.getByRole('button', {name: 'Open live camera'}).click();
+    const liveCamera = page.getByRole('dialog', {name: /Live camera/});
+    await liveCamera.locator('li').first().waitFor();
+    assert.equal(await liveCamera.locator('video').evaluate(video => video.srcObject.getVideoTracks().length), 1);
+    await page.evaluate(() => { window.testCameraTrack = document.querySelector('video').srcObject.getVideoTracks()[0]; });
+    await page.keyboard.press('Escape');
+    await liveCamera.waitFor({state: 'detached'});
+    assert.equal(await page.evaluate(() => window.testCameraTrack.readyState), 'ended');
 
     const darkPhoto = await page.evaluate(() => {
       const canvas = document.createElement('canvas');
@@ -69,6 +128,15 @@ async function main() {
     await page.getByText(/Too dark/).waitFor();
     await page.getByText(/Too blurry/).waitFor();
     await page.getByText(/Too little of the retinal field/).waitFor();
+    for (const [label, language, locale] of [['తెలుగు', 'te', 'te-IN'], ['हिन्दी', 'hi', 'hi-IN']]) {
+      await page.getByRole('button', {name: label}).click();
+      assert.equal(await page.locator('html').getAttribute('lang'), language);
+      await page.locator('.eye-slot .r5-listen-btn').click();
+      assert.equal(await page.evaluate(() => window.spokenAlerts.at(-1).lang), locale);
+      assert.ok(await page.evaluate(() => !/Too dark/.test(window.spokenAlerts.at(-1).text)));
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 360));
+    }
+    await page.getByRole('button', {name: 'English'}).click();
     await file.setInputFiles('docs/audit-assets/non_referable-original.png');
     await page.getByText(/Passes on-device focus/).waitFor();
     await page.getByLabel(/I verified the patient/).check();
@@ -95,7 +163,7 @@ async function main() {
     const submissionId = upload => upload.match(/name="submission_id"\r\n\r\n([\w-]+)/)?.[1];
     assert.ok(submissionId(uploads[0]));
     assert.equal(submissionId(uploads[0]), submissionId(uploads[1]));
-    console.log('Offline setup, retake guidance, durable queue, reconnect and retry passed.');
+    console.log('360px capture, live camera, five-step replay, Telugu/Hindi speech handoff, offline queue and retry passed.');
   } catch (error) {
     if (page) console.error(await page.evaluate(async () => ({
       text: document.body.innerText, url: location.href, online: navigator.onLine,

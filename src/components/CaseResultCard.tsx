@@ -5,11 +5,12 @@ import { LogoLoader } from './LogoLoader';
 import { Link } from 'react-router-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import './case-detail.css';
-import { api, type Case } from '../api';
+import { api, downloadAuthenticatedBlob, BASE, type Case } from '../api';
 import { GRADE_COLORS, formatDate, urgencyBadge, confLabel } from '../dash-utils';
 import { useI18n } from '../i18n/I18nContext';
 import { SavedCarePlan } from './SavedCarePlan';
 import { WalkthroughRecorder } from './WalkthroughRecorder';
+import { ListenToAlert } from './ListenToAlert';
 
 interface Props {
   c: Case;
@@ -79,6 +80,7 @@ export default function CaseResultCard({
   const [emailConsentDraft, setEmailConsentDraft] = useState(Boolean(c.email_consent || c.patient_email_consent));
   const [emailBusy, setEmailBusy] = useState(false);
   const [emailError, setEmailError] = useState('');
+  const [referralError, setReferralError] = useState(false);
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [showWalkthrough, setShowWalkthrough] = useState(false);
   const [hasWalkthrough, setHasWalkthrough] = useState(false);
@@ -90,6 +92,11 @@ export default function CaseResultCard({
   const grade = c.doctor_grade ?? c.ai_grade ?? 0;
   const gradeColor = GRADE_COLORS[grade] ?? '#888';
   const hasRealModelOutput = c.model_mode === 'trained' && (c.explanation_type === 'gradcam' || c.explanation_type === 'retina_bounded_gradcam' || c.explanation_type === 'retina_bounded_gradcam_v2');
+  const { tone } = classifyCaseAlert(c);
+  const alertText = {
+    urgent: t.voiceAlertUrgent, uncertain: t.voiceAlertUncertain,
+    routine: t.voiceAlertRoutine, normal: t.voiceAlertNormal,
+  }[tone];
   const hasTieredGradcam = c.explanation_type === 'retina_bounded_gradcam_v2';
   const gradcamReady = gradcamBaseStatus === 'ready' && gradcamOverlayStatus === 'ready';
   const gradcamLoading = gradcamBaseStatus === 'loading' || gradcamOverlayStatus === 'loading';
@@ -218,6 +225,13 @@ export default function CaseResultCard({
             : (isHw ? t.legacyModelNotice : 'LEGACY PLACEHOLDER OUTPUT. These values are not clinical predictions.')}
         </p>
 
+        {isHw && hasRealModelOutput && !c.simulated && c.status === 'Pending' && (
+          <section className={`r5-voice-alert is-${tone}`} aria-label={t.voiceAlertTitle}>
+            <p>{alertText}</p>
+            <ListenToAlert message={alertText} />
+          </section>
+        )}
+
         {eye && (
           <section aria-label={isHw ? t.selectRetinalImageAria : 'Select retinal image'}>
             <div className="image-choice-actions">
@@ -318,7 +332,7 @@ export default function CaseResultCard({
               <span className="result-grade-num" style={{ color: gradeColor }}>{isHw ? t.gradeWord(c.ai_grade ?? '—') : `Grade ${c.ai_grade ?? '—'}`}</span>
               <span className="result-grade-label">{gradeLabel(c.ai_grade)}</span>
               {c.ai_confidence !== undefined && (
-                <span className="result-conf">{hasRealModelOutput ? 'Model score' : 'Dummy confidence'}: {confLabel(c.ai_confidence)}</span>
+                <span className="result-conf">{hasRealModelOutput ? t.modelScoreLabel : t.placeholderScoreLabel}: {confLabel(c.ai_confidence)}</span>
               )}
               <ScoreDetails score={c} />
             </div>
@@ -528,6 +542,17 @@ export default function CaseResultCard({
                   {isHw ? t.downloadPdfBtn : 'Download PDF Report ↓'}
                 </button>
               )}
+              {record.status === 'Referred' && (
+                <button type="button" className="button" onClick={() => {
+                  setReferralError(false);
+                  const workspace = isHw ? 'hw' : 'doc';
+                  void downloadAuthenticatedBlob(
+                    `${BASE}/${workspace}/cases/${encodeURIComponent(record.id)}/referral-slip`,
+                    `netra_referral_${record.id.slice(0, 8)}.pdf`,
+                  ).catch(() => setReferralError(true));
+                }}>{t.referralSlip}</button>
+              )}
+              {referralError && <p role="alert">{t.referralSlipError}</p>}
               {role === 'health_worker' && onForward && c.status === 'Pending' && (
                 <button type="button" className="button primary" onClick={onForward}>
                   {t.forwardCaseBtn}
