@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 340" width="1120" height="340" role="img" aria-label="Model evaluation metrics card comparing APTOS 2019 (n=701) and IDRiD (n=101)">
+  <rect width="1120" height="340" rx="14" fill="#0B132B"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif">
+    <text x="32" y="38" fill="#FFFFFF" font-size="18" font-weight="700">Active Checkpoint Evaluation — EfficientNet-B4 (SHA-256: 70c4d541…)</text>
+    <text x="32" y="60" fill="#94A3B8" font-size="12.5">Research prototype only (clinicallyValidated: false, patientLevelSeparation: false). Dataset sizes differ; cross-clinic shift is disclosed.</text>
+
+    <!-- Left Card: APTOS 2019 -->
+    <rect x="32" y="82" width="516" height="228" rx="12" fill="#111C38" stroke="#2EC4B6" stroke-width="1.5"/>
+    <text x="56" y="114" fill="#56CFE1" font-size="15" font-weight="700">APTOS 2019 Held-Out Test (n = 701)</text>
+    <text x="56" y="134" fill="#94A3B8" font-size="12">Within-source test split · Best Epoch 18 · P(Grades 2–4) &gt;= 0.50</text>
+
+    <g fill="#E2E8F0" font-size="13">
+      <text x="56" y="170">Quadratic Weighted Kappa (QWK)</text>
+      <text x="520" y="170" text-anchor="end" fill="#34D399" font-weight="700">0.9109</text>
+      <rect x="56" y="178" width="464" height="6" rx="3" fill="#1E293B"/>
+      <rect x="56" y="178" width="422" height="6" rx="3" fill="#34D399"/>
+
+      <text x="56" y="206">Referable-DR Sensitivity / Specificity</text>
+      <text x="520" y="206" text-anchor="end" fill="#34D399" font-weight="700">94.53% / 93.68%</text>
+      <rect x="56" y="214" width="464" height="6" rx="3" fill="#1E293B"/>
+      <rect x="56" y="214" width="438" height="6" rx="3" fill="#2EC4B6"/>
+
+      <text x="56" y="242">Referable ROC-AUC</text>
+      <text x="520" y="242" text-anchor="end" fill="#56CFE1" font-weight="700">0.9819</text>
+
+      <text x="56" y="268">5-Class Exact Accuracy / Macro F1</text>
+      <text x="520" y="268" text-anchor="end" fill="#E2E8F0" font-weight="700">84.59% / 0.6840</text>
+
+      <text x="56" y="294" fill="#94A3B8" font-size="11.5">Missed referable cases: FN = 15 (threshold), FN = 17 (argmax)</text>
+    </g>
+
+    <!-- Right Card: IDRiD -->
+    <rect x="572" y="82" width="516" height="228" rx="12" fill="#111C38" stroke="#F59E0B" stroke-width="1.5"/>
+    <text x="596" y="114" fill="#FBBF24" font-size="15" font-weight="700">IDRiD Held-Out Test (n = 101)</text>
+    <text x="596" y="134" fill="#94A3B8" font-size="12">External clinic domain shift · Temperature-v1 calibration</text>
+
+    <g fill="#E2E8F0" font-size="13">
+      <text x="596" y="170">Exact 5-Class Accuracy (41 / 101)</text>
+      <text x="1060" y="170" text-anchor="end" fill="#FBBF24" font-weight="700">40.59%</text>
+      <rect x="596" y="178" width="464" height="6" rx="3" fill="#1E293B"/>
+      <rect x="596" y="178" width="188" height="6" rx="3" fill="#F59E0B"/>
+
+      <text x="596" y="206">Top-Label ECE (Raw → Calibrated)</text>
+      <text x="1060" y="206" text-anchor="end" fill="#34D399" font-weight="700">36.52% → 18.47%</text>
+      <rect x="596" y="214" width="464" height="6" rx="3" fill="#1E293B"/>
+      <rect x="596" y="214" width="86" height="6" rx="3" fill="#34D399"/>
+
+      <text x="596" y="242">Negative Log Likelihood (Raw → Cal.)</text>
+      <text x="1060" y="242" text-anchor="end" fill="#E2E8F0" font-weight="700">1.7493 → 1.3392</text>
+
+      <text x="596" y="268">Multiclass Brier (Raw → Cal.)</text>
+      <text x="1060" y="268" text-anchor="end" fill="#E2E8F0" font-weight="700">0.8733 → 0.6720</text>
+
+      <text x="596" y="294" fill="#FCD34D" font-size="11.5">Limitation: Calibration preserves grades; doctor review mandatory.</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 190" width="1160" height="190" role="img" aria-label="Netra Screen end-to-end workflow: Capture PWA, Quality Check, AI Grade + Grad-CAM, Doctor Review, Report, Patient App">
+  <defs>
+    <linearGradient id="cardGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2EC4B6"/>
+    </marker>
+  </defs>
+
+  <rect width="1160" height="190" rx="14" fill="#0B132B"/>
+  <text x="28" y="34" fill="#E2E8F0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif" font-size="15" font-weight="700">End-to-End Screening &amp; Referral Pipeline</text>
+
+  <!-- Step boxes -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif" text-anchor="middle">
+    <!-- 1 -->
+    <rect x="24" y="54" width="160" height="106" rx="10" fill="url(#cardGrad)" stroke="#2EC4B6" stroke-width="1.5"/>
+    <text x="104" y="78" fill="#56CFE1" font-size="11" font-weight="700">STEP 1</text>
+    <text x="104" y="102" fill="#FFFFFF" font-size="14" font-weight="700">Capture (PWA)</text>
+    <text x="104" y="124" fill="#94A3B8" font-size="11">Bilateral + Offline</text>
+    <text x="104" y="140" fill="#94A3B8" font-size="11">IndexedDB Queue</text>
+    <line x1="184" y1="107" x2="210" y2="107" stroke="#2EC4B6" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- 2 -->
+    <rect x="214" y="54" width="160" height="106" rx="10" fill="url(#cardGrad)" stroke="#2EC4B6" stroke-width="1.5"/>
+    <text x="294" y="78" fill="#56CFE1" font-size="11" font-weight="700">STEP 2</text>
+    <text x="294" y="102" fill="#FFFFFF" font-size="14" font-weight="700">Quality Check</text>
+    <text x="294" y="124" fill="#94A3B8" font-size="11">OpenCV Blur, Light</text>
+    <text x="294" y="140" fill="#94A3B8" font-size="11">&amp; Retinal Field</text>
+    <line x1="374" y1="107" x2="400" y2="107" stroke="#2EC4B6" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- 3 -->
+    <rect x="404" y="54" width="170" height="106" rx="10" fill="url(#cardGrad)" stroke="#2EC4B6" stroke-width="1.5"/>
+    <text x="489" y="78" fill="#56CFE1" font-size="11" font-weight="700">STEP 3</text>
+    <text x="489" y="102" fill="#FFFFFF" font-size="14" font-weight="700">AI Grade + Grad-CAM</text>
+    <text x="489" y="124" fill="#94A3B8" font-size="11">EfficientNet-B4 + Temp</text>
+    <text x="489" y="140" fill="#94A3B8" font-size="11">Scaling (Fail-Closed)</text>
+    <line x1="574" y1="107" x2="600" y2="107" stroke="#2EC4B6" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- 4 -->
+    <rect x="604" y="54" width="164" height="106" rx="10" fill="url(#cardGrad)" stroke="#F59E0B" stroke-width="1.5"/>
+    <text x="686" y="78" fill="#FBBF24" font-size="11" font-weight="700">STEP 4</text>
+    <text x="686" y="102" fill="#FFFFFF" font-size="14" font-weight="700">Doctor Review</text>
+    <text x="686" y="124" fill="#94A3B8" font-size="11">Priority Triage, Grade</text>
+    <text x="686" y="140" fill="#94A3B8" font-size="11">&amp; Care Plan</text>
+    <line x1="768" y1="107" x2="794" y2="107" stroke="#2EC4B6" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- 5 -->
+    <rect x="798" y="54" width="156" height="106" rx="10" fill="url(#cardGrad)" stroke="#2EC4B6" stroke-width="1.5"/>
+    <text x="876" y="78" fill="#56CFE1" font-size="11" font-weight="700">STEP 5</text>
+    <text x="876" y="102" fill="#FFFFFF" font-size="14" font-weight="700">Report &amp; QR</text>
+    <text x="876" y="124" fill="#94A3B8" font-size="11">ReportLab PDF Slip</text>
+    <text x="876" y="140" fill="#94A3B8" font-size="11">&amp; Public QR Link</text>
+    <line x1="954" y1="107" x2="980" y2="107" stroke="#2EC4B6" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <!-- 6 -->
+    <rect x="984" y="54" width="152" height="106" rx="10" fill="url(#cardGrad)" stroke="#10B981" stroke-width="1.5"/>
+    <text x="1060" y="78" fill="#34D399" font-size="11" font-weight="700">STEP 6</text>
+    <text x="1060" y="102" fill="#FFFFFF" font-size="14" font-weight="700">Patient App</text>
+    <text x="1060" y="124" fill="#94A3B8" font-size="11">Flutter Care Plan,</text>
+    <text x="1060" y="140" fill="#94A3B8" font-size="11">Reminders &amp; Logs</text>
+  </g>
+</svg>
