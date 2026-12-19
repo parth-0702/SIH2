@@ -17,6 +17,7 @@ os.environ["SECRET_KEY"] = "test-only-secret-key-32-bytes-long"
 os.environ["MONGODB_URI"] = ""
 
 import mongomock
+import bcrypt
 from app import app
 from auth import make_token
 from db import init_db, set_test_db
@@ -118,6 +119,30 @@ class PatientHandoffTest(unittest.TestCase):
 
     def tearDown(self):
         set_test_db(None)
+
+    @patch("private_records.IS_PRODUCTION", True)
+    @patch.dict(os.environ, {"PATIENT_DATA_KEY": ""})
+    def test_legacy_sign_in_with_unavailable_encryption_key(self):
+        self.db.users.insert_one({
+            "id": 3, "role": "patient", "username": "patient:legacy", "name": "Test",
+            "patient_id": "legacy", "patient_email": "legacy@example.test", "activated_at": "2026-01-01",
+            "password": bcrypt.hashpw(b"test-password", bcrypt.gensalt(rounds=4)).decode(),
+        })
+        path = "/api/v1/patient/login"
+        body = {"email": " Legacy@Example.test ", "password": "test-password"}
+        response = self.client.post(path, json=body)
+        self.assertEqual(response.status_code, 200)
+        headers = {"Authorization": "Bearer " + response.json["token"]}
+        self.assertEqual(self.client.get("/api/v1/patient/me", headers=headers).json["patient_id"], "legacy")
+        self.assertEqual(self.client.get("/api/v1/patient/cases", headers=headers).status_code, 200)
+        self.assertNotIn("@", self.db.auth_attempts.find_one()["key"])
+        self.assertEqual(self.client.post(path, json={**body, "password": "wrong"}).status_code, 401)
+        self.assertEqual(self.client.post(path, json={**body, "email": "unknown@example.test"}).status_code, 401)
+        self.db.users.update_one({"id": 3}, {"$set": {"activated_at": None}})
+        self.assertEqual(self.client.post(path, json=body).status_code, 401)
+        self.db.users.update_one({"id": 3}, {"$set": {"activated_at": "2026-01-01", "patient_email_key": "index"}})
+        self.assertEqual(self.client.post(path, json=body).status_code, 503)
+        self.assertEqual(self.client.get("/readyz").status_code, 503)
 
     def test_eye_health_walkthrough_follows_review_and_replacement(self):
         from mongomock.gridfs import enable_gridfs_integration

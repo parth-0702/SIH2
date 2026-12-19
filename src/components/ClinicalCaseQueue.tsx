@@ -16,6 +16,7 @@ export default function ClinicalCaseQueue({ cases, loading, onOpen, role = 'doct
     setFilters(current => ({ ...current, [key]: value }));
   const invalidRange = Boolean(filters.from && filters.to && filters.from > filters.to);
   const filtered = filters.query !== '' || filters.priority !== 'all' || filters.status !== 'all' || filters.from !== '' || filters.to !== '';
+  const unavailableCount = cases.filter(c => c.identity_unavailable).length;
 
   const formatLocalDate = (iso: string) => {
     if (!isHw) return formatDate(iso);
@@ -33,7 +34,7 @@ export default function ClinicalCaseQueue({ cases, loading, onOpen, role = 'doct
 
   const counts = [
     { label: isHw ? t.metricSubmitted : 'Assigned cases', value: cases.length, note: isHw ? t.metricSubmittedNote : 'All your cases' },
-    { label: isHw ? t.metricPending : 'Awaiting review', value: cases.filter(c => c.status === 'Pending').length, note: isHw ? t.metricPendingNote : 'Ready for your assessment' },
+    { label: isHw ? t.metricPending : 'Awaiting review', value: cases.filter(c => c.status === 'Pending').length, note: unavailableCount ? 'Includes cases with unavailable identities' : isHw ? t.metricPendingNote : 'Ready for your assessment' },
     { label: isHw ? t.metricUrgent : 'Urgent attention', value: cases.filter(c => c.urgent && c.status === 'Pending').length, note: isHw ? t.metricUrgentNote : 'Urgent · pending review' },
     { label: isHw ? t.metricDone : 'Review completed', value: cases.filter(c => c.status !== 'Pending').length, note: isHw ? t.metricDoneNote : 'Reviewed or referred' },
   ];
@@ -51,6 +52,11 @@ export default function ClinicalCaseQueue({ cases, loading, onOpen, role = 'doct
 
   return (
     <>
+      {unavailableCount > 0 && (
+        <p className="queue-range-error" role="alert">
+          Patient identity is unavailable for {unavailableCount} {unavailableCount === 1 ? 'case' : 'cases'}. Contact your administrator to restore access. Other cases can still be opened.
+        </p>
+      )}
       <div className="queue-metrics" aria-label={isHw ? t.queueOverviewLabel : 'Queue overview'}>
         {counts.map((item, i) => (
           <div className={`queue-metric metric-${i}`} key={item.label}>
@@ -100,7 +106,7 @@ export default function ClinicalCaseQueue({ cases, loading, onOpen, role = 'doct
 
       <div className="case-grid" aria-busy={loading}>
         {visible.map(c => (
-          <button type="button" key={c.id} className="case-card" onClick={() => onOpen(c.id)}>
+          <button type="button" key={c.id} className="case-card" disabled={c.identity_unavailable} onClick={() => onOpen(c.id)}>
             <div className="case-card-top">
               <span className="queue-case-id">{isHw ? t.casePrefix : 'CASE'} {c.id.slice(0, 8)}</span>
               <span className="queue-flags">
@@ -171,7 +177,7 @@ export default function ClinicalCaseQueue({ cases, loading, onOpen, role = 'doct
             </span>
             <div className="queue-card-footer">
               {renderStatusBadge(c.status)}
-              <span>{isHw ? t.viewCase : 'View case'} <b aria-hidden="true">↗</b></span>
+              <span>{c.identity_unavailable ? 'Identity unavailable' : <>{isHw ? t.viewCase : 'View case'} <b aria-hidden="true">↗</b></>}</span>
             </div>
           </button>
         ))}

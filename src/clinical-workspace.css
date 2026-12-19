@@ -61,6 +61,7 @@
 .clinical-workspace .case-grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,300px),1fr)); gap: 20px; }
 .clinical-workspace .case-card { display: flex; flex-direction: column; min-width: 0; padding: 22px; border-radius: 14px; border: 1px solid #dde6ec; background: #fff; box-shadow: 0 2px 4px #22394a03; transition: border-color 180ms, box-shadow 180ms, transform 180ms; }
 .clinical-workspace .case-card:hover { border-color: #a1bfc6; transform: translateY(-2px); box-shadow: 0 8px 24px #263b4e0a; }
+.clinical-workspace .case-card:disabled { cursor: not-allowed; transform: none; box-shadow: none; opacity: 1; }
 .clinical-workspace .case-card-top { flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 20px; }
 .clinical-workspace .queue-case-id { font-size: 10px; letter-spacing: .06em; color: #718696; }
 .clinical-workspace .queue-flags { display: inline-flex; flex-wrap: wrap; gap: 5px; }

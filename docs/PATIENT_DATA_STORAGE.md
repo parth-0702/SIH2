@@ -26,6 +26,8 @@ Offline captures store identifying form fields, location tokens and filenames in
 
 The development entry point and `Team-Demo.cmd` initialize a local key under `.netra/` when no environment key is configured. The migration preserves existing case IDs, photos, and links. Submitted retinal image bytes are preserved, so use de-identified source files with device metadata removed for the pilot and demo.
 
+When several developers connect to the same shared MongoDB database, configure the same `PATIENT_DATA_KEY` in each ignored `services/backend/.env` before submitting screenings. Share that key privately. Independently generated local keys cannot decrypt one another's records. If an identity cannot be authenticated, staff queues keep the case visible with an unavailable-identity warning while access to its details remains blocked. Recover the original key from the submitting backend or its backup before attempting to restore the affected data.
+
 ## Verify
 
 - [The live MongoDB integration](../tests/mongo_integration_test.py) checks case fields, ciphertext, case-ID-only GridFS metadata, authorized image access, notification storage, and contact changes.

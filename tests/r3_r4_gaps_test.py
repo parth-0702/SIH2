@@ -56,6 +56,33 @@ class R3R4GapsTest(unittest.TestCase):
                                                             {"name": "Closed", "latitude": 16.95,
                                                              "longitude": 82.23, "active": False}]))
 
+    def test_staff_queues_keep_readable_cases_when_an_identity_is_unavailable(self):
+        from case_identity import write_identity
+        assignment = {"assigned_doctor_id": 2, "health_worker_id": 1, "status": "Pending"}
+        self.db.cases.insert_one({"id": "readable", "patient_name": "Synthetic Patient", **assignment})
+        with patch.dict(os.environ, {"PATIENT_DATA_KEY": secrets.token_urlsafe(32)}):
+            ref = write_identity(self.db, "encrypted", {"patient_name": "Protected Patient"})
+        self.db.cases.insert_one({
+            "id": "encrypted", "identity_ref": ref, "patient_email": "stale@example.test",
+            "patient_name": "Stale Name", **assignment,
+        })
+        with patch.dict(os.environ, {"PATIENT_DATA_KEY": secrets.token_urlsafe(32)}):
+            for role, uid, path in [("doctor", 2, "/api/doc/cases"), ("health_worker", 1, "/api/hw/cases")]:
+                headers = {"Authorization": "Bearer " + make_token(uid, role)}
+                response = self.client.get(path, headers=headers)
+                self.assertEqual(response.status_code, 200)
+                payload = response.json
+                rows = payload["cases"] if role == "doctor" else payload
+                by_id = {row["id"]: row for row in rows}
+                self.assertEqual(by_id["readable"]["patient_name"], "Synthetic Patient")
+                locked = by_id["encrypted"]
+                self.assertTrue(locked["identity_unavailable"])
+                self.assertNotIn("identity_ref", locked)
+                self.assertNotIn("patient_email", locked)
+                self.assertNotEqual(locked["patient_name"], "Stale Name")
+                detail = self.client.get(path + "/encrypted", headers=headers)
+                self.assertEqual(detail.status_code, 503)
+
     def test_only_legacy_demo_templates_are_upgraded(self):
         seed(self.db)
         old = self.db.care_templates.find_one({"scope": "grade"})

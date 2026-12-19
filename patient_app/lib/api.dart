@@ -243,9 +243,24 @@ class PatientApi {
       onSessionExpired?.call();
       throw ApiException('Your session has ended. Please sign in again.', 401);
     }
+    if (received.statusCode == 503) {
+      try {
+        final error = jsonDecode(received.body);
+        if (error is Map && error['code'] == 'patient_data_unavailable') {
+          throw ApiException(
+            'The clinic cannot access patient records right now. Please contact your clinic if this continues.',
+            503,
+          );
+        }
+      } on FormatException {
+        // A restarting host can return HTML instead of an API response.
+      }
+    }
     if ({502, 503, 504}.contains(received.statusCode)) {
       throw ApiException(
-        'The care service is restarting or temporarily busy. Check your records before trying again.',
+        path == '/patient/login'
+            ? 'The sign-in service is temporarily unavailable. Please try again in a moment.'
+            : 'The care service is restarting or temporarily busy. Check your records before trying again.',
         received.statusCode,
       );
     }

@@ -195,9 +195,20 @@ def log_event(db, case_id: str, actor_id: int | None, event_type: str, detail: s
     })
 
 
-def enrich_case(db, case: dict) -> dict:
+def enrich_case(db, case: dict, *, allow_unavailable_identity=False) -> dict:
     """Attach doctor name, doctor place, and health worker name to a case dict."""
-    case = with_identity(db, case)
+    try:
+        case = with_identity(db, case)
+    except PrivateDataUnavailable:
+        if not allow_unavailable_identity:
+            raise
+        # Preserve queue visibility without exposing stale contact fields or
+        # allowing a case with an unverifiable identity to be opened.
+        case = {key: value for key, value in case.items() if key not in IDENTITY_FIELDS}
+        case["identity_unavailable"] = True
+        case["patient_name"] = "Patient identity unavailable"
+        case["patient_mobile"] = ""
+        case["patient_place"] = ""
     for field in (REFERENCE, "public_report_access_token", "patient_latitude", "patient_longitude", "geocoding_place_id", "geocoding_display_name"):
         case.pop(field, None)
     assigned_doc_id = case.get("assigned_doctor_id")
@@ -757,7 +768,7 @@ def hw_cases():
     result = []
     for c in cursor:
         cdict = doc_to_dict(c)
-        result.append(enrich_case(db, cdict))
+        result.append(enrich_case(db, cdict, allow_unavailable_identity=True))
     return jsonify(result)
 
 
@@ -1840,7 +1851,7 @@ def doc_cases():
 
     cases = []
     for c in cursor:
-        cases.append(redact_patient_contact(enrich_case(db, doc_to_dict(c))))
+        cases.append(redact_patient_contact(enrich_case(db, doc_to_dict(c), allow_unavailable_identity=True)))
 
     pending_count = db.cases.count_documents({
         "assigned_doctor_id": doc_id,

@@ -1,6 +1,7 @@
 """Clinician-led patient handoff and narrowly scoped patient API."""
 import datetime as dt
 import hashlib
+import hmac
 import logging
 import os
 import re
@@ -18,11 +19,12 @@ from pymongo.errors import DuplicateKeyError
 
 from auth import make_token, role_required
 from case_identity import REFERENCE, reference_filter, with_identity
+from config import SECRET_KEY
 from db import doc_to_dict, get_db
 from config_schema import validate_config
 from config_resolver import resolve_patient_config
 from patient_mail import build_patient_mail, onboarding_settings, sendgrid_request
-from private_records import email_lookup_key, invitation_context, invitation_email, seal
+from private_records import PrivateDataUnavailable, email_lookup_key, invitation_context, invitation_email, seal
 
 bp = Blueprint("patient", __name__, url_prefix="/api/v1")
 logger = logging.getLogger("netrascreen.patient")
@@ -194,12 +196,22 @@ def patient_onboarding():
     return response
 
 
-def find_patient_account(db, email):
+def find_patient_account(db, email, *, allow_legacy_login=False):
     if not email:
         return None
-    return db.users.find_one({"role": "patient", "$or": [
-        {"patient_email_key": email_lookup_key(email)}, {"patient_email": email},
-    ]})
+    legacy = {"patient_email": email, "patient_identity": {"$exists": False},
+              "patient_email_key": {"$exists": False}}
+    try:
+        lookup = email_lookup_key(email)
+    except PrivateDataUnavailable:
+        # Only pre-migration accounts can be resolved without the protected index.
+        # Fail closed if the database also contains indexed patient accounts.
+        if not allow_legacy_login or db.users.find_one(
+            {"role": "patient", "patient_email_key": {"$exists": True}}, {"_id": 1}
+        ):
+            raise
+        return db.users.find_one({"role": "patient", **legacy})
+    return db.users.find_one({"role": "patient", "$or": [{"patient_email_key": lookup}, legacy]})
 
 
 def save_invitation(db, patient_id, email, status, case_id=None):
@@ -357,9 +369,11 @@ def patient_login():
     except ValueError:
         return error("Invalid credentials", 401)
     db = get_db()
-    if _throttle(db, f"login:{request.remote_addr}:{email_lookup_key(email)}"):
+    # Keep the login counter independent of patient storage and omit raw emails.
+    subject = hmac.digest(SECRET_KEY.encode(), b"patient-login\x00" + email.encode(), "sha256").hex()
+    if _throttle(db, f"login:{request.remote_addr}:{subject}"):
         return error("Try again later", 429)
-    user = find_patient_account(db, email)
+    user = find_patient_account(db, email, allow_legacy_login=True)
     password = data.get("password", "")
     if not user or not user.get("activated_at") or not isinstance(password, str) or len(password.encode()) > 72 or not bcrypt.checkpw(password.encode(), user["password"].encode()):
         return error("Invalid credentials or account not activated", 401)
@@ -377,7 +391,7 @@ def recovery():
         email = normalize_email(data.get("email"))
     except ValueError:
         email = ""
-    user = find_patient_account(db, email)
+    user = find_patient_account(db, email, allow_legacy_login=True)
     if user and user.get("activated_at"):
         raw = _token(db, user["patient_id"], "reset")
         _send_mail(email, raw, "reset")

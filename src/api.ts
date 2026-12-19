@@ -179,6 +179,7 @@ export interface ScoreInfo {
   uncertainty?: { flagged: boolean; reasons: string[]; margin: number | null; normalized_entropy: number | null };
 }
 export interface Case extends ScoreInfo {
+  identity_unavailable?: boolean;
   screening_patient_id?: string;
   uncertain_eyes?: string[];
   severity_priority?: boolean;
