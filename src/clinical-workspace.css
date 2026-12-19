@@ -484,7 +484,7 @@
 
 /* Care-plan draft / evidence tables — reuses admin-table, badge, micro, button tokens */
 .clinical-workspace .clinical-draft-dialog-wide {
-  width: min(1280px, calc(100vw - 24px));
+  width: min(880px, calc(100vw - 24px));
 }
 .clinical-workspace .clinical-draft-stack {
   display: flex;
@@ -1051,3 +1051,29 @@
 .care-suggest-btn:hover {
   background: #e2e8f0;
 }
+
+/* One draft in focus with sources available on demand. */
+.clinical-workspace .clinical-draft-dialog-wide .clinical-draft-content { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); padding:16px; }
+.clinical-draft-content > p[role=status] { margin:0; font-size:.9rem; }
+.plan-picker { display:flex; padding:4px; background:#e4efec; border-radius:14px; gap:4px; }
+.plan-picker button { flex:1; min-width:0; border:none; padding:9px 4px; min-height:44px; font:inherit; font-weight:600; background:transparent; color:#30534f; border-radius:10px; cursor:pointer; overflow-wrap:anywhere; }
+.plan-picker button[aria-pressed=true] { background:#186d65; color:white; }
+.clinical-workspace .clinical-draft-option-wide { align-items:stretch; box-sizing:border-box; padding:16px; }
+.clinical-workspace .clinical-draft-option-wide .clinical-draft-answers { margin:0; }
+.clinical-workspace .clinical-draft-answers > div:first-child { border:0; padding-top:0; }
+.clinical-workspace .clinical-draft-answers dt { color:#16675c; }
+.plan-apply { display:flex; align-items:center; justify-content:space-between; gap:14px; margin-top:14px; border-top:1px solid #dce8e5; padding-top:14px; }
+.plan-apply small { max-width:52ch; line-height:1.5; color:#475f5c; }
+.clinical-workspace .plan-apply .button { width:auto; min-width:0; flex-shrink:0; justify-content:center; }
+.plan-references { margin-block:10px; color:#315c55; }
+.plan-edit-grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)); }
+.plan-edit-grid > div:last-child { grid-column:1/-1; }
+.plan-edit-grid textarea { width:100%; min-height:7rem; line-height:1.5; }
+@media(max-width:560px) {
+  .plan-apply { flex-direction:column; align-items:stretch; }
+  .plan-picker button { font-size:.85rem; }
+}
+
+.food-answer { display:block; margin-bottom:4px; }
+.food-answer b { color:#75431b; }
+.food-answer:first-child b { color:#16675c; }

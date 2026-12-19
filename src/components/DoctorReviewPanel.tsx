@@ -131,11 +131,8 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     details.querySelector<HTMLInputElement>(`input[name="${first.key}"]`)?.focus();
     return false;
   };
-  const [careLists, setCareLists] = useState(() => ({
-    food_allergies: (c.care_context?.food_allergies ?? []).join(', '),
-    food_preferences: (c.care_context?.food_preferences ?? []).join(', '),
-    current_medications: (c.care_context?.current_medications ?? []).join(', '),
-  }));
+  // Saved entries already appear as chips. Only keep unfinished input here.
+  const [careLists, setCareLists] = useState({food_allergies: '', food_preferences: '', current_medications: ''});
   const updateCareContext = (next: PatientCareContext) => {
     setCareContext(next); setApproved(false); setDraftStale(true);
   };
@@ -207,7 +204,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     setTemplateFields(new Set());
     setSelectedOption(option.id); setSelectedDraftId(preview.draft_id);
     setCarePlanFieldsOpen(true);
-    setAdditionalPlanOpen(true);
+
     setApproved(false); setDraftStale(false); closePreview();
   };
 
@@ -345,8 +342,6 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
         : <textarea aria-label={label} rows={Math.max(3, Math.min(10, Math.ceil(plan[key].length / 65) + 1))} value={plan[key]}
             onChange={e => { setApproved(false); setTouched(x => new Set(x).add(key)); setTemplateFields(x => { const next = new Set(x); next.delete(key); return next; }); setPlan(p => ({ ...p, [key]: e.target.value })); }} />}
     </label>
-    {appliedOption && suggestions && !draftStale && <DraftSources field={key} record={appliedOption}
-      mode={suggestions.generation_mode} edited={plan[key] !== appliedOption.plan[key]} />}
     </div>
   );
 
@@ -363,7 +358,6 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
         </div>
 
         <form className="review-form" onSubmit={handleSubmit} >
-          <p className="review-helper">Quick steps: <strong>1.</strong> Confirm grade &amp; action → <strong>2.</strong> Generate or edit care plan (optional) → <strong>3.</strong> Set activity safety &amp; save.</p>
           <h3 className="review-step-title"><span>1</span> Confirm the assessment</h3>
           {!captured.length && <ScoreDetails score={c} />}
           {c.missing_eye_reason && <p>Only one eye captured. {c.missing_eye_reason}</p>}
@@ -447,6 +441,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
                   )}
                   <input
                     maxLength={200}
+                    aria-label={label}
                     placeholder="Type and press Enter…"
                     value={careLists[key]}
                     onChange={e => {
@@ -528,7 +523,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
             <legend>Care plan for this patient</legend>
             <div className="care-options" aria-label="Care-plan draft options">
               <strong>Need a starting point?</strong>
-              <p>Open cited local drafts immediately. Generate draft also requests AI personalization in the background.</p>
+              <p>Start with local guidance while AI prepares a personalized version.</p>
               <button type="button" className="button primary" disabled={generating || busy} onClick={() => generateDraft()}>
                 {generating ? 'Loading guidelines...' : 'Generate draft'}
               </button>
@@ -543,7 +538,12 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
             <details className="review-collapsible" open={carePlanFieldsOpen}
               onToggle={e => setCarePlanFieldsOpen((e.target as HTMLDetailsElement).open)}>
               <summary>Edit care-plan sections <small>{selectedOption ? 'Review the five draft answers before approval' : 'Choose a draft or enter your own answers'}</small></summary>
-              {DRAFT_SECTIONS.map(([key, label]) => renderPlanField(key, label))}
+              <div className="plan-edit-grid">{DRAFT_SECTIONS.map(([key, label]) => renderPlanField(key, label))}</div>
+              {appliedOption && suggestions && !draftStale && <details className="plan-references">
+                <summary>Draft sources and doctor edits</summary>
+                {DRAFT_SECTIONS.map(([key, label]) => <div key={key}><b>{label}</b>
+                  <DraftSources field={key} record={appliedOption} mode={suggestions.generation_mode} edited={plan[key] !== appliedOption.plan[key]} /></div>)}
+              </details>}
             </details>
             <details className="review-collapsible" open={additionalPlanOpen}
               onToggle={e => setAdditionalPlanOpen((e.target as HTMLDetailsElement).open)}>
@@ -559,7 +559,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
           <h3 className="review-step-title"><span>3</span> Decide whether activity is safe</h3>
           <fieldset className="action-fieldset" id="review-activity-section">
             <legend>Exercise clearance</legend>
-            <p className="review-helper">Assess clinical factors, select an eligible activity, then set clearance.</p>
+
             {exerciseSelectionNotice && <p className="exercise-warning" role="status">{exerciseSelectionNotice}</p>}
             <ExerciseRecommendations caseId={c.id} grade={doctorGrade}
               assessment={exerciseAssessment} selected={plan.approved_activities} disabled={generating || busy}
