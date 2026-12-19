@@ -87,15 +87,19 @@ export default defineConfig(({ mode, command, isPreview }) => {
   const localMongo = /^mongodb:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|\?|$)/i.test(databaseUri);
   const localApi = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/i
     .test(env.VITE_API_BASE_URL || apiTarget);
-  const localDemo = command === 'serve' && !isPreview && localMongo && localApi
+  const localDevelopment = command === 'serve' && !isPreview && localApi
     && !['production', 'prod'].includes((backendEnv.ENVIRONMENT || env.ENVIRONMENT || '').toLowerCase());
+  const localDemo = localDevelopment && localMongo;
   const localCredentials = localDemo ? loadEnv(mode, '.netra', 'DEMO_') : {};
   const demoPassword = (key: string) => backendEnv[key] || env[key] || localCredentials[key] || '';
+  const sharedAdminPassword = localDevelopment
+    ? backendEnv.DEMO_ADMIN_PASSWORD || env.DEMO_ADMIN_PASSWORD || ''
+    : '';
   const localDemoPasswords = localDemo ? {
     health_worker: demoPassword('DEMO_WORKER_PASSWORD'),
     doctor: demoPassword('DEMO_DOCTOR_PASSWORD'),
     admin: demoPassword('DEMO_ADMIN_PASSWORD'),
-  } : {};
+  } : sharedAdminPassword ? { admin: sharedAdminPassword } : {};
   const proxy = {
     '/api': {
       target: apiTarget,
@@ -121,7 +125,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
       'import.meta.env.VITE_LOCAL_DEMO_PASSWORDS': JSON.stringify(localDemoPasswords),
     },
     plugins: [react(), tailwindcss(), offlineManifest(), offlineDevSnapshot(mode)],
-    server: { fs: { deny: ['.env', '.env.*', '**/.env*', '**/.netra/**', '**/*.{key,crt,pem}', '**/.git/**'] }, host: localDemo ? '127.0.0.1' : '0.0.0.0', port: 5174, strictPort: true, proxy },
+    server: { fs: { deny: ['.env', '.env.*', '**/.env*', '**/.netra/**', '**/*.{key,crt,pem}', '**/.git/**'] }, host: localDemo || sharedAdminPassword ? '127.0.0.1' : '0.0.0.0', port: 5174, strictPort: true, proxy },
     preview: { proxy },
     build: buildOptions,
   };
