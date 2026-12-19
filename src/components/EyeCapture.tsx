@@ -87,7 +87,7 @@ type Props = {
 };
 
 export function EyeCapture({ value: c, onChange, onProcessingChange, busy, offline, error }: Props) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const r1 = useR1Strings();
   const [working, setWorking] = useState<Eye>();
   const [cameraEye, setCameraEye] = useState<Eye>();
@@ -138,7 +138,7 @@ export function EyeCapture({ value: c, onChange, onProcessingChange, busy, offli
       const blob = await (await fetch(result.image)).blob();
       update({ [side]: { ...shot, enhanced: new File([blob], 'enhanced.png', { type: 'image/png' }), useEnhanced: true } });
     } catch (e) {
-      setIssue(e instanceof Error ? e.message : t.errEnhanceFailed);
+      setIssue(lang === 'en' && e instanceof Error ? e.message : t.errEnhanceFailed);
     } finally { setWorking(undefined); onProcessingChange(false); }
   }
 
@@ -220,7 +220,9 @@ export function EyeCapture({ value: c, onChange, onProcessingChange, busy, offli
                   {shot.qualityIssues.map(message => <li key={message}>{r1.qcIssuesMap[message] ?? message}</li>)}
                 </ul> : <p className="eye-qc-pass">{r1.qcPassOnDevice}</p>}
               </div>}
-              {!!shot?.qualityIssues?.length && <ListenToAlert message={shot.qualityIssues
+              {!!shot?.qualityIssues?.length && <ListenToAlert
+                clips={shot.qualityIssues.map(issue => 'quality-' + Object.keys(r1.qcIssuesMap).indexOf(issue))}
+                message={shot.qualityIssues
                 .map(message => r1.qcIssuesMap[message] ?? message).join(' ')} />}
               {error?.side === side && (
                 <p className="dash-error" role="alert">{error.message}</p>

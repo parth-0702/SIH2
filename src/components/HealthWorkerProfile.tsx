@@ -7,7 +7,7 @@ import { LogoLoader } from './LogoLoader';
 
 export default function HealthWorkerProfile() {
   const { user, updateUser } = useAuth();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [form, setForm] = useState({
     name: user?.name ?? '',
     place_name: user?.place_name ?? '',
@@ -67,7 +67,7 @@ export default function HealthWorkerProfile() {
       updateUser(updated);
       setSaved(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.profileErrSave);
+      setError(lang === 'en' && err instanceof Error ? err.message : t.profileErrSave);
     } finally {
       setBusy(false);
     }

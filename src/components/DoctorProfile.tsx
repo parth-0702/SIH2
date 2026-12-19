@@ -142,10 +142,10 @@ export default function DoctorProfile() {
           </div>
           <div className="wt-photo-controls">
             <p className="profile-explanation" style={{ margin: 0 }}>
-              Add a clear, front-facing photo (JPEG or PNG) to show in the corner of your recorded retinal walkthroughs.
+              Add a front-facing photo with closed lips. In the walkthrough preview, mark the lips to animate the photo on this server.
             </p>
             <span className={`wt-status-pill${photoMeta?.lipsync_configured ? ' is-ready' : ''}`}>
-              {photoMeta?.lipsync_configured ? 'D-ID lip-sync configured' : 'D-ID API key pending'}
+              {photoMeta?.lipsync_configured ? 'Optional D-ID rendering available' : 'Local photo animation available'}
             </span>
             <div className="wt-photo-actions">
               <input ref={fileInputRef} type="file" accept="image/jpeg,image/png" hidden onChange={e => void handlePhotoUpload(e)} />

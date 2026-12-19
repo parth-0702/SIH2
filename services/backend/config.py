@@ -6,6 +6,7 @@ import os
 import secrets
 import sys
 import logging
+import re
 from pathlib import Path
 
 # Resolve configuration relative to the repository, independent of the shell's
@@ -32,6 +33,23 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     handlers=[logging.StreamHandler(sys.stdout)],
 )
+class PrivateRequestFilter(logging.Filter):
+    """Keep report links, query values and exception payloads out of HTTP logs."""
+    def filter(self, record):
+        message = record.getMessage()
+        message = re.sub(r"(/(?:api/)?(?:public/report|report|notifications/unsubscribe)/)[^?\s/]+",
+                         r"\1[redacted]", message)
+        record.msg = re.sub(r"(/[^?\s]*)\?[^\s]+", r"\1?[redacted]", message)
+        record.args = ()
+        if record.exc_info and record.exc_info[0]:
+            record.msg += " (%s)" % record.exc_info[0].__name__
+            record.exc_info = record.exc_text = None
+        return True
+
+
+for handler in logging.getLogger().handlers:
+    handler.addFilter(PrivateRequestFilter())
+logging.getLogger("werkzeug").addFilter(PrivateRequestFilter())
 logger = logging.getLogger("netrascreen.config")
 
 # ── Database (MongoDB Atlas) ────────────────────────────────────────────────
@@ -78,34 +96,15 @@ APP_PUBLIC_URL = os.getenv("APP_PUBLIC_URL", PUBLIC_APP_URL).strip().rstrip("/")
 API_PUBLIC_URL = os.getenv("API_PUBLIC_URL", "").strip().rstrip("/")
 
 
-def _is_loopback_url(url: str) -> bool:
-    lowered = (url or "").lower()
-    return any(host in lowered for host in ("127.0.0.1", "localhost", "0.0.0.0", "[::1]"))
+# Keep local demo links on the same installation. For phones use the
+# operator's own reachable HTTPS origin, never an unrelated hosted database.
+PUBLIC_REPORT_BASE_URL = os.getenv("PUBLIC_REPORT_BASE_URL", "").strip().rstrip("/") or PUBLIC_APP_URL
 
-
-# Patient-facing report links (PDF QR + status emails). Never emit loopback here —
-# phones outside this machine cannot open 127.0.0.1.
-_default_report_base = os.getenv("PUBLIC_REPORT_BASE_URL", "").strip().rstrip("/")
-if _default_report_base:
-    PUBLIC_REPORT_BASE_URL = _default_report_base
-elif not _is_loopback_url(PUBLIC_APP_URL):
-    PUBLIC_REPORT_BASE_URL = PUBLIC_APP_URL
-else:
-    PUBLIC_REPORT_BASE_URL = "https://netrascreen.vercel.app"
-    logger.warning(
-        "PUBLIC_APP_URL is loopback (%s). QR codes and patient emails will use %s "
-        "so links work globally. Set PUBLIC_REPORT_BASE_URL to override.",
-        PUBLIC_APP_URL,
-        PUBLIC_REPORT_BASE_URL,
-    )
-
-# ── Patient status email (optional SMTP) ─────────────────────────────────────
-# Sender defaults to the project mailbox; set SMTP_PASSWORD (app password) locally.
 SMTP_HOST = os.getenv("SMTP_HOST", "").strip()
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
-SMTP_USER = os.getenv("SMTP_USER", os.getenv("SMTP_USERNAME", "navixa55@gmail.com")).strip()
+SMTP_USER = os.getenv("SMTP_USER", os.getenv("SMTP_USERNAME", "")).strip()
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "").strip()
-SMTP_FROM = os.getenv("SMTP_FROM", "navixa55@gmail.com").strip()
+SMTP_FROM = os.getenv("SMTP_FROM", "").strip()
 SMTP_USE_TLS = os.getenv("SMTP_USE_TLS", "true").lower() in ("true", "1", "yes")
 NOTIFICATIONS_ENABLED = os.getenv("NOTIFICATIONS_ENABLED", "true").lower() in ("true", "1", "yes")
 NOTIFICATIONS_MAX_ATTEMPTS = int(os.getenv("NOTIFICATIONS_MAX_ATTEMPTS", "3"))

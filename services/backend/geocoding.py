@@ -226,7 +226,7 @@ def search_place(query, opener=urlopen):
                 break
         except (OSError, TimeoutError, json.JSONDecodeError, ValueError) as exc:
             errors.append(exc)
-            logger.warning("%s place lookup failed: %s", provider_name, exc)
+            logger.warning("%s place lookup failed: %s", provider_name, type(exc).__name__)
 
     locations = known_matches + [loc for loc in remote_locations if loc["display_name"] not in {k["display_name"] for k in known_matches}]
     if not locations:
@@ -265,7 +265,7 @@ def reverse_geocode_place(lat: float, lon: float, opener=urlopen) -> dict:
             display_name = str(data["display_name"]).strip()
             provider = "OpenStreetMap Nominatim"
     except Exception as exc:
-        logger.warning("Nominatim reverse geocode failed: %s", exc)
+        logger.warning("Nominatim reverse geocode failed: %s", type(exc).__name__)
 
     # Photon provides an independent OpenStreetMap-backed fallback when the
     # primary service is temporarily unreachable.
@@ -280,7 +280,7 @@ def reverse_geocode_place(lat: float, lon: float, opener=urlopen) -> dict:
                 if display_name:
                     provider = "OpenStreetMap Photon"
         except Exception as exc:
-            logger.warning("Photon reverse geocode failed: %s", exc)
+            logger.warning("Photon reverse geocode failed: %s", type(exc).__name__)
 
     if not display_name:
         if closest_known and min_dist <= 25.0:

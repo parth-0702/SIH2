@@ -6,16 +6,16 @@ export function ScoreDetails({ score, compact = false }: { score?: ScoreInfo & {
   const u = score?.uncertainty;
   if (!u) return null;
   return <div className="score-details">
-    {u.flagged && <p role="note"><strong>Uncertain prediction. Review independently.</strong>
-      {!compact && <><br />{u.reasons.map(r => t.scoreReasons[r] ?? r).join('. ')}.</>}</p>}
+    {u.flagged && <p role="note"><strong>{t.scoreUncertainHeading}</strong>
+      {!compact && <><br />{u.reasons.map(r => t.scoreReasons[r] ?? t.uncertainShort).join('. ')}.</>}</p>}
     <details>
-      <summary>How certain is the model?</summary>
-      <p>{score.model_calibrated ? 'IDRiD temperature scaling' : 'Model score'}
+      <summary>{t.scoreSummaryTitle}</summary>
+      <p>{score.model_calibrated ? t.scoreCalibrated : t.scoreUncalibrated}
         {score.ai_confidence != null && ' · ' + (100 * score.ai_confidence).toFixed(1) + '%'}
-        {score.model_calibrated && score.raw_confidence != null && ' (raw ' + (100 * score.raw_confidence).toFixed(1) + '%)'}</p>
-      {u.margin != null && <p>Gap between the top grades · {(100 * u.margin).toFixed(1)} percentage points</p>}
-      {u.normalized_entropy != null && <p>Normalized entropy · {u.normalized_entropy.toFixed(2)} / 1</p>}
-      <p>A smaller gap or higher entropy means more ambiguity. A high score can still be wrong.</p>
+        {score.model_calibrated && score.raw_confidence != null && ' (' + t.scoreRawPrefix + ' ' + (100 * score.raw_confidence).toFixed(1) + '%)'}</p>
+      {u.margin != null && <p>{t.scoreGap((100 * u.margin).toFixed(1))}</p>}
+      {u.normalized_entropy != null && <p>{t.scoreEntropy(u.normalized_entropy.toFixed(2))}</p>}
+      <p>{t.scoreDisclaimer}</p>
     </details>
   </div>;
 }

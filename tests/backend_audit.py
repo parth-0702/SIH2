@@ -50,10 +50,10 @@ class BackendAudit(unittest.TestCase):
         cls.photo = fixture()
         (ROOT / 'tmp/audit').mkdir(parents=True, exist_ok=True)
         (ROOT / 'tmp/audit/synthetic-quality-fixture.png').write_bytes(cls.photo)
-        cls.hw = cls.login('priya.hw', 'Netra@HW1', 'health_worker')
-        cls.other_hw = cls.login('ravi.hw', 'Netra@HW2', 'health_worker')
-        cls.doc = cls.login('arjun.doc', 'Netra@Doc1', 'doctor')
-        cls.other_doc = cls.login('sunita.doc', 'Netra@Doc2', 'doctor')
+        cls.hw = cls.login('priya.hw', os.environ['DEMO_WORKER_PASSWORD'], 'health_worker')
+        cls.other_hw = cls.login('ravi.hw', os.environ['DEMO_WORKER_PASSWORD'], 'health_worker')
+        cls.doc = cls.login('arjun.doc', os.environ['DEMO_DOCTOR_PASSWORD'], 'doctor')
+        cls.other_doc = cls.login('sunita.doc', os.environ['DEMO_DOCTOR_PASSWORD'], 'doctor')
 
     @staticmethod
     def login(username, password, role):
@@ -81,9 +81,9 @@ class BackendAudit(unittest.TestCase):
         self.assertEqual(sum(u['role']=='health_worker' for u in users), 3)
         self.assertEqual(sum(u['role']=='doctor' for u in users), 4)
         self.assertTrue(all(u['password'].startswith('$2') and u['latitude'] and u['longitude'] for u in users))
-        self.assertIn('Netra@Doc4', self.seed_output)
+        self.assertNotIn(os.environ['DEMO_DOCTOR_PASSWORD'], self.seed_output)
         self.assertNotIn('password', self.hw.get('/api/me').json)
-        self.assertEqual(app.test_client().post('/api/login', json={'username':'priya.hw','password':'Netra@HW1','role':'doctor'}).status_code, 401)
+        self.assertEqual(app.test_client().post('/api/login', json={'username':'priya.hw','password':os.environ['DEMO_WORKER_PASSWORD'],'role':'doctor'}).status_code, 401)
         c = self.submit().json
         with redirect_stdout(io.StringIO()): seed()
         self.assertEqual(self.hw.get('/api/hw/cases/'+c['id']).status_code, 200)

@@ -47,7 +47,7 @@ def _smtp_settings() -> dict:
         # Prefer SMTP_USER (documented in .env.example); SMTP_USERNAME is an accepted alias.
         "user": (os.getenv("SMTP_USER") or os.getenv("SMTP_USERNAME", "")).strip(),
         "password": os.getenv("SMTP_PASSWORD", "").strip(),
-        "from_addr": os.getenv("SMTP_FROM", "navixa55@gmail.com").strip(),
+        "from_addr": os.getenv("SMTP_FROM", "").strip(),
         "sendgrid_key": os.getenv("SENDGRID_API_KEY", "").strip(),
         "sendgrid_from": (os.getenv("SENDGRID_FROM", "").strip() or os.getenv("SMTP_FROM", "").strip()),
         "use_tls": _env_flag("SMTP_USE_TLS", "true"),

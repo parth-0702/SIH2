@@ -128,8 +128,7 @@ masked out; model quality cannot be assessed without actual datasets and evaluat
 
 The archived demo UI, unauthenticated role switching, MATLAB downloads, historical model
 performance statements, exploratory threshold tuning and duplicate demo reports were not
-integrated. No database migration or frontend dependency change was needed. See ../../AUDIT.md
-for the tests actually executed during this integration.
+integrated. See the [Phase 2 evidence](../../docs/PHASE2_REQUIREMENTS.md) for current test results.
 
 ## Improved portable classifier training
 

@@ -94,6 +94,7 @@ export function WalkthroughPlayer({
   const photoSrc = useMaybeAuthMedia(localDoctorPhotoUrl ?? walkthrough.doctor_photo_url, authenticated && !localDoctorPhotoUrl);
   const showVideo = Boolean(videoSrc) && !videoFailed;
   const isCameraVideo = walkthrough.lipsync_provider === 'camera';
+  const isLocal = walkthrough.lipsync_provider === 'local';
 
   const marks = useMemo(
     () => walkthrough.events.filter(ev => ev.kind === 'pin' || ev.kind === 'circle'),
@@ -118,9 +119,11 @@ export function WalkthroughPlayer({
     setCurrentMs(0);
     setVideoFailed(false);
     setDurationMs(walkthrough.duration_ms || 0);
-  }, [walkthrough.id, walkthrough.duration_ms, localVideoUrl]);
+  }, [walkthrough.id, walkthrough.duration_ms]);
 
-  // Tight RAF sync driven directly by <audio>.currentTime so lips & hand never drift
+  useEffect(() => { setVideoFailed(false); }, [videoSrc]);
+
+  // Drive the pointer and silent video from the original audio clock.
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
@@ -131,14 +134,14 @@ export function WalkthroughPlayer({
         setCurrentMs(ms);
         const vid = videoRef.current;
         if (vid && showVideo && vid.readyState >= 2) {
-          if (Math.abs(vid.currentTime - el.currentTime) > 0.08) {
+          if (!vid.seeking && Math.abs(vid.currentTime - el.currentTime) > 0.1) {
             vid.currentTime = el.currentTime;
           }
           if (vid.playbackRate !== el.playbackRate) {
             vid.playbackRate = el.playbackRate;
           }
-          if (!el.paused && vid.paused) {
-            void vid.play().catch(() => {});
+          if (!el.paused && vid.paused && !vid.ended) {
+            void vid.play().catch(() => { if (vid.error) setVideoFailed(true); });
           }
         }
       }
@@ -213,14 +216,15 @@ export function WalkthroughPlayer({
         </div>
         {showVideo ? (
           <span className="wt-status-pill is-ready">
-            {isCameraVideo
+            {isLocal ? (hi ? 'एनिमेटेड फ़ोटो' : 'Animated photo') : isCameraVideo
               ? (hi ? 'डॉक्टर वीडियो' : 'Recorded video')
               : (hi ? 'लिप-सिंक वीडियो' : 'Lip-sync video ready')}
           </span>
         ) : walkthrough.video_status === 'processing' ? (
           <span className="wt-status-pill is-processing">{hi ? 'वीडियो तैयार हो रहा है' : 'Video rendering'}</span>
         ) : (
-          <span className="wt-status-pill">{hi ? 'ऑडियो + प्रोफ़ाइल फोटो' : 'Audio + photo'}</span>
+          <span className="wt-status-pill">{videoFailed ? (hi ? 'वीडियो उपलब्ध नहीं है' : 'Video unavailable')
+            : photoSrc ? (hi ? 'ऑडियो + स्थिर फ़ोटो' : 'Audio + still photo') : (hi ? 'ऑडियो' : 'Audio only')}</span>
         )}
       </div>
 
@@ -319,11 +323,19 @@ export function WalkthroughPlayer({
           <div className="wt-pip-media">
             {showVideo ? (
               <video
+                key={videoSrc}
                 ref={videoRef}
                 src={videoSrc}
                 muted
                 playsInline
                 preload="auto"
+                onLoadedMetadata={e => {
+                  const audio = audioRef.current;
+                  if (audio) {
+                    e.currentTarget.currentTime = audio.currentTime;
+                    e.currentTarget.playbackRate = audio.playbackRate;
+                  }
+                }}
                 style={isCameraVideo ? { transform: 'scaleX(-1)' } : undefined}
                 onError={() => setVideoFailed(true)}
               />
@@ -352,7 +364,7 @@ export function WalkthroughPlayer({
             </button>
             {showVideo && (
               <span className="wt-pip-badge">
-                {isCameraVideo ? (hi ? 'वीडियो' : 'Camera') : (hi ? 'AI सिंक' : 'Synced')}
+                {isCameraVideo ? (hi ? 'वीडियो' : 'Camera') : (hi ? 'एनिमेशन' : 'Animated')}
               </span>
             )}
           </div>
@@ -367,6 +379,8 @@ export function WalkthroughPlayer({
           src={audioSrc}
           muted={muted}
           preload="auto"
+          onPause={() => { setPlaying(false); videoRef.current?.pause(); }}
+          onPlaying={() => setPlaying(true)}
           onLoadedMetadata={e => {
             const d = e.currentTarget.duration;
             if (Number.isFinite(d) && d > 0) setDurationMs(Math.round(d * 1000));
@@ -446,7 +460,10 @@ export function WalkthroughPlayer({
       )}
 
       <p className="wt-disclosure">
-        {showVideo && isCameraVideo
+        {showVideo && isLocal
+          ? (hi ? 'डॉक्टर की आवाज़ के अनुसार फ़ोटो के होंठ हिलते हैं। यह अनुमानित एनिमेशन है।'
+            : 'The photo moves with the doctor’s recorded voice. Mouth movements are approximate.')
+          : showVideo && isCameraVideo
           ? (hi
             ? `डॉक्टर ${walkthrough.doctor_name} का वास्तविक रिकॉर्ड किया गया वीडियो, आवाज़ और हाथ से चिह्नित रेटिना बिंदु। यह अंतिम निदान नहीं है।`
             : `Recorded directly by ${walkthrough.doctor_name} with live camera, voice, and manually marked retinal spots. Screening explanation only — not a substitute for in-person care.`)

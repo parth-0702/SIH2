@@ -45,6 +45,7 @@ export interface ClinicalEvidence {
 
 export type ExerciseAssessment = Record<string, string>;
 export interface SavedCarePlan {
+  reminder_dates?: string[];
   version: number; plan: Record<string, unknown>; author_id: number; author_name?: string;
   created_at: string; approved_at?: string; exercise_assessment?: ExerciseAssessment;
   review_snapshot?: {doctor_grade?: number; doctor_note?: string; referral_note?: string; decision?: string; reviewed_at?: string};
@@ -235,6 +236,7 @@ export interface Case extends ScoreInfo {
   doctor_note?: string;
   invitation_status?: 'no_email_consent' | 'delivery_not_configured' | 'failed' | 'sent' | 'activated';
   care_plan?: SavedCarePlan | null;
+  referral?: {facility: string; area?: string; distance_km: number | null; selection: string} | null;
   referral_note?: string;
   status: "Pending" | "Reviewed" | "Referred";
   urgent: number;
@@ -338,7 +340,6 @@ export interface PublicReport extends ScoreInfo {
   message?: string;
   report_id: string;
   patient_name: string;
-  patient_mobile_masked: string;
   patient_age: number;
   patient_place: string;
   diabetes_duration?: number;
@@ -444,7 +445,7 @@ export class ApiError extends Error {
   }
 }
 
-async function authenticatedBlob(url: string, label: string, signal?: AbortSignal): Promise<Blob> {
+async function authenticatedBlob(url: string, label: string, signal?: AbortSignal, form?: FormData): Promise<Blob> {
   const target = new URL(url, window.location.href);
   const api = new URL(BASE, window.location.href);
   if (target.origin !== api.origin || !target.pathname.startsWith(api.pathname + '/')) {
@@ -454,10 +455,12 @@ async function authenticatedBlob(url: string, label: string, signal?: AbortSigna
   const headers: Record<string, string> = {};
   if (token) headers["Authorization"] = `Bearer ${token}`;
 
-  const res = await fetch(target, { headers, signal, redirect: 'error', cache: 'no-store' });
+  const res = await fetch(target, { headers, signal, redirect: 'error', cache: 'no-store',
+    ...(form ? {method: 'POST', body: form} : {}) });
   if (!res.ok) {
     handleExpiredSession(res.status, target.pathname, token);
-    throw new ApiError(res.status, `${label} (HTTP ${res.status}).`);
+    const detail = form ? await res.json().catch(() => null) : null;
+    throw new ApiError(res.status, detail?.error || `${label} (HTTP ${res.status}).`);
   }
   const blob = await res.blob();
   if (token !== localStorage.getItem('netra_jwt')) throw new ApiError(401, 'Session changed.');
@@ -635,6 +638,11 @@ export const api = {
       req<{ walkthrough: WalkthroughRecord | null; lipsync_configured: boolean }>(`/doc/cases/${encodeURIComponent(caseId)}/walkthrough`),
     saveWalkthrough: (caseId: string, form: FormData) =>
       reqForm<WalkthroughRecord>(`/doc/cases/${encodeURIComponent(caseId)}/walkthrough`, form),
+    previewPortrait: (caseId: string, form: FormData) =>
+      authenticatedBlob(`${BASE}/doc/cases/${encodeURIComponent(caseId)}/walkthrough/photo-animation`,
+        'Could not animate photo', AbortSignal.timeout(SUBMISSION_TIMEOUT_MS), form),
+    attachPortrait: (caseId: string, form: FormData) =>
+      reqForm<{ok: boolean}>(`/doc/cases/${encodeURIComponent(caseId)}/walkthrough/photo-animation`, form),
     retryWalkthroughLipsync: (caseId: string) =>
       req<WalkthroughRecord>(`/doc/cases/${encodeURIComponent(caseId)}/walkthrough/retry-lipsync`, { method: "POST", body: "{}" }),
     deleteWalkthrough: (caseId: string) =>

@@ -40,7 +40,8 @@ from config import (
     PUBLIC_REPORT_BASE_URL, MODEL_MIN_CONFIDENCE, TRANSFER_REASON_TYPES,
 )
 from db import init_db, get_db, ping_db, doc_to_dict
-from auth import make_token, login_required, role_required
+from auth import make_token, role_required
+from request_validation import RequestJSONProvider, validate_request
 from case_identity import REFERENCE, FIELDS as IDENTITY_FIELDS, legacy_identity, read_identity, reference_filter, replace_identity, with_identity, write_identity
 from private_records import PrivateDataUnavailable, check_key, email_lookup_key, init_local_key
 from rate_limit import rate_limit
@@ -75,6 +76,7 @@ from notifications import (
 logger = logging.getLogger("netrascreen.app")
 
 app = Flask(__name__)
+app.json = RequestJSONProvider(app)
 app.register_blueprint(patient_bp)
 app.register_blueprint(config_bp)
 app.register_blueprint(walkthrough_bp)
@@ -86,6 +88,9 @@ def allow_paired_upload():
     if request.endpoint == "hw_submit":
         # Two selected photos plus two immutable originals, individually bounded.
         request.max_content_length = 4 * MAX_UPLOAD_BYTES + 1024 * 1024
+    elif request.endpoint == "walkthrough.doc_save_walkthrough":
+        request.max_content_length = 29 * 1024 * 1024
+    return validate_request()
 
 report_signer = URLSafeSerializer(SECRET_KEY, salt="netrascreen-public-report-v1")
 
@@ -95,7 +100,7 @@ CORS(
     origins=CORS_ORIGINS,
     supports_credentials=True,
     allow_headers=["Content-Type", "Authorization"],
-    methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 )
 
 
@@ -193,7 +198,7 @@ def log_event(db, case_id: str, actor_id: int | None, event_type: str, detail: s
 def enrich_case(db, case: dict) -> dict:
     """Attach doctor name, doctor place, and health worker name to a case dict."""
     case = with_identity(db, case)
-    for field in (REFERENCE, "patient_latitude", "patient_longitude", "geocoding_place_id", "geocoding_display_name"):
+    for field in (REFERENCE, "public_report_access_token", "patient_latitude", "patient_longitude", "geocoding_place_id", "geocoding_display_name"):
         case.pop(field, None)
     assigned_doc_id = case.get("assigned_doctor_id")
     hw_id = case.get("health_worker_id")
@@ -362,44 +367,37 @@ def notifications_unsubscribe(token):
 
 # ── Signed QR report routes ─────────────────────────────────────────────────
 
+def _can_read_report(case):
+    user = g.user
+    return ((user["role"] == "patient" and bool(user.get("patient_id"))
+             and user["patient_id"] == case.get("patient_id"))
+            or (user["role"] == "doctor" and user["id"] == case.get("assigned_doctor_id"))
+            or (user["role"] == "health_worker" and user["id"] == case.get("health_worker_id")))
+
+
 @app.route("/api/public/report/<token>", methods=["GET"])
 def public_report(token):
     db, case = public_report_case(token)
     if not case:
-        return jsonify({"error": "This report link is invalid or no longer available."}), 404
+        return jsonify(error="Report unavailable"), 404
+    if case.get("status") == "Pending":
+        return jsonify(verified=True, awaiting_doctor_review=True, status="Pending",
+                       message="This screening is awaiting doctor review.",
+                       has_photo=False, has_heatmap=False)
+    return _reviewed_report(db, case)
 
+
+@role_required("patient", "doctor", "health_worker", limit=30)
+def _reviewed_report(db, case):
+    if not _can_read_report(case) or case.get("status") not in ("Reviewed", "Referred"):
+        return jsonify(error="Report unavailable"), 403
     item = enrich_case(db, doc_to_dict(case))
-    mobile = str(item.get("patient_mobile") or "")
-    masked_mobile = f"******{mobile[-4:]}" if len(mobile) >= 4 else "Not shown"
-    status = item.get("status")
-
-    # Pending cases: confirm the link is valid but withhold clinical content.
-    if status == "Pending":
-        payload = {
-            "verified": True,
-            "awaiting_doctor_review": True,
-            "report_id": str(item.get("id", ""))[:8].upper(),
-            "patient_name": item.get("patient_name"),
-            "patient_mobile_masked": masked_mobile,
-            "patient_age": item.get("patient_age"),
-            "patient_place": item.get("patient_place"),
-            "submitted_at": item.get("submitted_at"),
-            "updated_at": item.get("updated_at"),
-            "status": "Pending",
-            "message": "This screening is awaiting doctor review. Clinical results are not available yet.",
-            "has_photo": False,
-            "has_heatmap": False,
-        }
-        response = jsonify(payload)
-        response.headers["Cache-Control"] = "private, no-store"
-        return response
-
+    status = item["status"]
     payload = {
         "verified": True,
         "awaiting_doctor_review": False,
         "report_id": str(item.get("id", ""))[:8].upper(),
         "patient_name": item.get("patient_name"),
-        "patient_mobile_masked": masked_mobile,
         "patient_age": item.get("patient_age"),
         "patient_place": item.get("patient_place"),
         "diabetes_duration": item.get("diabetes_duration"),
@@ -457,6 +455,13 @@ def public_report_image(token):
             "error": "Images are unavailable until a doctor completes the review.",
             "awaiting_doctor_review": True,
         }), 409
+    return _reviewed_image(db, case)
+
+
+@role_required("patient", "doctor", "health_worker", limit=30)
+def _reviewed_image(db, case):
+    if not _can_read_report(case) or case.get("status") not in ("Reviewed", "Referred"):
+        return jsonify(error="Report unavailable"), 403
     image_type = request.args.get("type", "photo")
     file_fields = {"photo": "image_file_id", "heatmap": "heatmap_file_id"}
     if image_type not in file_fields:
@@ -485,6 +490,13 @@ def public_report_pdf(token):
             "error": "The PDF report is unavailable until a doctor completes the review.",
             "awaiting_doctor_review": True,
         }), 409
+    return _reviewed_pdf(db, case)
+
+
+@role_required("patient", "doctor", "health_worker", limit=30)
+def _reviewed_pdf(db, case):
+    if not _can_read_report(case) or case.get("status") not in ("Reviewed", "Referred"):
+        return jsonify(error="Report unavailable"), 403
     case_id = case["id"]
     item = enrich_case(db, doc_to_dict(case))
     photo_res = get_image_from_gridfs(db, file_id=item.get("image_file_id"), case_id=case_id, image_type="photo")
@@ -507,6 +519,8 @@ def login():
     if not isinstance(data, dict):
         return jsonify({"error": "JSON object required"}), 400
 
+    if data.keys() - {"username", "password", "role"}:
+        return jsonify(error="Unexpected sign-in field"), 400
     username = data.get("username", "")
     password = data.get("password", "")
     role = data.get("role")
@@ -529,8 +543,11 @@ def login():
     if not user or user.get("role") != role:
         return jsonify({"error": "Invalid credentials"}), 401
 
-    stored_pw = user.get("password", "")
-    if not bcrypt.checkpw(password.encode("utf-8"), stored_pw.encode("utf-8")):
+    try:
+        valid = bcrypt.checkpw(password.encode("utf-8"), user.get("password", "").encode("utf-8"))
+    except (ValueError, AttributeError):
+        valid = False
+    if not valid:
         return jsonify({"error": "Invalid credentials"}), 401
 
     token = make_token(user["id"], user["role"], user.get("session_version", 0))
@@ -567,14 +584,19 @@ def logout():
 
 
 @app.route("/api/me", methods=["GET"])
-@login_required
+@role_required("health_worker", "doctor", "admin", "patient")
 def me():
-    return jsonify(g.user)
+    return _profile_response()
+
+
+def _profile_response():
+    return jsonify({key: g.user[key] for key in ("id", "name", "username", "role", "place_name",
+        "city", "region", "specialty", "latitude", "longitude", "contact_phone") if key in g.user})
 
 
 def _handle_profile_request(role: str):
     if request.method == "GET":
-        return jsonify(g.user)
+        return _profile_response()
 
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
@@ -613,7 +635,8 @@ def _handle_profile_request(role: str):
         {"id": g.user["id"], "role": role},
         {"$set": values},
     )
-    return jsonify({**g.user, **values})
+    g.user.update(values)
+    return _profile_response()
 
 
 @app.route("/api/doc/profile", methods=["GET", "PUT"])
@@ -629,17 +652,14 @@ def health_worker_profile():
 
 
 @app.route("/api/hw/geocode", methods=["GET"])
-@role_required("health_worker")
+@role_required("health_worker", limit=30)
 def hw_geocode():
-    limited = rate_limit(get_db(), "hw_geocode", str(g.user["id"]), 30, 60)
-    if limited:
-        return limited
     try:
         results = search_place(request.args.get("q", ""))
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
-    except GeocodingError as exc:
-        return jsonify({"error": str(exc)}), 503
+    except GeocodingError:
+        return jsonify(error="Location service unavailable. Please try again."), 503
     return jsonify({
         "results": results,
         "attribution": "Location data © OpenStreetMap contributors",
@@ -664,8 +684,8 @@ def hw_reverse_geocode():
         result = reverse_geocode_place(lat, lon)
         return jsonify(result)
     except Exception as exc:
-        logger.warning("Reverse geocode failed: %s", exc)
-        return jsonify({"error": f"Reverse geocoding failed: {exc}"}), 500
+        logger.warning("Reverse geocode failed: %s", type(exc).__name__)
+        return jsonify(error="Location service unavailable. Please try again."), 503
 
 
 @app.route("/api/hw/doctors", methods=["GET"])
@@ -688,9 +708,6 @@ def hw_doctors():
 @role_required("health_worker", limit=15)
 def hw_enhance():
     """Return an optional, deterministic derivative without storing either image."""
-    limited = rate_limit(get_db(), "hw_enhance", str(g.user["id"]), 30, 60)
-    if limited:
-        return limited
     photo = request.files.get("photo")
     if photo is None or photo.content_type not in ALLOWED_MIME:
         return jsonify({"error": "JPEG/PNG eye photo required"}), 415
@@ -1000,9 +1017,6 @@ def _report_photos(db, case):
 @role_required("health_worker", limit=20)
 def hw_submit():
     # Validate shared patient fields
-    limited = rate_limit(get_db(), "hw_submit", str(g.user["id"]), 30, 60)
-    if limited:
-        return limited
     form = request.form
     hw = g.user
     submission_id = form.get("submission_id", "")
@@ -1131,7 +1145,7 @@ def hw_submit():
             return jsonify(error="image_quality", message=str(exc), eye=side,
                            qc={"passed": False, "issue_codes": ["ml_quality"]}), 422
         except ModelUnavailableError as exc:
-            logger.warning("Real model analysis unavailable: %s", exc)
+            logger.warning("Real model analysis unavailable: %s", type(exc).__name__)
             return jsonify(error="model_unavailable", message=str(exc), eye=side), 503
         uncertainty = uncertainty_for(pred)
         # A low score on a QC-passing image must not discard the patient.
@@ -1255,7 +1269,7 @@ def hw_submit():
                 f"{side or 'scan'}: Grade={a['pred']['grade']}, Conf={a['pred']['confidence']:.2f}"
                 for side, a in analyses.items() if a["urgent"]))
     except Exception as e:
-        logger.error("Failed to insert case document for case %s: %s", case_id, e)
+        logger.error("Failed to insert case document for case %s: %s", case_id, type(e).__name__)
         # Never leave a submitted case pointing at deleted files after an audit failure.
         db.cases.delete_one({"id": case_id})
         db.case_identities.delete_many({"case_id": case_id})
@@ -1864,6 +1878,14 @@ def doctor_plan_record(db, plan):
     record = doc_to_dict(plan)
     author = db.users.find_one({"id": plan.get("author_id")}, {"name": 1})
     record["author_name"] = (author or {}).get("name") or "Doctor name unavailable"
+    case = db.cases.find_one({"id": plan["case_id"]})
+    if case and case.get("care_plan_version") == plan.get("version") and plan["plan"].get("follow_up_date"):
+        from config_resolver import resolve_patient_config
+        config = resolve_patient_config(case.get("patient_id"), case=case, db=db)["config"]
+        if config["features"]["reminders"]:
+            due = datetime.date.fromisoformat(plan["plan"]["follow_up_date"])
+            record["reminder_dates"] = sorted((due - datetime.timedelta(days=lead)).isoformat()
+                for lead in config["follow_up"]["reminder_lead_days"])
     return record
 
 
@@ -1936,12 +1958,9 @@ def doc_exercise_options(case_id):
 
 
 @app.route("/api/doc/cases/<case_id>/generate-ai-draft", methods=["POST"])
-@role_required("doctor")
+@role_required("doctor", limit=20)
 def doc_generate_ai_draft(case_id):
     db = get_db()
-    limited = rate_limit(db, "doc_ai_draft", str(g.user["id"]), 20, 60)
-    if limited:
-        return limited
     case = db.cases.find_one({"id": case_id, "assigned_doctor_id": g.user["id"]})
     if not case:
         return jsonify({"error": "Not found"}), 404
@@ -2023,9 +2042,6 @@ def rag_selection_record(db, case, data, care_plan):
 @role_required("doctor", limit=30)
 def doc_review(case_id):
     db = get_db()
-    limited = rate_limit(db, "doc_review", str(g.user["id"]), 30, 60)
-    if limited:
-        return limited
     case = db.cases.find_one({"id": case_id})
     if not case or case.get("assigned_doctor_id") != g.user["id"]:
         return jsonify({"error": "Not found"}), 404
@@ -2043,8 +2059,10 @@ def doc_review(case_id):
                 or any(type(x) is not int or not 0 <= x <= 4 for x in eye_grades.values())
                 or doctor_grade != max(eye_grades.values())):
             return jsonify(error="Grade each submitted eye. The overall grade must be the higher grade."), 400
-    doctor_note = str(data.get("doctor_note", "")).strip()
-    referral_note = str(data.get("referral_note", "")).strip()
+    if any(not isinstance(data.get(field, ""), str) for field in ("doctor_note", "referral_note")):
+        return jsonify(error="Notes must be text"), 400
+    doctor_note = data.get("doctor_note", "").strip()
+    referral_note = data.get("referral_note", "").strip()
     exercise_overrides = []
     try:
         care_context = validate_care_context(data.get("care_context", case.get("care_context", {})))
@@ -2095,7 +2113,7 @@ def doc_review(case_id):
     reviewed_at = datetime.datetime.now(datetime.timezone.utc)
     now_iso = reviewed_at.isoformat()
     care_plan = apply_grade_follow_up(db, doctor_grade, care_plan, reviewed_at)
-    referral = nearest_referral_facility(db, case) if action == "refer" else None
+    referral = nearest_referral_facility(case) if action == "refer" else None
 
     update = db.cases.update_one(
         {"id": case_id, "assigned_doctor_id": g.user["id"]},
@@ -2387,9 +2405,9 @@ def init_app():
                     created, promoted,
                 )
         except Exception as seed_exc:
-            logger.warning("Care template/catalog seed skipped: %s", seed_exc)
+            logger.warning("Care template/catalog seed skipped: %s", type(seed_exc).__name__)
     except Exception as e:
-        logger.warning("Database not initialized on import: %s (will retry on readiness)", e)
+        logger.warning("Database not initialized on import: %s (will retry on readiness)", type(e).__name__)
 
 
 # Attempt initial index check upon WSGI import

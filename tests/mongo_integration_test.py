@@ -15,6 +15,7 @@ import io
 import os
 import sys
 import uuid
+import secrets
 import unittest
 from unittest.mock import patch
 from pathlib import Path
@@ -62,15 +63,16 @@ class TestMongoIntegration(unittest.TestCase):
         init_db(cls.test_db)
 
         # Seed accounts
+        cls.fixture_password = secrets.token_urlsafe(24)
         cls.seed_test_accounts()
         app.config["TESTING"] = True
         cls.client = app.test_client()
         cls.synthetic_photo = load_retina_test_image()
 
         # Login clients
-        cls.hw_token = cls.login("priya.hw", "Netra@HW1", "health_worker")
-        cls.doc_token = cls.login("arjun.doc", "Netra@Doc1", "doctor")
-        cls.other_doc_token = cls.login("sunita.doc", "Netra@Doc2", "doctor")
+        cls.hw_token = cls.login("priya.hw", cls.fixture_password, "health_worker")
+        cls.doc_token = cls.login("arjun.doc", cls.fixture_password, "doctor")
+        cls.other_doc_token = cls.login("sunita.doc", cls.fixture_password, "doctor")
         cls.test_db.users.insert_one({"id": 100, "username": "audit.admin", "name": "Test admin", "role": "admin",
                                       "password": bcrypt.hashpw(b"test-only-password", bcrypt.gensalt()).decode()})
         cls.admin_token = cls.login("audit.admin", "test-only-password", "admin")
@@ -87,14 +89,14 @@ class TestMongoIntegration(unittest.TestCase):
     def seed_test_accounts(cls):
         from seed import HEALTH_WORKERS, DOCTORS
         for u in HEALTH_WORKERS:
-            hashed = bcrypt.hashpw(u["password"].encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+            hashed = bcrypt.hashpw(cls.fixture_password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
             doc = dict(u)
             doc["password"] = hashed
             doc["role"] = "health_worker"
             cls.test_db.users.replace_one({"username": u["username"]}, doc, upsert=True)
 
         for u in DOCTORS:
-            hashed = bcrypt.hashpw(u["password"].encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+            hashed = bcrypt.hashpw(cls.fixture_password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
             doc = dict(u)
             doc["password"] = hashed
             doc["role"] = "doctor"
@@ -190,6 +192,7 @@ class TestMongoIntegration(unittest.TestCase):
         from case_identity import FIELDS, read_identity
         self.assertFalse(set(FIELDS) & set(doc))
         self.assertNotIn("identity_ref", case)
+        self.assertNotIn("public_report_access_token", case)
         self.assertNotIn("patient_latitude", case)
         self.assertEqual(case["screening_patient_id"], "PHC-015")
         identity = self.test_db.case_identities.find_one({"_id": doc["identity_ref"]})
@@ -240,6 +243,23 @@ class TestMongoIntegration(unittest.TestCase):
         other_doc_headers = {"Authorization": f"Bearer {self.other_doc_token}"}
         self.assertEqual(self.client.get(f"/api/doc/cases/{case_id}/image", headers=other_doc_headers).status_code, 404)
 
+        # A replacement clip must never reuse the previous recording's GridFS entry.
+        doctor = {"Authorization": f"Bearer {self.doc_token}"}
+        path = f"/api/doc/cases/{case_id}/walkthrough"
+        versions = []
+        for take in (b"first", b"second"):
+            response = self.client.post(path, headers=doctor, data={
+                "audio": (io.BytesIO(b"RIFF" + take), "voice.wav", "audio/wav"),
+                "video": (io.BytesIO(b"\x1aE\xdf\xa3" + take), "clip.webm", "video/webm"),
+                "timeline": '{"duration_ms":2000}',
+            })
+            self.assertEqual(response.status_code, 201)
+            versions.append(response.json["video_url"])
+            for key in ("audio_url", "video_url"):
+                self.assertTrue(self.client.get(response.json[key], headers=doctor).data.endswith(take))
+        self.assertNotEqual(*versions)
+        self.assertEqual(self.client.get(versions[0], headers=doctor).status_code, 404)
+
     def test_04_doctor_review_referral_and_pdf(self):
         c = self.submit_case().json
         case_id = c["id"]
@@ -263,14 +283,15 @@ class TestMongoIntegration(unittest.TestCase):
         self.assertEqual(rev_res.status_code, 200)
         self.assertEqual(rev_res.json["status"], "Referred")
         self.assertEqual(rev_res.json["doctor_grade"], 2)
-        self.assertEqual(rev_res.json["referral"]["selection"], "nearest_registered")
-        self.assertEqual(rev_res.json["referral"]["facility"], "Hyderabad District Hospital")
+        self.assertEqual(rev_res.json["referral"]["selection"], "nearest_eye_hospital")
+        self.assertEqual(rev_res.json["referral"]["facility"], "Sarojini Devi Eye Hospital")
+        self.assertAlmostEqual(rev_res.json["referral"]["distance_km"], 4.8, delta=0.2)
         self.assertEqual(rev_res.json["care_plan"]["plan"]["follow_up_interval"], "14 days")
         self.assertTrue(rev_res.json["care_plan"]["plan"]["follow_up_date"])
         self.assertIsNotNone(self.test_db.case_events.find_one({"case_id": case_id, "event_type": "grade_override"}))
         self.assertNotIn("Early signs verified", self.test_db.case_events.find_one({"case_id": case_id, "event_type": "refer"})["detail"])
-        self.assertEqual(self.client.get(report).json["doctor_grade"], 2)
-        self.assertEqual(self.client.get(report + "/image").data, self.synthetic_photo)
+        self.assertEqual(self.client.get(report, headers=doc_headers).json["doctor_grade"], 2)
+        self.assertEqual(self.client.get(report + "/image", headers=doc_headers).data, self.synthetic_photo)
 
         # PDF download with GridFS images
         pdf_res = self.client.get(f"/api/doc/cases/{case_id}/pdf", headers=doc_headers)

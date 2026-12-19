@@ -69,6 +69,19 @@ def resolve_documents(case=None, profile=None, global_template=None, grade_templ
         # is only published after a doctor confirms it in the care plan.
         incoming = {key: value for key, value in template["config"].items()
                     if key in ("schema_version", "features", "ui")}
+        # Only reminder offsets may flow from a grade template. The date must
+        # already exist on a finalized plan for the doctor's current grade.
+        if (name == "grade_template" and case and care_plan
+                and case.get("status") in ("Reviewed", "Referred")
+                and care_plan.get("status") not in ("draft", "pending")
+                and care_plan.get("plan", {}).get("follow_up_date")
+                and type(case.get("doctor_grade")) is int
+                and case["doctor_grade"] == template.get("grade")
+                and care_plan.get("review_snapshot", {}).get("doctor_grade", case["doctor_grade"]) == case["doctor_grade"]):
+            leads = template["config"].get("follow_up", {}).get("reminder_lead_days")
+            if leads:
+                incoming["follow_up"] = {"reminder_lead_days": leads}
+                incoming["features"] = {"reminders": True, **incoming.get("features", {})}
         explicit_denials.update(key for key, value in incoming.get("features", {}).items() if value is False)
         _merge(config, incoming)
         for key in incoming:

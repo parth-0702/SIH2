@@ -33,6 +33,9 @@ export function filterCases(cases: Case[], filters: CaseFilters): Case[] {
     if ((filters.from || filters.to) && !date) return false;
     return (!filters.from || date >= filters.from) && (!filters.to || date <= filters.to);
   }).sort((a,b) => {
+    if (filters.sort === 'priority' && (a.status === 'Pending') !== (b.status === 'Pending')) {
+      return a.status === 'Pending' ? -1 : 1;
+    }
     if (filters.sort === 'priority' && Boolean(a.urgent) !== Boolean(b.urgent)) return a.urgent ? -1 : 1;
     const aTime = submittedTime(a.submitted_at);
     const bTime = submittedTime(b.submitted_at);

@@ -30,7 +30,9 @@ def main():
     from fastapi.testclient import TestClient
     import torch
 
+    startup = time.perf_counter()
     with TestClient(app) as client:
+        startup = round(time.perf_counter() - startup, 4)
         def predict(name):
             payload = (ROOT / "docs/audit-assets" / f"{name}-original.png").read_bytes()
             start = time.perf_counter()
@@ -54,18 +56,19 @@ def main():
         "cpu": os.getenv("PROCESSOR_IDENTIFIER") or platform.processor(),
         "torchThreads": torch.get_num_threads(),
         "checkpointSha256": checkpoint_digest,
-        "coldSeconds": cold,
+        "startupSeconds": startup,
+        "firstRequestSeconds": cold,
         "warmSecondsByFixture": samples,
         "warmMedianSeconds": statistics.median(times),
         "warmMaxSeconds": max(times),
         "warmAllUnderTarget": all(value < TARGET for value in times),
-        "coldUnderTarget": cold < TARGET,
+        "firstRequestUnderTarget": cold < TARGET,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     output = json.dumps(report, indent=2) + "\n"
     args.output.write_text(output, encoding="utf-8")
     print(output, end="")
-    return 0 if report["warmAllUnderTarget"] else 1
+    return 0 if report["warmAllUnderTarget"] and report["firstRequestUnderTarget"] else 1
 
 
 if __name__ == "__main__":

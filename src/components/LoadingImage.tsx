@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n/I18nContext';
 import { useState, useEffect } from 'react';
 import { LogoLoader } from './LogoLoader';
 import { fetchAuthenticatedImageBlob } from '../api';
@@ -16,6 +17,7 @@ export function LoadingImage({ src, alt, className, showLoader = true, onStatusC
   onStatusChange?: (status: LoadingImageStatus) => void;
 }) {
   const [blobUrl, setBlobUrl] = useState<string>('');
+  const { t } = useI18n();
   const [status, setStatus] = useState<LoadingImageStatus>('loading');
   const [attempt, setAttempt] = useState(0);
 
@@ -66,10 +68,10 @@ export function LoadingImage({ src, alt, className, showLoader = true, onStatusC
 
   return (
     <div className="loading-image" aria-busy={status === 'loading'}>
-      {status === 'loading' && showLoader && <LogoLoader label="Loading image…" />}
+      {status === 'loading' && showLoader && <LogoLoader label={t.imageLoading} />}
       {status === 'error' ? (
         <div className="loading-image-error">
-          <p role="alert">Image could not be loaded.</p>
+          <p role="alert">{t.errCannotOpenImage}</p>
           <button
             type="button"
             className="button"
@@ -78,7 +80,7 @@ export function LoadingImage({ src, alt, className, showLoader = true, onStatusC
               setStatus('loading');
             }}
           >
-            Retry image
+            {t.retry}
           </button>
         </div>
       ) : (

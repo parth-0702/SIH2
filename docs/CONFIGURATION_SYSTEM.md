@@ -4,7 +4,9 @@
 
 The server resolves a versioned configuration for each signed-in patient. Doctor grade is read from the most recently submitted **finalized** case (`Reviewed` or `Referred`); the AI grade is never used for template selection. A template supplies suggestions to the doctor form. The doctor reviews and saves the final care plan. Template clinical fields do not reach the patient directly. Active, validated templates may change navigation and deny features; clinical monitoring, alerts, content, and exercise clearance require a doctor-confirmed plan.
 
-Seeded templates are **NOT clinically validated**. Their `source` is empty, their status is `draft`, and their configuration contains only `schema_version`. No clinical interval, threshold, or activity list is supplied by the seed.
+The five grade seeds contain demo follow-up intervals and reminder offsets. The seed importer promotes missing defaults to active and sets the database validation flag automatically. This flag does not establish clinical approval. Have the site review its configuration before use. Seeding preserves existing versions, so older databases can still lack intervals.
+
+Only a finalized plan with a follow-up date and matching doctor grade receives grade-based reminder offsets. Explicit denials override automatic scheduling. Flutter computes reminders on first sync and subsequent configuration changes. Delivery requires notification permission.
 
 ## Data and schema
 

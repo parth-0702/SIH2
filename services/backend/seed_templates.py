@@ -100,6 +100,19 @@ def seed(db, actor_id=SEED_ACTOR_ID):
             raise ValueError("Seed templates must remain unvalidated drafts with an empty source")
         query = {"key": item["key"], "version": item["version"]}
         if db.care_templates.find_one(query):
+            # Upgrade only untouched, automatically promoted legacy demo scaffolds.
+            # Never change a clinician's template or a production configuration.
+            if (item["scope"] == "grade" and "follow_up" in item["config"]
+                    and os.getenv("ENVIRONMENT", "").lower() == "development"
+                    and not os.getenv("RENDER")):
+                result = db.care_templates.update_one(
+                    {**query, "source": SEED_SOURCE, "validated_by": SEED_ACTOR_ID,
+                     "created_by": SEED_ACTOR_ID, "status": "active", "config": {"schema_version": 1}},
+                    {"$set": {"config.follow_up": item["config"]["follow_up"]}})
+                if result.modified_count:
+                    db.config_audit.insert_one({"actor_id": actor_id, "role": "seed",
+                        "action": "upgrade_demo_follow_up", "target_type": "care_template",
+                        "target_id": item["key"], "created_at": now})
             continue
         db.care_templates.insert_one({
             **item,

@@ -7,36 +7,35 @@ import { useNavigate, Link } from 'react-router-dom';
 import type { Role } from '../api';
 import { useAuth } from '../auth-context';
 
-type LoginRole = Exclude<Role, 'admin'>;
+type LoginRole = Role;
 
 interface DemoAccount {
   label: string;
   username: string;
-  password: string;
   role: LoginRole;
 }
 
 const DEMO_ACCOUNTS: DemoAccount[] = [
   // Health Workers
-  { label: 'Kishan Patel — Rajkot (Rajkot Rural PHC)', username: 'kishan.hw', password: 'Netra@HWGuj1', role: 'health_worker' },
-  { label: 'Nisha Dave — Ahmedabad (Sanand PHC)', username: 'nisha.hw', password: 'Netra@HWGuj2', role: 'health_worker' },
-  { label: 'Priya Sharma — Hyderabad (Anandpur PHC)', username: 'priya.hw', password: 'Netra@HW1', role: 'health_worker' },
-  { label: 'Ravi Kumar — Warangal (Bhavani PHC)', username: 'ravi.hw', password: 'Netra@HW2', role: 'health_worker' },
+  { label: 'Kishan Patel — Rajkot (Rajkot Rural PHC)', username: 'kishan.hw', role: 'health_worker' },
+  { label: 'Nisha Dave — Ahmedabad (Sanand PHC)', username: 'nisha.hw', role: 'health_worker' },
+  { label: 'Priya Sharma — Hyderabad (Anandpur PHC)', username: 'priya.hw', role: 'health_worker' },
+  { label: 'Ravi Kumar — Warangal (Bhavani PHC)', username: 'ravi.hw', role: 'health_worker' },
 
   // Doctors - Gujarat
-  { label: 'Dr. Bhavik Mehta — Rajkot (District Eye Hospital)', username: 'bhavik.doc', password: 'Netra@DocGuj3', role: 'doctor' },
-  { label: 'Dr. Rajesh Shah — Ahmedabad (Civil Hospital Eye Inst.)', username: 'rajesh.doc', password: 'Netra@DocGuj1', role: 'doctor' },
-  { label: 'Dr. Meera Desai — Surat (New Civil Eye Hospital)', username: 'meera.doc', password: 'Netra@DocGuj2', role: 'doctor' },
-  { label: 'Dr. Anita Joshi — Jamnagar (GG Govt Eye Hospital)', username: 'anita.doc', password: 'Netra@DocGuj4', role: 'doctor' },
-  { label: 'Dr. Hiren Parikh — Vadodara (SSG Eye Hospital)', username: 'hiren.doc', password: 'Netra@DocGuj5', role: 'doctor' },
+  { label: 'Dr. Bhavik Mehta — Rajkot (District Eye Hospital)', username: 'bhavik.doc', role: 'doctor' },
+  { label: 'Dr. Rajesh Shah — Ahmedabad (Civil Hospital Eye Inst.)', username: 'rajesh.doc', role: 'doctor' },
+  { label: 'Dr. Meera Desai — Surat (New Civil Eye Hospital)', username: 'meera.doc', role: 'doctor' },
+  { label: 'Dr. Anita Joshi — Jamnagar (GG Govt Eye Hospital)', username: 'anita.doc', role: 'doctor' },
+  { label: 'Dr. Hiren Parikh — Vadodara (SSG Eye Hospital)', username: 'hiren.doc', role: 'doctor' },
 
   // Doctors - Out of Gujarat
-  { label: 'Dr. Vikram Kulkarni — Mumbai (KEM Eye Institute)', username: 'vikram.doc', password: 'Netra@DocMum', role: 'doctor' },
-  { label: 'Dr. Pooja Sharma — Jaipur (SMS Medical College)', username: 'pooja.doc', password: 'Netra@DocJai', role: 'doctor' },
-  { label: 'Dr. Arjun Rao — Hyderabad (District Hospital)', username: 'arjun.doc', password: 'Netra@Doc1', role: 'doctor' },
-  { label: 'Dr. Sunita Patel — Warangal (Warangal Eye Care)', username: 'sunita.doc', password: 'Netra@Doc2', role: 'doctor' },
-  { label: 'Dr. Mohammed Irfan — Nalgonda (District Eye Hospital)', username: 'irfan.doc', password: 'Netra@Doc3', role: 'doctor' },
-  { label: 'Dr. Kavitha Reddy — Karimnagar (Retina Clinic)', username: 'kavitha.doc', password: 'Netra@Doc4', role: 'doctor' },
+  { label: 'Dr. Vikram Kulkarni — Mumbai (KEM Eye Institute)', username: 'vikram.doc', role: 'doctor' },
+  { label: 'Dr. Pooja Sharma — Jaipur (SMS Medical College)', username: 'pooja.doc', role: 'doctor' },
+  { label: 'Dr. Arjun Rao — Hyderabad (District Hospital)', username: 'arjun.doc', role: 'doctor' },
+  { label: 'Dr. Sunita Patel — Warangal (Warangal Eye Care)', username: 'sunita.doc', role: 'doctor' },
+  { label: 'Dr. Mohammed Irfan — Nalgonda (District Eye Hospital)', username: 'irfan.doc', role: 'doctor' },
+  { label: 'Dr. Kavitha Reddy — Karimnagar (Retina Clinic)', username: 'kavitha.doc', role: 'doctor' },
 ];
 export default function Login() {
   const { login } = useAuth();
@@ -59,7 +58,7 @@ export default function Login() {
       const home = { health_worker: '/health-worker', doctor: '/doctor', admin: '/admin' };
       navigate(home[authenticatedRole], { replace: true });
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Login failed');
+      setError(lang === 'en' && err instanceof Error ? err.message : t.loginFailed);
     } finally {
       setBusy(false);
     }
@@ -90,25 +89,20 @@ export default function Login() {
               aria-label={t.loginRole}
               value={role}
               onChange={e => {
-                const newRole = e.target.value === 'doctor' ? 'doctor' : 'health_worker';
+                const newRole = e.target.value as Role;
                 setRole(newRole);
-                const first = DEMO_ACCOUNTS.find(a => a.role === newRole);
-                if (first) {
-                  setUsername(first.username);
-                  setPassword(first.password);
-                } else {
-                  setUsername('');
-                  setPassword('');
-                }
+                setUsername('');
+                setPassword('');
               }}
               disabled={busy}
             >
               <option value="health_worker">{t.loginRoleHW}</option>
               <option value="doctor">{t.loginRoleDoc}</option>
+              <option value="admin">{{en: 'Administrator', te: 'నిర్వాహకుడు', hi: 'व्यवस्थापक'}[lang]}</option>
             </select>
           </label>
 
-          {(import.meta.env.VITE_ENABLE_DEMO_AUTOFILL === 'true' || import.meta.env.VITE_COMPETITION_MODE === 'true' || import.meta.env.DEV) && (
+          {role !== 'admin' && (import.meta.env.VITE_ENABLE_DEMO_AUTOFILL === 'true' || import.meta.env.VITE_COMPETITION_MODE === 'true' || import.meta.env.DEV) && (
             <label className="login-field" htmlFor="demo-account-select">
               <span>{t.loginDemoAccount}</span>
               <select
@@ -120,7 +114,7 @@ export default function Login() {
                   const acc = availableDemos.find(a => a.username === e.target.value);
                   if (acc) {
                     setUsername(acc.username);
-                    setPassword(acc.password);
+                    setPassword('');
                     setError('');
                   }
                 }}

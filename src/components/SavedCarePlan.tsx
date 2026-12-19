@@ -67,6 +67,10 @@ export function SavedCarePlan({c}: {c: Case}) {
         <div><dt>Doctor grade</dt><dd>{grade == null ? 'Not captured in this older version' : `Grade ${grade} — ${GRADE_LABELS[grade] ?? ''}`}</dd></div>
         <div><dt>Clinical note</dt><dd>{display(doctorNote)}</dd></div>
         <div><dt>Referral note</dt><dd>{display(referralNote)}</dd></div>
+        {latest && selected.reminder_dates?.length ? <div>
+          <dt>Follow-up reminders · 9 AM patient local time</dt>
+          <dd>{selected.reminder_dates.join(', ')} · Requires app sync and notification permission.</dd>
+        </div> : null}
         {PLAN_FIELDS.filter(([key]) => display(selected.plan[key]) !== 'Not recorded' || key === 'activity_clearance').map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{key === 'activity_clearance'
           ? ({none: 'No exercise clearance', limited: 'Limited activity', approved: 'Approved as specified'}[String(selected.plan[key])] ?? 'Not assessed')
           : display(selected.plan[key])}

@@ -17,7 +17,12 @@ function offlineManifest(): Plugin {
         fileName: 'capture-assets.json',
         source: JSON.stringify({
           shell: '/index.html',
-          assets: Object.keys(bundle).filter(name => /\.(js|css)$/.test(name)),
+          assets: [
+            ...Object.keys(bundle).filter(name => /\.(js|css)$/.test(name)),
+            ...['en', 'hi', 'te'].flatMap(lang =>
+              ['normal', 'routine', 'uncertain', 'urgent', ...Array.from({length: 5}, (_, i) => 'quality-' + i)]
+                .map(clip => 'alerts/' + lang + '/' + clip + '.mp3')),
+          ],
         }),
       });
     },
@@ -99,7 +104,7 @@ export default defineConfig(({ mode }) => {
   };
   return {
     plugins: [react(), tailwindcss(), offlineManifest(), offlineDevSnapshot(mode)],
-    server: { host: '0.0.0.0', port: 5174, strictPort: true, proxy },
+    server: { fs: { deny: ['.env', '.env.*', '**/.env*', '**/.netra/**', '**/*.{key,crt,pem}', '**/.git/**'] }, host: '0.0.0.0', port: 5174, strictPort: true, proxy },
     preview: { proxy },
     build: buildOptions,
   };

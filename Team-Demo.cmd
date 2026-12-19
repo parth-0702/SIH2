@@ -2,7 +2,8 @@
 setlocal
 cd /d "%~dp0"
 set "PY=.team\.venv\Scripts\python.exe"
-set "MONGODB_URI=mongodb://127.0.0.1:27017/?directConnection=true"
+if not defined NETRA_DEMO_MONGO_PORT set "NETRA_DEMO_MONGO_PORT=27017"
+set "MONGODB_URI=mongodb://127.0.0.1:%NETRA_DEMO_MONGO_PORT%/?directConnection=true"
 set "MONGODB_DB_NAME=netrascreen_team_demo"
 set "PYTHON_DOTENV_DISABLED=1"
 set "ENVIRONMENT=development"
@@ -27,7 +28,7 @@ goto start
 
 :setup
 where uv >nul 2>&1 || (echo Install uv and rerun Team-Demo.cmd. & exit /b 1)
-call npm.cmd ci || exit /b 1
+call npm.cmd ci --no-audit --no-fund || exit /b 1
 if not exist "%PY%" (
     uv venv --python 3.12 .team\.venv || exit /b 1
 )
@@ -37,7 +38,7 @@ echo ready>".team\.venv\ready.flag"
 
 :start
 "%PY%" services\backend\private_records.py --init-local || exit /b 1
-"%PY%" -c "import pymongo, os; pymongo.MongoClient(os.environ['MONGODB_URI'],serverSelectionTimeoutMS=3000).admin.command('ping')" || (echo Start local MongoDB on port 27017 and try again. & exit /b 1)
+"%PY%" -c "import pymongo, os; pymongo.MongoClient(os.environ['MONGODB_URI'],serverSelectionTimeoutMS=3000).admin.command('ping')" || (echo Start local MongoDB on port %NETRA_DEMO_MONGO_PORT% and try again. & exit /b 1)
 "%PY%" services\backend\seed.py || exit /b 1
 echo Open http://127.0.0.1:5174 after all three services start.
 call node_modules\.bin\concurrently.cmd --kill-others --names ML,API,Web "%PY% -m uvicorn --app-dir services/ml app:app --host 127.0.0.1 --port 5002" "%PY% services/backend/app.py" "node_modules\.bin\vite.cmd --host 127.0.0.1 --port 5174"

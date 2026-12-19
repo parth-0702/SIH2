@@ -1,4 +1,7 @@
 """Regression tests for R3.4 seeded follow-up intervals and R4.2 endpoint rate limits."""
+import re
+import logging
+import tempfile
 import datetime
 import json
 import os
@@ -23,9 +26,12 @@ os.environ.update(
 )
 
 import app as server  # noqa: E402
+from config import PrivateRequestFilter
+from routing import nearest_referral_facility
 from auth import make_token  # noqa: E402
 from db import init_db, set_test_db  # noqa: E402
 from follow_up import apply_grade_follow_up  # noqa: E402
+from config_resolver import resolve_patient_config  # noqa: E402
 from seed_templates import ensure_usable_defaults, seed  # noqa: E402
 
 
@@ -40,6 +46,86 @@ class R3R4GapsTest(unittest.TestCase):
         ])
         self.client = server.app.test_client()
 
+    def test_nearest_eye_hospital_only_uses_valid_sites_and_patient_location(self):
+        self.assertIsNone(nearest_referral_facility({}))
+        self.assertIsNone(nearest_referral_facility({"patient_latitude": 100, "patient_longitude": 0}))
+        case = {"patient_latitude": 16.9571, "patient_longitude": 82.23078}
+        self.assertEqual(nearest_referral_facility(case)["facility"], "D V Raju Eye Hospital")
+        self.assertIsNone(nearest_referral_facility(case, [{"name": "Invalid", "latitude": -200,
+                                                             "longitude": 0},
+                                                            {"name": "Closed", "latitude": 16.95,
+                                                             "longitude": 82.23, "active": False}]))
+
+    def test_only_legacy_demo_templates_are_upgraded(self):
+        seed(self.db)
+        old = self.db.care_templates.find_one({"scope": "grade"})
+        query = {"_id": old["_id"]}
+        self.db.care_templates.update_one(query, {"$set": {"config": {"schema_version": 1}}})
+        with patch.dict(os.environ, {"ENVIRONMENT": "development", "RENDER": ""}):
+            seed(self.db)
+            self.assertEqual(self.db.care_templates.find_one(query)["config"], old["config"])
+            self.db.care_templates.update_one(query, {"$set": {"validated_by": 77, "config": {"schema_version": 1}}})
+            seed(self.db)
+            self.assertNotIn("follow_up", self.db.care_templates.find_one(query)["config"])
+
+    def test_all_api_routes_reject_malformed_requests(self):
+        # Exercise Flask routing and the actual shared hook, including blueprints.
+        checked = set()
+        for rule in server.app.url_map.iter_rules():
+            if not rule.rule.startswith("/api/"):
+                continue
+            url = re.sub(r"<[^>]+>", "1", rule.rule)
+            for method in rule.methods & {"GET", "POST", "PATCH", "PUT", "DELETE"}:
+                with self.subTest(endpoint=rule.endpoint, method=method):
+                    res = self.client.open(url, method=method, data='{"invalid":',
+                                           content_type="application/json")
+                    self.assertEqual(res.status_code, 400)
+                    self.assertTrue(res.is_json)
+                    checked.add((rule.rule, method))
+        self.assertGreater(len(checked), 60)
+
+    def test_duplicate_json_properties_and_unknown_login_fields(self):
+        for body in ('{"role":"doctor","role":"admin"}', '{"role":"doctor","x":true}'):
+            result = self.client.post("/api/login", data=body, content_type="application/json")
+            self.assertEqual(result.status_code, 400)
+
+    def test_bad_requests_are_rejected_before_writes(self):
+        for payload in ('[1]', '{"x": NaN}', '{"nested":{"$set":1}}', '{"x": 9223372036854775808}',
+                        '{"x":', '{"nested":{"a.b":1}}', '{"x":"' + 'a' * 65537 + '"}'):
+            with self.subTest(payload=payload[:20]):
+                response = self.client.post("/api/login", data=payload, content_type="application/json")
+                self.assertEqual(response.status_code, 400)
+                self.assertTrue(response.is_json)
+        self.assertEqual(self.client.get("/api/me", json={}).status_code, 400)
+        self.assertEqual(self.client.get("/api/me?p=1&p=2").status_code, 400)
+        self.assertEqual(self.client.post("/api/login", data="unexpected", content_type="text/plain").status_code, 415)
+        self.assertEqual(self.client.get("/api/me").status_code, 401)
+
+    def test_local_seed_generates_stable_passwords_only_in_ignored_file(self):
+        from seed import demo_credentials
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {}, clear=True), \
+                patch("config.PROJECT_DIR", Path(folder)), patch("config.IS_PRODUCTION", False), \
+                patch("config.MONGODB_URI", "mongodb://localhost:27017/demo"):
+            initial = demo_credentials()
+            self.assertEqual(len(set(initial.values())), 3)
+            self.assertTrue(all(len(value) >= 12 for value in initial.values()))
+            self.assertEqual(initial, demo_credentials())
+            env_file = Path(folder) / ".netra/.env"
+            env_file.write_text("DEMO_WORKER_PASSWORD=" + initial["DEMO_WORKER_PASSWORD"])
+            repaired = demo_credentials()
+            self.assertEqual(repaired["DEMO_WORKER_PASSWORD"], initial["DEMO_WORKER_PASSWORD"])
+            self.assertEqual(repaired, demo_credentials())
+            with patch("config.MONGODB_URI", "mongodb://example.invalid:27017/demo"):
+                with self.assertRaises(ValueError):
+                    demo_credentials()
+
+    def test_access_log_redacts_qr_and_geocoding(self):
+        for path in ("/api/public/report/private123/pdf", "/api/notifications/unsubscribe/private123",
+                     "/api/hw/geocode?q=private123"):
+            record = logging.LogRecord("werkzeug", 20, "", 0, "GET %s HTTP/1.1", (path,), None)
+            PrivateRequestFilter().filter(record)
+            self.assertNotIn("private123", record.getMessage())
+
     def test_seeded_grade_templates_drive_automatic_follow_up(self):
         seed(self.db)
         ensure_usable_defaults(self.db)
@@ -50,7 +136,23 @@ class R3R4GapsTest(unittest.TestCase):
             self.assertEqual(plan["follow_up_interval"], f"{days} days")
             self.assertEqual(plan["follow_up_date"], (now.date() + datetime.timedelta(days=days)).isoformat())
 
-    def test_main_endpoints_enforce_rate_limit_429_with_retry_after(self):
+    def test_reviewed_grade_reminders_reach_patient_configuration(self):
+        seed(self.db)
+        self.db.cases.insert_one({"id": "c1", "patient_id": "p1", "status": "Reviewed",
+                                  "doctor_grade": 2, "ai_grade": 4})
+        self.assertFalse(resolve_patient_config("p1", db=self.db)["config"]["features"]["reminders"])
+        plan = apply_grade_follow_up(self.db, 2, {}, datetime.datetime(2026, 12, 19))
+        self.db.care_plans.insert_one({"case_id": "c1", "plan": plan, "version": 1,
+                                       "review_snapshot": {"doctor_grade": 2}})
+        config = resolve_patient_config("p1", db=self.db)["config"]
+        self.assertTrue(config["features"]["reminders"])
+        self.assertEqual(config["follow_up"]["reminder_lead_days"], [7, 1])
+        self.assertEqual(config["doctor_plan"]["follow_up_date"], plan["follow_up_date"])
+        self.db.care_templates.update_one({"scope": "global"}, {"$set": {"config.features.reminders": False}})
+        self.assertFalse(resolve_patient_config("p1", db=self.db)["config"]["features"]["reminders"])
+
+    @patch("rate_limit.time", return_value=1_800_000_001)
+    def test_main_endpoints_enforce_rate_limit_429_with_retry_after(self, _clock):
         hw_headers = {"Authorization": f"Bearer {make_token(1, 'health_worker')}"}
         doc_headers = {"Authorization": f"Bearer {make_token(2, 'doctor')}"}
 
@@ -70,6 +172,17 @@ class R3R4GapsTest(unittest.TestCase):
         blocked_doc = self.client.post("/api/doc/cases/missing-case/generate-ai-draft", headers=doc_headers, json={})
         self.assertEqual(blocked_doc.status_code, 429)
         self.assertIn("Retry-After", blocked_doc.headers)
+
+        for path, headers, limit in [
+            ("/api/hw/enhance", hw_headers, 15),
+            ("/api/hw/submit", hw_headers, 20),
+            ("/api/doc/cases/missing/review", doc_headers, 30),
+        ]:
+            for _ in range(limit):
+                self.assertIn(self.client.post(path, headers=headers).status_code, (400, 404, 415))
+            blocked = self.client.post(path, headers=headers)
+            self.assertEqual(blocked.status_code, 429)
+            self.assertEqual(blocked.headers["Retry-After"], "59")
 
 
 if __name__ == "__main__":

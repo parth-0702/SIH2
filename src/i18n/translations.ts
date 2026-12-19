@@ -63,6 +63,7 @@ export interface Translations {
   loginSubmit: string;
   loginSubmitting: string;
   loginLoadingOverlay: string;
+  loginFailed: string;
   loginRoleError: string;
   loginBackHome: string;
 
@@ -276,6 +277,10 @@ export interface Translations {
   distanceField: string;
   distanceValue: (km: string) => string;
   caseHistoryLabel: string;
+  historyEvents: Record<string, string>;
+  workspaceLoading: string;
+  imageLoading: string;
+  workspaceError: string;
   qcSummary: string;
   qcBlur: string;
   qcBrightness: string;
@@ -366,6 +371,7 @@ export interface Translations {
   // Onboarding Modal (5 steps)
   onboardingAria: string;
   referralSlip: string;
+  referralDestination: string;
   referralSlipError: string;
   onboardingStepCounter: (current: number, total: number) => string;
   onboardingSkip: string;
@@ -436,6 +442,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     loginSubmit: 'Sign in',
     loginSubmitting: 'Signing in…',
     loginLoadingOverlay: 'Signing you in…',
+    loginFailed: 'Check your login details and try again.',
     loginRoleError: 'This account role is not supported. Sign in as a health worker or doctor.',
     loginBackHome: '← Back to information page',
 
@@ -656,6 +663,26 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     routingField: 'Routing',
     distanceField: 'Assignment distance',
     distanceValue: km => `${km} km from patient coordinates`,
+    imageLoading: 'Loading image…',
+    workspaceLoading: 'Loading your workspace…',
+    workspaceError: 'Unable to load your workspace',
+    historyEvents: {
+      forwarded: 'Forwarded',
+      transfer_requested: 'Transfer requested',
+      transfer_accepted: 'Transfer accepted',
+      transfer_declined: 'Transfer declined',
+      transfer_cancelled: 'Transfer cancelled',
+      transfer_expired: 'Transfer expired',
+      doctor_assigned: 'Doctor assigned',
+      submitted: 'Submitted',
+      email_notification: 'Email update',
+      email_opt_out: 'Email updates disabled',
+      patient_contact_updated: 'Contact updated',
+      second_opinion: 'Second opinion',
+      specialist_needed: 'Specialist needed',
+      overloaded: 'Queue full',
+      unavailable: 'Unavailable',
+    },
     caseHistoryLabel: 'Case history · forwards, transfers & emails',
     qcSummary: 'Image quality info',
     qcBlur: 'Blur score',
@@ -755,6 +782,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
 
     onboardingAria: 'Quick onboarding guide',
     referralSlip: 'Download referral slip',
+    referralDestination: 'Nearest listed eye hospital by straight-line distance',
     referralSlipError: 'Could not download the referral slip. Try again.',
     onboardingStepCounter: (c, tot) => `Step ${c} of ${tot}`,
     onboardingSkip: 'Skip guide',
@@ -854,6 +882,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     loginSubmit: 'సైన్ ఇన్',
     loginSubmitting: 'సైన్ ఇన్ అవుతోంది…',
     loginLoadingOverlay: 'మిమ్మల్ని సైన్ ఇన్ చేస్తోంది…',
+    loginFailed: 'లాగిన్ వివరాలను తనిఖీ చేసి మళ్ళీ ప్రయత్నించండి.',
     loginRoleError: 'ఈ ఖాతా పాత్రకు మద్దతు లేదు. ఆరోగ్య కార్యకర్త లేదా డాక్టర్‌గా సైన్ ఇన్ చేయండి.',
     loginBackHome: '← సమాచార పేజీకి తిరిగి వెళ్ళండి',
 
@@ -1074,6 +1103,26 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     routingField: 'రూటింగ్',
     distanceField: 'కేటాయింపు దూరం',
     distanceValue: km => `రోగి స్థానం నుండి ${km} కి.మీ.`,
+    imageLoading: 'చిత్రం తెరుస్తున్నాము…',
+    workspaceLoading: 'మీ కార్యస్థలం తెరుస్తున్నాము…',
+    workspaceError: 'మీ కార్యస్థలం తెరవలేకపోయాము',
+    historyEvents: {
+      forwarded: 'పంపబడింది',
+      transfer_requested: 'బదిలీ అభ్యర్థన',
+      transfer_accepted: 'బదిలీ ఆమోదించబడింది',
+      transfer_declined: 'బదిలీ తిరస్కరించబడింది',
+      transfer_cancelled: 'బదిలీ రద్దు చేయబడింది',
+      transfer_expired: 'బదిలీ గడువు ముగిసింది',
+      doctor_assigned: 'వైద్యుడిని కేటాయించారు',
+      submitted: 'సమర్పించబడింది',
+      email_notification: 'ఇమెయిల్ సమాచారం',
+      email_opt_out: 'ఇమెయిల్ సమాచారం ఆపివేయబడింది',
+      patient_contact_updated: 'సంప్రదింపు వివరాలు మార్చబడ్డాయి',
+      second_opinion: 'రెండవ అభిప్రాయం',
+      specialist_needed: 'నిపుణుడు అవసరం',
+      overloaded: 'క్యూలో ఖాళీ లేదు',
+      unavailable: 'అందుబాటులో లేదు',
+    },
     caseHistoryLabel: 'కేసు చరిత్ర · ఫార్వర్డ్స్, బదిలీలు & ఇమెయిల్స్',
     qcSummary: 'ఫోటో నాణ్యత వివరాలు',
     qcBlur: 'బ్లర్ స్కోర్',
@@ -1173,6 +1222,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
 
     onboardingAria: 'త్వరిత మార్గదర్శి గైడ్',
     referralSlip: 'రిఫరల్ పత్రాన్ని డౌన్‌లోడ్ చేయండి',
+    referralDestination: 'జాబితాలో నేరుగా దూరం ప్రకారం అత్యంత సమీప కంటి ఆసుపత్రి',
     referralSlipError: 'రిఫరల్ పత్రాన్ని డౌన్‌లోడ్ చేయలేకపోయాము. మళ్లీ ప్రయత్నించండి.',
     onboardingStepCounter: (c, tot) => `దశ ${c} / ${tot}`,
     onboardingSkip: 'దాటవేయి',
@@ -1272,6 +1322,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     loginSubmit: 'साइन इन',
     loginSubmitting: 'साइन इन हो रहा है…',
     loginLoadingOverlay: 'साइन इन किया जा रहा है…',
+    loginFailed: 'लॉगइन विवरण जाँचें और फिर प्रयास करें।',
     loginRoleError: 'यह खाता भूमिका समर्थित नहीं है। स्वास्थ्य कार्यकर्ता या डॉक्टर के रूप में साइन इन करें।',
     loginBackHome: '← सूचना पृष्ठ पर वापस जाएँ',
 
@@ -1492,6 +1543,26 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     routingField: 'रूटिंग',
     distanceField: 'नियुक्ति दूरी',
     distanceValue: km => `मरीज़ के स्थान से ${km} किमी`,
+    imageLoading: 'चित्र लोड हो रहा है…',
+    workspaceLoading: 'आपका कार्यक्षेत्र खुल रहा है…',
+    workspaceError: 'आपका कार्यक्षेत्र नहीं खुल सका',
+    historyEvents: {
+      forwarded: 'आगे भेजा गया',
+      transfer_requested: 'स्थानांतरण का अनुरोध',
+      transfer_accepted: 'स्थानांतरण स्वीकार किया गया',
+      transfer_declined: 'स्थानांतरण अस्वीकार किया गया',
+      transfer_cancelled: 'स्थानांतरण रद्द किया गया',
+      transfer_expired: 'स्थानांतरण की अवधि समाप्त',
+      doctor_assigned: 'डॉक्टर नियुक्त',
+      submitted: 'जमा किया गया',
+      email_notification: 'ईमेल अपडेट',
+      email_opt_out: 'ईमेल अपडेट बंद',
+      patient_contact_updated: 'संपर्क विवरण बदला गया',
+      second_opinion: 'दूसरी राय',
+      specialist_needed: 'विशेषज्ञ की आवश्यकता',
+      overloaded: 'कतार भरी हुई है',
+      unavailable: 'अनुपलब्ध',
+    },
     caseHistoryLabel: 'केस इतिहास · फ़ॉरवर्ड, स्थानांतरण व ईमेल',
     qcSummary: 'फ़ोटो गुणवत्ता जानकारी',
     qcBlur: 'ब्लर स्कोर',
@@ -1591,6 +1662,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
 
     onboardingAria: 'त्वरित ऑनबोर्डिंग गाइड',
     referralSlip: 'रेफ़रल पर्ची डाउनलोड करें',
+    referralDestination: 'सीधी दूरी के अनुसार सूची का सबसे नज़दीकी नेत्र अस्पताल',
     referralSlipError: 'रेफ़रल पर्ची डाउनलोड नहीं हुई। फिर से प्रयास करें।',
     onboardingStepCounter: (c, tot) => `चरण ${c} / ${tot}`,
     onboardingSkip: 'गाइड छोड़ें',

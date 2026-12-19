@@ -1,0 +1,15 @@
+{
+  "attribution": "© OpenStreetMap contributors, ODbL 1.0 https://www.openstreetmap.org/copyright",
+  "facilities": [
+    {"name":"Sarojini Devi Eye Hospital","area":"Humayun Nagar, Hyderabad","latitude":17.39879,"longitude":78.44338,"osm":"node/6546607643"},
+    {"name":"L. V. Prasad Eye Institute","area":"Banjara Hills, Hyderabad","latitude":17.42468,"longitude":78.42757,"osm":"way/660771331"},
+    {"name":"Regional Eye Hospital","area":"Warangal, Telangana","latitude":17.99357,"longitude":79.59487,"osm":"node/6369892126"},
+    {"name":"D V Raju Eye Hospital","area":"Kakinada, Andhra Pradesh","latitude":16.95710,"longitude":82.23078,"osm":"node/6758738398"},
+    {"name":"Sridevi Eye Hospital","area":"Vijayawada, Andhra Pradesh","latitude":16.51714,"longitude":80.61418,"osm":"node/6768455453"},
+    {"name":"Modern Eye Hospital","area":"Vijayawada, Andhra Pradesh","latitude":16.51397,"longitude":80.63601,"osm":"node/7793433268"},
+    {"name":"Pragya Eye Hospital","area":"Vijayawada, Andhra Pradesh","latitude":16.49150,"longitude":80.66840,"osm":"node/6804622722"},
+    {"name":"Dhruva Eye Hospital","area":"Rajkot, Gujarat","latitude":22.29005,"longitude":70.79860,"osm":"node/6978032522"},
+    {"name":"Drashti Eye Hospital","area":"Gondal, Gujarat","latitude":21.96145,"longitude":70.79769,"osm":"node/7862402198"},
+    {"name":"Nirali Eye Hospital","area":"Jetpur, Gujarat","latitude":21.75660,"longitude":70.62216,"osm":"node/7862305532"}
+  ]
+}

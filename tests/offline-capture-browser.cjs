@@ -90,7 +90,10 @@ async function main() {
     await page.addInitScript(token => localStorage.setItem('netra_jwt', token), `header.${claims}.signature`);
     await page.addInitScript(() => {
       window.spokenAlerts = [];
-      speechSynthesis.getVoices = () => [];
+      window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+      speechSynthesis.getVoices = () => ['en-IN', 'hi-IN', 'te-IN'].map(lang => ({lang}));
+      const BrowserAudio = window.Audio;
+      window.Audio = function () { return window.lastAudio = new BrowserAudio(); };
       speechSynthesis.speak = alert => window.spokenAlerts.push({lang: alert.lang, text: alert.text});
     });
     const uploads = [];
@@ -178,6 +181,27 @@ async function main() {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 360));
     }
     await page.getByRole('button', {name: 'English'}).click();
+    await page.evaluate(() => { speechSynthesis.getVoices = () => []; });
+    for (const [label, lang] of [['English', 'en'], ['తెలుగు', 'te'], ['हिन्दी', 'hi']]) {
+      await page.getByRole('button', {name: label}).click();
+      await page.locator('.eye-slot .r5-listen-btn').click();
+      await page.waitForFunction(code => window.lastAudio?.currentTime > 0.1 &&
+        window.lastAudio.src.includes('/alerts/' + code + '/'), lang);
+    }
+    assert.equal(await page.evaluate(async () => {
+      const cache = await caches.open('netra-capture');
+      const audio = new AudioContext();
+      const alerts = (await cache.keys()).filter(key => key.url.includes('/alerts/'));
+      for (const key of alerts) {
+        const decoded = await audio.decodeAudioData(await (await cache.match(key)).arrayBuffer());
+        if (decoded.duration < 0.5 || !decoded.getChannelData(0).some(value => Math.abs(value) > 0.05)) {
+          throw Error('Silent or truncated alert ' + key.url);
+        }
+      }
+      await audio.close();
+      return alerts.length;
+    }), 27);
+    await page.getByRole('button', {name: 'English'}).click();
     await file.setInputFiles('docs/audit-assets/non_referable-original.png');
     await page.getByText(/Passes on-device focus/).waitFor();
     await page.getByLabel(/I confirm the patient/).check();
@@ -217,7 +241,32 @@ async function main() {
     const submissionId = upload => upload.match(/name="submission_id"\r\n\r\n([\w-]+)/)?.[1];
     assert.ok(submissionId(uploads[0]));
     assert.equal(submissionId(uploads[0]), submissionId(uploads[1]));
-    console.log('360px capture, live camera, onboarding, speech handoff, encrypted queue migration and offline retry passed.');
+    const flagged = {id: 'synced-case', patient_name: 'Demo Patient', patient_place: 'Rajkot',
+      patient_age: 55, status: 'Pending', submitted_at: new Date().toISOString(),
+      ai_grade: 3, ai_confidence: .91, urgent: true, model_mode: 'trained', explanation_type: 'gradcam',
+      uncertainty: {flagged: false, reasons: [], margin: .4, normalized_entropy: .3},
+      events: [{event_type: 'doctor_assigned', created_at: new Date().toISOString(), detail: 'Doctor assigned'}]};
+    await page.route('**/api/hw/cases**', route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/image')) return route.fulfill({path: 'docs/audit-assets/non_referable-original.png'});
+      return route.fulfill({json: path.endsWith('/cases') ? [flagged] : flagged});
+    });
+    await page.goto(url, {waitUntil: 'domcontentloaded'});
+    await page.evaluate(() => { speechSynthesis.getVoices = () => []; });
+    for (const [label, lang] of [['English', 'en'], ['తెలుగు', 'te'], ['हिन्दी', 'hi']]) {
+      await page.getByRole('button', {name: label}).click();
+      await page.locator('.case-card').first().click();
+      const listen = page.locator('.r5-voice-alert .r5-listen-btn');
+      await listen.click();
+      await page.waitForFunction(code => window.lastAudio?.currentTime > 0.1 &&
+        window.lastAudio.src.endsWith('/alerts/' + code + '/urgent.mp3'), lang);
+      if (lang !== 'en') {
+        assert.doesNotMatch(await page.locator('body').innerText(), /How certain is the model|Doctor assigned|Priority review/);
+      }
+      await page.keyboard.press('Escape');
+      await listen.waitFor({state: 'detached'});
+    }
+    console.log('360px capture, camera, onboarding, three-language result and QC playback, 27 clips, encrypted queue migration and offline retry passed.');
   } catch (error) {
     if (page) console.error(await page.evaluate(async () => ({
       text: document.body.innerText, url: location.href, online: navigator.onLine,

@@ -79,7 +79,7 @@ export async function enableOfflineCapture(user: User) {
   const {assets, shell} = await response.json() as {assets: unknown; shell: unknown};
   if ((shell !== '/index.html' && shell !== '/capture-shell.html') ||
     !Array.isArray(assets) || !assets.length || assets.some(path =>
-    typeof path !== 'string' || !/^assets\/[\w.-]+\.(js|css)$/.test(path))) {
+    typeof path !== 'string' || !/^(assets\/[\w.-]+\.(js|css)|alerts\/(te|hi|en)\/[\w-]+\.mp3)$/.test(path))) {
     throw new Error('The offline asset list is invalid.');
   }
   await queueKey();

@@ -223,7 +223,7 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
       if (video.value.playbackSpeed != _speed) {
         await video.setPlaybackSpeed(_speed);
       }
-      if ((video.value.position - value.position).inMilliseconds.abs() > 300) {
+      if ((video.value.position - value.position).inMilliseconds.abs() > 160) {
         await video.seekTo(value.position);
       }
       final play = value.isPlaying && !value.isBuffering;
@@ -338,6 +338,7 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
     final doctorName = '${wt['doctor_name'] ?? 'Specialist'}';
     final summaryNote = '${wt['summary_note'] ?? ''}'.trim();
     final isCameraVideo = wt['lipsync_provider'] == 'camera';
+    final isAnimatedPhoto = wt['lipsync_provider'] == 'local';
     final hasVideo =
         _video?.value.isInitialized == true && !_video!.value.hasError;
     final activePin = pins.lastIndexWhere(
@@ -413,6 +414,8 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
                 ),
                 child: Text(
                   uiWord(context, switch (wt['video_status']) {
+                    _ when hasVideo && isAnimatedPhoto =>
+                      'walkthrough_animated_photo',
                     _ when hasVideo =>
                       isCameraVideo
                           ? 'walkthrough_doctor_video'
@@ -778,7 +781,9 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
           Text(
             uiWord(
               context,
-              hasVideo
+              hasVideo && isAnimatedPhoto
+                  ? 'walkthrough_animated_notice'
+                  : hasVideo
                   ? (isCameraVideo
                         ? 'walkthrough_camera_notice'
                         : 'walkthrough_video_notice')

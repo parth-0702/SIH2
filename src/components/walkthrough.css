@@ -303,6 +303,35 @@
 }
 
 /* Zoom-style corner doctor bubble (real video when ready, or real photo + speaking ring) */
+.wt-alignment {
+  min-width: 0;
+  border: 1px solid #c2d9d4;
+  border-radius: 12px;
+  font-size: 14px;
+  color: #243c48;
+}
+.wt-align-photo {
+  width: min(180px, 100%);
+  aspect-ratio: 1;
+  position: relative;
+  padding: 0;
+  border: 0;
+  cursor: crosshair;
+}
+.wt-align-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.wt-align-photo span {
+  position: absolute;
+  height: 2px;
+  transform: translate(-50%, -50%);
+  background: #73fff6;
+  box-shadow: 0 0 2px 1px #142830;
+}
+
 .wt-corner-pip {
   position: absolute;
   right: 14px;

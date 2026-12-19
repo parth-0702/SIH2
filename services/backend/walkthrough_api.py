@@ -36,7 +36,8 @@ from PIL import Image, UnidentifiedImageError
 
 from auth import role_required
 from db import doc_to_dict, get_db
-from storage import get_image_from_gridfs, save_image_to_gridfs
+from storage import delete_image_from_gridfs, get_image_from_gridfs, save_image_to_gridfs
+from portrait_motion import animate_portrait
 
 logger = logging.getLogger("netrascreen.walkthrough")
 
@@ -317,9 +318,9 @@ def _serialize_walkthrough(doc: dict | None, doctor: dict | None, media_base: st
         "has_doctor_photo": bool((doctor or {}).get("photo_file_id")),
         "doctor_photo_url": photo_url if (doctor or {}).get("photo_file_id") else None,
         "has_audio": has_audio,
-        "audio_url": f"{media_base}?kind=audio" if has_audio else None,
+        "audio_url": f"{media_base}?kind=audio&version={doc['id']}" if has_audio else None,
         "has_video": has_video,
-        "video_url": f"{media_base}?kind=video" if has_video else None,
+        "video_url": f"{media_base}?kind=video&version={doc['id']}" if has_video else None,
         "video_status": doc.get("video_status", "fallback"),
         "video_error": doc.get("video_error"),
         "lipsync_provider": doc.get("lipsync_provider") or ("d-id" if doc.get("video_status") in ("processing", "ready") else None),
@@ -418,7 +419,7 @@ def _start_lipsync_job(walkthrough_id: str, case_id: str, doctor_id: int) -> Non
             logger.info("D-ID lip-sync video ready walkthrough_id=%s bytes=%d", walkthrough_id, len(mp4_bytes))
         except urllib.error.HTTPError as exc:
             err_msg = _extract_did_error_message(exc, api_key)
-            logger.warning("D-ID HTTP error walkthrough_id=%s status=%d msg=%s", walkthrough_id, exc.code, err_msg)
+            logger.warning("D-ID HTTP error walkthrough_id=%s status=%d", walkthrough_id, exc.code)
             try:
                 get_db().walkthroughs.update_one(
                     {"id": walkthrough_id},
@@ -565,8 +566,62 @@ def doc_delete_photo():
 
 # ── Doctor Walkthrough Recording & Management ────────────────────────────────
 
+@bp.post("/api/doc/cases/<case_id>/walkthrough/photo-animation")
+@role_required("doctor", limit=6)
+def doc_photo_animation(case_id: str):
+    """Preview new voice recordings, or explicitly attach motion to a saved voice note."""
+    db, doctor = get_db(), g.user
+    case = db.cases.find_one({"id": case_id})
+    if _case_doctor_id(case) != doctor["id"] or request.form.get("consent") != "true":
+        return jsonify(error="Only the assigned doctor can authorize portrait animation."), 403
+    if not doctor.get("photo_file_id"):
+        return jsonify(error="Upload a profile photo first."), 400
+    version = request.form.get("version")
+    if version:
+        query = {"case_id": case_id, "doctor_id": doctor["id"], "id": version,
+                 "video_status": {"$in": ["failed", "fallback"]}, "video_file_id": None}
+        doc = db.walkthroughs.find_one(query)
+        if not doc:
+            return jsonify(error="Recording changed or already has a video. Reopen it."), 409
+        stored = get_image_from_gridfs(db, file_id=doc["audio_file_id"])
+        audio = stored[0] if stored else b""
+    else:
+        upload = request.files.get("audio")
+        audio = upload.read(MAX_AUDIO_BYTES + 1) if upload else b""
+    if not audio or len(audio) > MAX_AUDIO_BYTES:
+        return jsonify(error="A valid audio recording is required."), 400
+    photo = get_image_from_gridfs(db, file_id=doctor["photo_file_id"])
+    if not photo:
+        return jsonify(error="Profile photo unavailable."), 404
+    try:
+        alignment = [float(request.form.get(k, "")) for k in ("x", "y", "width")]
+    except ValueError:
+        return jsonify(error="Mark your lips on the photo."), 400
+    try:
+        video = animate_portrait(photo[0], audio, *alignment)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    except Exception:
+        logger.exception("Portrait rendering failed")
+        return jsonify(error="Photo animation unavailable. Try Camera + Voice."), 503
+    if not version:
+        return _stream_media_with_range(video, "video/webm", "preview.webm")
+    file_id = save_image_to_gridfs(
+        db, video, filename=f"portrait_{version}.webm", content_type="video/webm",
+        metadata={"case_id": case_id, "walkthrough_id": version, "type": f"portrait_{uuid.uuid4().hex}"},
+    )
+    updated = db.walkthroughs.update_one(query, {"$set": {
+        "video_file_id": file_id, "video_mime": "video/webm", "video_status": "ready",
+        "lipsync_provider": "local", "video_error": None, "updated_at": _utc_iso(),
+    }})
+    if not updated.matched_count:
+        delete_image_from_gridfs(db, file_id)
+        return jsonify(error="Recording changed. Reopen it."), 409
+    return jsonify(ok=True)
+
+
 @bp.post("/api/doc/cases/<case_id>/walkthrough")
-@role_required("doctor")
+@role_required("doctor", limit=12)
 def doc_save_walkthrough(case_id: str):
     db = get_db()
     doctor = g.user
@@ -597,12 +652,17 @@ def doc_save_walkthrough(case_id: str):
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
 
-    # Optional direct camera clip (gives instant real talking-doctor lip-sync without third-party APIs)
+    walkthrough_id = uuid.uuid4().hex
+    local = request.form.get("video_provider") == "local"
     video_file = request.files.get("video")
+    if local and (not video_file or request.form.get("consent") != "true" or not doctor.get("photo_file_id")):
+        return jsonify(error="Confirm photo animation before saving."), 400
     video_file_id = None
     video_mime = None
     if video_file and getattr(video_file, "filename", None):
         video_bytes = video_file.read(MAX_VIDEO_BYTES + 1)
+        if not video_bytes:
+            return jsonify(error="Video recording is empty."), 400
         if video_bytes:
             if len(video_bytes) > MAX_VIDEO_BYTES:
                 return jsonify({"error": "Camera video must be 20 MB or smaller."}), 413
@@ -619,12 +679,12 @@ def doc_save_walkthrough(case_id: str):
                 video_bytes,
                 filename=f"walkthrough_{case_id[:8]}_{uuid.uuid4().hex[:8]}.{v_ext}",
                 content_type=video_mime,
-                metadata={"case_id": case_id, "type": "walkthrough_camera_video"},
+                metadata={"case_id": case_id, "walkthrough_id": walkthrough_id,
+                          "type": f"walkthrough_video_{walkthrough_id}"},
             )
 
     published = str(request.form.get("published", "true")).lower() in ("true", "1", "yes")
     ext = "wav" if "wav" in audio_mime else ("mp3" if "mpeg" in audio_mime or "mp3" in audio_mime else ("m4a" if "mp4" in audio_mime or "m4a" in audio_mime else ("ogg" if "ogg" in audio_mime else "webm")))
-    walkthrough_id = uuid.uuid4().hex
     audio_file_id = save_image_to_gridfs(
         db,
         audio_bytes,
@@ -650,7 +710,7 @@ def doc_save_walkthrough(case_id: str):
         "video_file_id": video_file_id,
         "video_mime": video_mime,
         "video_status": "ready" if video_file_id else ("processing" if can_lipsync else "fallback"),
-        "lipsync_provider": "camera" if video_file_id else ("d-id" if can_lipsync else None),
+        "lipsync_provider": ("local" if local else "camera") if video_file_id else ("d-id" if can_lipsync else None),
         "video_error": None,
         "published": published,
         "created_at": now_iso,
@@ -695,7 +755,7 @@ def doc_get_walkthrough(case_id: str):
 
 
 @bp.post("/api/doc/cases/<case_id>/walkthrough/retry-lipsync")
-@role_required("doctor")
+@role_required("doctor", limit=6)
 def doc_retry_lipsync(case_id: str):
     db = get_db()
     doctor = g.user
@@ -709,8 +769,8 @@ def doc_retry_lipsync(case_id: str):
         return jsonify({"error": "No walkthrough recorded for this case."}), 404
     if doc["doctor_id"] != doctor["id"]:
         return jsonify({"error": "Only the recording doctor can animate this explanation."}), 403
-    if doc.get("lipsync_provider") == "camera" and doc.get("video_file_id"):
-        return jsonify({"error": "This walkthrough already has a direct camera recording."}), 400
+    if doc.get("video_file_id") or doc.get("video_status") == "processing":
+        return jsonify({"error": "This walkthrough already has a video or is rendering."}), 400
     if not _did_api_key():
         return jsonify({"error": "D_ID_API_KEY is not configured on the server."}), 503
     if not doctor.get("photo_file_id"):
@@ -718,10 +778,12 @@ def doc_retry_lipsync(case_id: str):
     if not doctor.get("lipsync_consent"):
         return jsonify({"error": "Enable lip-sync animation consent in My profile first."}), 400
 
-    db.walkthroughs.update_one(
-        {"id": doc["id"]},
+    updated = db.walkthroughs.update_one(
+        {"id": doc["id"], "video_status": doc["video_status"], "video_file_id": None},
         {"$set": {"video_status": "processing", "lipsync_provider": "d-id", "video_error": None, "updated_at": _utc_iso()}},
     )
+    if not updated.matched_count:
+        return jsonify(error="Recording changed. Reopen it."), 409
     _start_lipsync_job(doc["id"], case_id, doctor["id"])
     doc["video_status"] = "processing"
     doc["lipsync_provider"] = "d-id"
@@ -755,9 +817,11 @@ def doc_walkthrough_media(case_id: str):
     if not case or _case_doctor_id(case) != g.user["id"]:
         return jsonify({"error": "Forbidden"}), 403
     doc = db.walkthroughs.find_one({"case_id": case_id})
-    if not doc:
+    if not doc or request.args.getlist("version") not in ([], [doc["id"]]):
         return jsonify({"error": "Walkthrough not found."}), 404
     kind = request.args.get("kind", "audio")
+    if kind not in ("audio", "video"):
+        return jsonify(error="Invalid media kind."), 400
     file_id = doc.get("video_file_id") if kind == "video" else doc.get("audio_file_id")
     if not file_id:
         return jsonify({"error": f"Walkthrough {kind} not available."}), 404
@@ -792,6 +856,8 @@ def patient_get_walkthrough(case_id: str):
         media_base=f"/api/v1/patient/cases/{case_id}/walkthrough/media",
         photo_url=f"/api/v1/patient/cases/{case_id}/doctor-photo",
     )
+    payload.pop("video_error", None)
+    payload.pop("lipsync_configured", None)
     return jsonify({"walkthrough": payload})
 
 
@@ -811,7 +877,7 @@ def patient_walkthrough_media(case_id: str):
     if not case:
         return jsonify({"error": "Case not found."}), 404
     doc = db.walkthroughs.find_one({"case_id": case_id, "published": True})
-    if not doc or request.args.get("version", doc["id"]) != doc["id"]:
+    if not doc or request.args.getlist("version") not in ([], [doc["id"]]):
         return jsonify({"error": "Walkthrough not found."}), 404
     file_id = doc.get("video_file_id") if kind == "video" else doc.get("audio_file_id")
     if not file_id:

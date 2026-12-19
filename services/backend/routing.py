@@ -2,7 +2,9 @@
 routing.py — Haversine-based doctor assignment with overflow handling backed by MongoDB.
 All distance calculations use Python stdlib math. No paid APIs.
 """
+import json
 import math
+from pathlib import Path
 from typing import Optional, Tuple
 from db import get_db
 from config import OVERFLOW_THRESHOLD
@@ -15,7 +17,7 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     dphi = math.radians(lat2 - lat1)
     dlambda = math.radians(lon2 - lon1)
     a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
-    return R * 2 * math.asin(math.sqrt(a))
+    return R * 2 * math.asin(math.sqrt(min(1, a)))
 
 
 def pending_case_query(doctor_id) -> dict:
@@ -32,6 +34,8 @@ def pending_case_count(database, doctor_id) -> int:
 
 
 def _valid_coordinates(lat, lon) -> bool:
+    if isinstance(lat, bool) or isinstance(lon, bool):
+        return False
     try:
         lat_f, lon_f = float(lat), float(lon)
     except (TypeError, ValueError):
@@ -39,26 +43,27 @@ def _valid_coordinates(lat, lon) -> bool:
     return math.isfinite(lat_f) and math.isfinite(lon_f) and -90 <= lat_f <= 90 and -180 <= lon_f <= 180
 
 
-def nearest_referral_facility(database, case):
-    """Pick from registered doctors' facilities independently of the review queue."""
+EYE_HOSPITALS = json.loads((Path(__file__).parent / "seed" / "eye_hospitals.json")
+                           .read_text(encoding="utf-8"))["facilities"]
+
+
+def nearest_referral_facility(case, hospitals=None):
+    """Rank the local eye-hospital directory without sharing a patient's location."""
     lat, lon = case.get("patient_latitude"), case.get("patient_longitude")
-    doctors = list(database.users.find({"role": "doctor", "place_name": {"$type": "string", "$ne": ""}},
-                                       {"id": 1, "place_name": 1, "latitude": 1, "longitude": 1, "_id": 0}))
-    if _valid_coordinates(lat, lon):
-        candidates = [
-            (haversine_km(float(lat), float(lon), float(doc["latitude"]), float(doc["longitude"])),
-             doc["place_name"], doc["id"])
-            for doc in doctors if _valid_coordinates(doc.get("latitude"), doc.get("longitude"))
-        ]
-        if candidates:
-            distance, name, doctor_id = min(candidates)
-            return {"facility": name, "doctor_id": doctor_id, "distance_km": round(distance, 1),
-                    "selection": "nearest_registered"}
-    assigned = next((doc for doc in doctors if doc["id"] == case.get("assigned_doctor_id")), None)
-    if assigned:
-        return {"facility": assigned["place_name"], "doctor_id": assigned["id"], "distance_km": None,
-                "selection": "reviewing_facility"}
-    return None
+    if not _valid_coordinates(lat, lon):
+        return None
+    candidates = []
+    for site in EYE_HOSPITALS if hospitals is None else hospitals:
+        if (site.get("active", True) is not True or not site.get("name")
+                or not _valid_coordinates(site.get("latitude"), site.get("longitude"))):
+            continue
+        distance = haversine_km(float(lat), float(lon), float(site["latitude"]), float(site["longitude"]))
+        candidates.append((distance, site))
+    if not candidates:
+        return None
+    distance, site = min(candidates, key=lambda row: (row[0], row[1]["name"]))
+    return {"facility": site["name"], "area": site["area"], "distance_km": round(distance, 1),
+            "selection": "nearest_eye_hospital", "osm": site["osm"]}
 
 
 def build_forward_options(

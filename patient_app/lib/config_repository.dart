@@ -111,6 +111,9 @@ const patientWords = <String, Map<String, String>>{
     'playback_speed': 'Speed',
     'walkthrough_doctor_video': 'Doctor video',
     'walkthrough_lipsync_ready': 'Lip-sync ready',
+    'walkthrough_animated_photo': 'Animated photo',
+    'walkthrough_animated_notice':
+        'The photo moves with the doctor’s recorded voice. Mouth movements are approximate.',
     'walkthrough_video_preparing': 'Preparing video',
     'walkthrough_video_unavailable': 'Video unavailable',
     'walkthrough_voice_only': 'Voice + spots',
@@ -399,6 +402,9 @@ const patientWords = <String, Map<String, String>>{
     'playback_speed': 'వేగం',
     'walkthrough_doctor_video': 'వైద్యుడి వీడియో',
     'walkthrough_lipsync_ready': 'లిప్‌సింక్ సిద్ధం',
+    'walkthrough_animated_photo': 'యానిమేటెడ్ ఫోటో',
+    'walkthrough_animated_notice':
+        'వైద్యుడి రికార్డు చేసిన స్వరానికి అనుగుణంగా ఫోటోలో పెదవులు కదులుతాయి. ఈ కదలికలు అంచనా మాత్రమే.',
     'walkthrough_video_preparing': 'వీడియో సిద్ధమవుతోంది',
     'walkthrough_video_unavailable': 'వీడియో అందుబాటులో లేదు',
     'walkthrough_voice_only': 'స్వరం, గుర్తులు',
@@ -747,18 +753,19 @@ class ConfigRepository extends ChangeNotifier {
       final parsed = parse(jsonEncode(payload['config']));
       if (parsed == null) return;
       final nextVersion = payload['config_version'] as String;
-      final changed = version != null && version != nextVersion;
+      final firstSync = version == null;
+      final changed = version != nextVersion;
       config = parsed;
       exerciseConfigCurrent = true;
       version = nextVersion;
-      updatedNotice = changed;
+      updatedNotice = !firstSync && changed;
       _lastRefresh = DateTime.now();
       await api.storage.write(key: '${prefix}_data', value: jsonEncode(parsed));
       await api.storage.write(key: '${prefix}_version', value: nextVersion);
       await api.storage.write(key: '${prefix}_format', value: '2');
       notifyListeners();
-      await _refreshCatalog();
       if (changed) await onVersionChanged?.call(parsed);
+      await _refreshCatalog();
     } catch (_) {
       requireFreshExerciseConfig();
     }

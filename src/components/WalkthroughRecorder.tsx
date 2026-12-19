@@ -199,6 +199,9 @@ export function WalkthroughRecorder({
   const [videoBlob, setVideoBlob] = useState<Blob | null>(null);
   const [localAudioUrl, setLocalAudioUrl] = useState('');
   const [localVideoUrl, setLocalVideoUrl] = useState('');
+  const [animated, setAnimated] = useState(false);
+  const [mouth, setMouth] = useState<{x: number; y: number} | null>(null);
+  const [lipWidth, setLipWidth] = useState(0.18);
   const [retinaBlobUrl, setRetinaBlobUrl] = useState('');
   const [doctorPhotoBlobUrl, setDoctorPhotoBlobUrl] = useState('');
 
@@ -242,6 +245,7 @@ export function WalkthroughRecorder({
   }, []);
 
   const revokeLocalMedia = useCallback(() => {
+    setAnimated(false);
     if (localAudioUrlRef.current) {
       URL.revokeObjectURL(localAudioUrlRef.current);
       localAudioUrlRef.current = '';
@@ -362,17 +366,19 @@ export function WalkthroughRecorder({
   // Poll backend while D-ID lip-sync video is rendering
   useEffect(() => {
     if (!existing || existing.video_status !== 'processing') return;
+    let active = true;
     const id = window.setInterval(() => {
       api.doc.walkthrough(caseRecord.id)
         .then(res => {
-          if (res.walkthrough) {
+          if (active && res.walkthrough?.id === existing.id) {
+            if (res.walkthrough.video_status !== 'processing') setNotice('');
             setExisting(res.walkthrough);
             onSaved?.(res.walkthrough);
           }
         })
         .catch(() => {});
     }, 4000);
-    return () => window.clearInterval(id);
+    return () => { active = false; window.clearInterval(id); };
   }, [existing, caseRecord.id, onSaved]);
 
   const stopRecording = useCallback(() => {
@@ -742,6 +748,41 @@ export function WalkthroughRecorder({
     }
   };
 
+  const animatePhoto = async () => {
+    if (!mouth || busy) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    const form = new FormData();
+    form.append('consent', 'true');
+    form.append('x', String(mouth.x));
+    form.append('y', String(mouth.y));
+    form.append('width', String(lipWidth));
+    try {
+      if (mode === 'saved' && existing) {
+        form.append('version', existing.id);
+        await api.doc.attachPortrait(caseRecord.id, form);
+        const {walkthrough} = await api.doc.walkthrough(caseRecord.id);
+        setExisting(walkthrough);
+        if (walkthrough) onSaved?.(walkthrough);
+      } else if (audioBlob) {
+        form.append('audio', audioBlob, 'walkthrough.wav');
+        const video = await api.doc.previewPortrait(caseRecord.id, form);
+        if (!mountedRef.current) return;
+        if (localVideoUrlRef.current) URL.revokeObjectURL(localVideoUrlRef.current);
+        localVideoUrlRef.current = URL.createObjectURL(video);
+        setAnimated(true);
+        setVideoBlob(video);
+        setLocalVideoUrl(localVideoUrlRef.current);
+        setNotice('Press Play to check the mouth movement before saving.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not animate the photo.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveWalkthrough = async () => {
     if (!audioBlob) return;
     setBusy(true);
@@ -756,6 +797,10 @@ export function WalkthroughRecorder({
       const audioName = finalBlob.type.includes('wav') ? 'walkthrough.wav' : 'walkthrough.webm';
       form.append('audio', finalBlob, audioName);
       if (videoBlob) {
+        if (animated) {
+          form.append('video_provider', 'local');
+          form.append('consent', 'true');
+        }
         const vExt = videoBlob.type.includes('mp4') ? 'mp4' : 'webm';
         form.append('video', videoBlob, `walkthrough_cam.${vExt}`);
       }
@@ -842,17 +887,51 @@ export function WalkthroughRecorder({
     video_url: null,
     video_status: localVideoUrl ? 'ready' : 'fallback',
     video_error: null,
-    lipsync_provider: localVideoUrl ? 'camera' : null,
+    lipsync_provider: localVideoUrl ? (animated ? 'local' : 'camera') : null,
     lipsync_configured: lipsyncConfigured,
     published: false,
-  }), [caseRecord, eye, elapsedMs, events, summaryNote, photoMeta, localAudioUrl, localVideoUrl, lipsyncConfigured]);
+  }), [caseRecord, eye, elapsedMs, events, summaryNote, photoMeta, localAudioUrl, localVideoUrl, lipsyncConfigured, animated]);
 
   const lipsyncReadyToTrigger = lipsyncConfigured && Boolean(photoMeta?.has_photo) && Boolean(photoMeta?.lipsync_consent);
   const lipsyncSetupMessage = !lipsyncConfigured
-    ? 'Photo animation is unavailable until the backend has a D-ID API key.'
+    ? 'Cloud rendering is unavailable. You can animate a profile photo on this server or record Camera + Voice.'
     : !photoMeta?.has_photo
       ? 'Upload your profile photo in My profile to animate it.'
-      : 'Enable photo animation consent in My profile.';
+      : 'For optional D-ID rendering, enable consent in My profile.';
+
+  const portraitControls = doctorPhotoBlobUrl && (
+    <fieldset className="wt-alignment" disabled={busy}>
+      <legend>Animate my photo with my voice</legend>
+      <div className="wt-toolbar">
+        <button type="button" className="wt-align-photo" aria-label="Mark the centre of your lips. Use arrow keys to adjust."
+          onClick={e => {
+            const box = e.currentTarget.getBoundingClientRect();
+            setMouth(e.detail ? {x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height}
+              : mouth ?? {x: .5, y: .65});
+          }}
+          onKeyDown={e => {
+            if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+            e.preventDefault();
+            const {x, y} = mouth ?? {x: .5, y: .65};
+            const bound = (n: number) => Math.min(1, Math.max(0, n));
+            setMouth({x: bound(x + (e.key === 'ArrowRight' ? .005 : e.key === 'ArrowLeft' ? -.005 : 0)),
+              y: bound(y + (e.key === 'ArrowDown' ? .005 : e.key === 'ArrowUp' ? -.005 : 0))});
+          }}>
+          <img src={doctorPhotoBlobUrl} alt="" />
+          {mouth && <span style={{left: mouth.x * 100 + '%', top: mouth.y * 100 + '%', width: lipWidth * 100 + '%'}} />}
+        </button>
+        <div style={{flex: '1 1 190px'}}>
+          <p>Tap the centre of your closed lips. Match the line to their width.</p>
+          <label>Lip width <input type="range" min="6" max="55" value={Math.round(lipWidth * 100)}
+            onChange={e => setLipWidth(Number(e.target.value) / 100)} /></label>
+          <p className="wt-disclosure">I allow this server to animate my photo using my voice. Motion is approximate. This option skips D-ID.</p>
+          <button type="button" className="button primary" disabled={!mouth || busy} onClick={() => void animatePhoto()}>
+            {busy ? 'Please wait…' : mode === 'saved' ? 'Animate and update walkthrough' : 'Preview animated photo'}
+          </button>
+        </div>
+      </div>
+    </fieldset>
+  );
 
   return (
     <div
@@ -880,7 +959,7 @@ export function WalkthroughRecorder({
         </div>
 
         {/* Mode & lip-sync readiness notice */}
-        {!loading && (
+        {!loading && mode === 'record' && (
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <span className={`wt-status-pill${useCamera || lipsyncReadyToTrigger ? ' is-ready' : ''}`}>
               {useCamera
@@ -889,11 +968,9 @@ export function WalkthroughRecorder({
                   ? 'D-ID AI lip-sync ready (photo + consent + API key)'
                   : !photoMeta?.has_photo
                     ? 'Voice + gestures (use Camera mode for instant real talking video)'
-                    : !photoMeta?.lipsync_consent
-                      ? 'Voice + photo (enable Camera mode or D-ID consent in My profile)'
-                      : 'Voice + photo (use Camera mode for real video, or set D_ID_API_KEY)'}
+                    : 'Voice + photo · Animate your photo in the preview'}
             </span>
-            {availableEyes.length > 1 && mode === 'record' && !recording && (
+            {availableEyes.length > 1 && !recording && (
               <div className="wt-toolbar-group" role="group" aria-label="Select eye">
                 {availableEyes.map(side => (
                   <button
@@ -951,6 +1028,7 @@ export function WalkthroughRecorder({
             {existing.video_status === 'fallback' && !lipsyncReadyToTrigger && (
               <p className="wt-disclosure">{lipsyncSetupMessage}</p>
             )}
+            {['failed', 'fallback'].includes(existing.video_status) && portraitControls}
             <div className="wt-toolbar">
               <div className="wt-toolbar-group">
                 <button
@@ -1001,6 +1079,10 @@ export function WalkthroughRecorder({
               localDoctorPhotoUrl={doctorPhotoBlobUrl || undefined}
               title="Preview before publishing"
             />
+            {(!localVideoUrl || animated) && portraitControls}
+            {!localVideoUrl && lipsyncReadyToTrigger && (
+              <p className="wt-disclosure">Saving without a local animation sends the photo and voice to D-ID under your profile consent. The video appears after processing.</p>
+            )}
             <label className="dash-label">
               Short written summary (shown under player)
               <textarea
@@ -1050,7 +1132,7 @@ export function WalkthroughRecorder({
                   disabled={recording}
                   onClick={() => setUseCamera(false)}
                 >
-                  Voice only
+                  {photoMeta?.has_photo ? 'Voice + photo' : 'Voice only'}
                 </button>
                 <button
                   type="button"

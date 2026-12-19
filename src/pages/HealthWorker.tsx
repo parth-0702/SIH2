@@ -69,9 +69,9 @@ export default function HealthWorker() {
     if (!navigator.onLine) { setLoading(false); return; }
     api.hw.cases()
       .then(data => { setHasLoaded(true); setCases(data); setLoadError(''); setSelectedCase(current => current ? data.find(c => c.id === current.id) ?? null : null); })
-      .catch(err => setLoadError(err instanceof Error ? err.message : t.errLoadCases))
+      .catch(err => setLoadError(lang === 'en' && err instanceof Error ? err.message : t.errLoadCases))
       .finally(() => setLoading(false));
-  }, [t.errLoadCases]);
+  }, [lang, t.errLoadCases]);
 
   useEffect(() => {
     refresh();
@@ -99,7 +99,7 @@ export default function HealthWorker() {
         } catch (error) {
           if (error instanceof ApiError && [401, 403].includes(error.status)) break;
           if (canRetry(error)) { setSyncMessage(r1.offlineRetryMsg); break; }
-          item.issue = error instanceof Error ? error.message : r1.offlineCheckBeforeSync;
+          item.issue = lang === 'en' && error instanceof Error ? error.message : r1.offlineCheckBeforeSync;
           await saveCapture(item);
         }
       }
@@ -119,7 +119,7 @@ export default function HealthWorker() {
       setSyncBusy(false);
       syncing.current = false;
     }
-  }, [offlineReady, owner, token, refresh, reloadQueue, r1.offlineCheckBeforeSync, r1.offlineQueueErr, r1.offlineRetryMsg, r1.offlineSyncedMsg]);
+  }, [offlineReady, owner, token, refresh, reloadQueue, lang, r1.offlineCheckBeforeSync, r1.offlineQueueErr, r1.offlineRetryMsg, r1.offlineSyncedMsg]);
 
   useEffect(() => {
     const disconnected = () => { setOnline(false); setTab('new'); };
@@ -128,7 +128,7 @@ export default function HealthWorker() {
     window.addEventListener('online', connected);
     if (!navigator.onLine) disconnected();
     if (offlineReady) {
-      void reloadQueue().catch(() => setSyncMessage('Could not open the offline queue.'));
+      void reloadQueue().catch(() => setSyncMessage(r1.offlineQueueErr));
       void syncPending();
     }
     const timer = window.setInterval(() => void syncPending(), 30000);
@@ -137,7 +137,7 @@ export default function HealthWorker() {
       window.removeEventListener('online', connected);
       window.clearInterval(timer);
     };
-  }, [offlineReady, refresh, reloadQueue, syncPending]);
+  }, [offlineReady, refresh, reloadQueue, syncPending, r1.offlineQueueErr]);
 
   const prepareOffline = async () => {
     if (!user) return;
@@ -149,7 +149,7 @@ export default function HealthWorker() {
       setSetupOpen(false);
       setSyncMessage(r1.offlineReadyMsg);
     } catch (error) {
-      setSyncMessage(error instanceof Error ? error.message : r1.offlineSetupFailed);
+      setSyncMessage(lang === 'en' && error instanceof Error ? error.message : r1.offlineSetupFailed);
     } finally {
       setPreparingOffline(false);
     }
@@ -183,7 +183,7 @@ export default function HealthWorker() {
           if (err instanceof ApiError && err.status === 403) {
             setSubmitError(t.errGeoForbidden);
           } else {
-            setSubmitError(err instanceof Error ? err.message : t.errGeoLookupFail);
+            setSubmitError(lang === 'en' && err instanceof Error ? err.message : t.errGeoLookupFail);
           }
         } finally {
           setDetectingLocation(false);
@@ -221,7 +221,7 @@ export default function HealthWorker() {
       if (err instanceof ApiError && err.status === 403) {
         setSubmitError(t.errGeoForbidden);
       } else {
-        setSubmitError(err instanceof Error ? err.message : t.errGeoLookupFail);
+        setSubmitError(lang === 'en' && err instanceof Error ? err.message : t.errGeoLookupFail);
       }
     } finally {
       setGeocoding(false);
@@ -297,7 +297,10 @@ export default function HealthWorker() {
       if (body?.code === 'duplicate_eye') {
         setCapture(prev => ({ ...prev, confirmed: false }));
       }
-      const message = body?.message || body?.error || (err instanceof Error ? err.message : t.errSubmitFailed);
+      const message = lang === 'en'
+        ? body?.message || body?.error || (err instanceof Error ? err.message : t.errSubmitFailed)
+        : body?.code === 'duplicate_eye' ? t.errDuplicateEye
+        : body?.qc?.issue_codes?.length ? t.errRetakeSuffix : t.errSubmitFailed;
       if (body?.eye === 'left' || body?.eye === 'right') {
         const issues = body.qc?.issue_codes ?? [];
         setEyeError({ side: body.eye, message, issues });
@@ -313,7 +316,7 @@ export default function HealthWorker() {
     try {
       await api.hw.downloadPdf(caseId);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : t.errPdfFailed);
+      setLoadError(lang === 'en' && err instanceof Error ? err.message : t.errPdfFailed);
     } finally {
       setDownloadingReport(false);
     }
@@ -325,7 +328,7 @@ export default function HealthWorker() {
       const c = await api.hw.caseDetail(id);
       setSelectedCase(c);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : t.errCaseOpenFailed);
+      setLoadError(lang === 'en' && err instanceof Error ? err.message : t.errCaseOpenFailed);
     } finally {
       setOpeningCase(false);
     }
@@ -428,7 +431,7 @@ export default function HealthWorker() {
             <h3>{r1.savedCapturesTitle(pending.length)}</h3>
             <ul>{pending.map(item => <li key={item.id}>
               <strong>{item.form.screening_patient_id}</strong> · {item.issue ? r1.needsAttention : r1.pendingSync}
-              {item.issue && <><p>{item.issue}</p>
+              {item.issue && <><p>{lang === 'en' ? item.issue : r1.offlineCheckBeforeSync}</p>
                 <button type="button" className="button" disabled={submitting || syncBusy || !!editing}
                   onClick={() => {
                     setEditing(item); setForm(item.form); setCapture({...item.capture, confirmed: false});

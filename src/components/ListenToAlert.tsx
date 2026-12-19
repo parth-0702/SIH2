@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n/I18nContext';
 
 const unavailable = {
@@ -7,36 +7,53 @@ const unavailable = {
   hi: 'इस डिवाइस पर चुनी हुई भाषा में आवाज़ उपलब्ध नहीं है।',
 };
 
-export function ListenToAlert({ message }: { message: string }) {
+export function ListenToAlert({ message, clips }: { message: string; clips: string[] }) {
   const { t, lang, bcp47 } = useI18n();
   const [failed, setFailed] = useState(false);
 
+  const player = useRef<HTMLAudioElement | null>(null);
+  const run = useRef(0);
+
+  function stop() {
+    run.current++;
+    player.current?.pause();
+    player.current = null;
+    window.speechSynthesis?.cancel();
+  }
+
   useEffect(() => {
     setFailed(false);
-    return () => window.speechSynthesis?.cancel();
+    return stop;
   }, [bcp47, message]);
 
   function speak() {
-    const speech = window.speechSynthesis;
-    if (!speech || !window.SpeechSynthesisUtterance) {
-      setFailed(true);
-      return;
+    stop();
+    setFailed(false);
+    const id = run.current;
+
+    function offline(index = 0) {
+      if (id !== run.current) return;
+      const audio = player.current ?? new Audio();
+      player.current = audio;
+      audio.onended = () => {
+        if (index + 1 < clips.length) offline(index + 1);
+      };
+      audio.src = '/alerts/' + lang + '/' + clips[index] + '.mp3';
+      audio.play().catch(() => { if (id === run.current) setFailed(true); });
     }
+
+    const speech = window.speechSynthesis;
+    if (!speech || !window.SpeechSynthesisUtterance) return offline();
     const voices = speech.getVoices();
     const voice = voices.find(item => item.lang.toLowerCase() === bcp47.toLowerCase())
-      ?? voices.find(item => item.lang.toLowerCase().split('-')[0] === lang);
-    if (voices.length > 0 && !voice) {
-      setFailed(true);
-      return;
-    }
-    speech.cancel();
+      ?? voices.find(item => item.lang.toLowerCase().split(/[-_]/)[0] === lang);
+    if (!voice) return offline();
     const utterance = new SpeechSynthesisUtterance(message);
     utterance.lang = bcp47;
-    if (voice) utterance.voice = voice;
+    utterance.voice = voice;
     utterance.onerror = event => {
-      if (event.error !== 'canceled' && event.error !== 'interrupted') setFailed(true);
+      if (event.error !== 'canceled' && event.error !== 'interrupted') offline();
     };
-    setFailed(false);
     speech.speak(utterance);
   }
 

@@ -74,7 +74,7 @@ def login_required(f):
     return decorated
 
 
-def role_required(*roles, limit=None):
+def role_required(*roles, limit=120):
     """Enforce that the authenticated user possesses one of the allowed roles."""
     def decorator(f):
         @wraps(f)

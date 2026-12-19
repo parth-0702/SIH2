@@ -33,7 +33,7 @@ class DoctorProfileTest(unittest.TestCase):
         self.assertEqual(self.client.get('/api/doc/profile').status_code, 401)
         hw = {'Authorization': f'Bearer {make_token(3, "health_worker")}'}
         for method in ('get', 'put'):
-            self.assertEqual(getattr(self.client, method)('/api/doc/profile', headers=hw, json=self.profile).status_code, 403)
+            self.assertEqual(getattr(self.client, method)('/api/doc/profile', headers=hw, json=self.profile if method != "get" else None).status_code, 403)
         data = self.client.get('/api/doc/profile', headers=self.headers).json
         self.assertNotIn('password', data)
         self.assertEqual(data['id'], 1)

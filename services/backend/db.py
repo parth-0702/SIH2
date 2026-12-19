@@ -62,7 +62,7 @@ def ping_db() -> bool:
         db.command("ping")
         return True
     except Exception as e:
-        logger.error("MongoDB ping failed: %s", e)
+        logger.error("MongoDB ping failed: %s", type(e).__name__)
         return False
 
 

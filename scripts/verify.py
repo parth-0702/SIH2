@@ -65,6 +65,7 @@ def main():
     parser.add_argument("--mongod", default="mongod", help="MongoDB server executable")
     parser.add_argument("--mongo-port", type=int, help="Use an existing dedicated loopback test server")
     parser.add_argument("--coverage", action="store_true", help="Require at least 60%% branch-aware backend coverage")
+    parser.add_argument("--browser", action="store_true", help="Also test the built doctor queue and portrait player in Chromium")
     args = parser.parse_args()
     os.chdir(ROOT)
     out = ROOT / "tmp/verification.json"
@@ -72,7 +73,7 @@ def main():
     out.write_text('{"status":"incomplete"}\n', encoding="utf-8")
     os.environ.update(LOG_LEVEL="WARNING", PYTHON_DOTENV_DISABLED="1", ENVIRONMENT="development", MONGODB_URI="",
                       RAG_ENABLED="false", NOTIFICATIONS_ENABLED="false", SMTP_HOST="",
-                      SENDGRID_API_KEY="", GEMINI_API_KEY="", ML_DEVICE="cpu",
+                      SENDGRID_API_KEY="", GEMINI_API_KEY="", D_ID_API_KEY="", ML_DEVICE="cpu",
                       MODEL_PATH="services/ml/models/robust_efficientnet_b4_dr.pth")
     os.environ["PATIENT_DATA_KEY"] = secrets.token_urlsafe(32)
     with contextlib.ExitStack() as stack:
@@ -90,6 +91,9 @@ def main():
             [sys.executable, "-m", "uvicorn", "--app-dir", "services/ml", "app:app",
              "--host", "127.0.0.1", "--port", str(ml_port)],
             lambda: urlopen(url + "/health", timeout=2)))
+        if args.browser:
+            subprocess.run([sys.executable, "tests/walkthrough_browser.py"], check=True)
+            subprocess.run(["node", "tests/report-browser.cjs"], check=True)
         measured = None
         if args.coverage:
             from coverage import Coverage

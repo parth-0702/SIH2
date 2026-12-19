@@ -12,6 +12,7 @@ After account seeding, import care-template drafts + approved catalog (idempoten
   services/backend/.venv/Scripts/python services/backend/seed_templates.py --confirm
 """
 import os
+import secrets
 import sys
 import datetime
 from pathlib import Path
@@ -26,7 +27,6 @@ HEALTH_WORKERS = [
         "id": 1,
         "name": "Priya Sharma",
         "username": "priya.hw",
-        "password": "Netra@HW1",
         "place_name": "Anandpur PHC",
         "latitude": 17.3850,
         "longitude": 78.4867,   # Hyderabad area
@@ -39,7 +39,6 @@ HEALTH_WORKERS = [
         "id": 2,
         "name": "Ravi Kumar",
         "username": "ravi.hw",
-        "password": "Netra@HW2",
         "place_name": "Bhavani Village Health Centre",
         "latitude": 18.1124,
         "longitude": 79.0193,   # Warangal area
@@ -52,7 +51,6 @@ HEALTH_WORKERS = [
         "id": 3,
         "name": "Meena Devi",
         "username": "meena.hw",
-        "password": "Netra@HW3",
         "place_name": "Suryapet Primary Centre",
         "latitude": 17.1380,
         "longitude": 79.6210,   # Suryapet area
@@ -65,7 +63,6 @@ HEALTH_WORKERS = [
         "id": 15,
         "name": "Kishan Patel",
         "username": "kishan.hw",
-        "password": "Netra@HWGuj1",
         "place_name": "Rajkot Rural PHC",
         "latitude": 22.2850,
         "longitude": 70.7850,   # Rajkot area
@@ -78,7 +75,6 @@ HEALTH_WORKERS = [
         "id": 16,
         "name": "Nisha Dave",
         "username": "nisha.hw",
-        "password": "Netra@HWGuj2",
         "place_name": "Sanand Primary Health Centre",
         "latitude": 22.9868,
         "longitude": 72.3807,   # Ahmedabad area
@@ -95,7 +91,6 @@ DOCTORS = [
         "id": 8,
         "name": "Dr. Rajesh Shah",
         "username": "rajesh.doc",
-        "password": "Netra@DocGuj1",
         "place_name": "Ahmedabad Civil Hospital Eye Institute",
         "latitude": 23.0532,
         "longitude": 72.5996,   # Ahmedabad
@@ -108,7 +103,6 @@ DOCTORS = [
         "id": 9,
         "name": "Dr. Meera Desai",
         "username": "meera.doc",
-        "password": "Netra@DocGuj2",
         "place_name": "Surat New Civil Eye Hospital",
         "latitude": 21.1702,
         "longitude": 72.8311,   # Surat
@@ -121,7 +115,6 @@ DOCTORS = [
         "id": 10,
         "name": "Dr. Bhavik Mehta",
         "username": "bhavik.doc",
-        "password": "Netra@DocGuj3",
         "place_name": "Rajkot District Eye Hospital",
         "latitude": 22.3039,
         "longitude": 70.8022,   # Rajkot
@@ -134,7 +127,6 @@ DOCTORS = [
         "id": 11,
         "name": "Dr. Anita Joshi",
         "username": "anita.doc",
-        "password": "Netra@DocGuj4",
         "place_name": "Jamnagar GG Government Eye Hospital",
         "latitude": 22.4707,
         "longitude": 70.0577,   # Jamnagar
@@ -147,7 +139,6 @@ DOCTORS = [
         "id": 12,
         "name": "Dr. Hiren Parikh",
         "username": "hiren.doc",
-        "password": "Netra@DocGuj5",
         "place_name": "SSG Eye Hospital, Vadodara",
         "latitude": 22.3072,
         "longitude": 73.1812,   # Vadodara
@@ -162,7 +153,6 @@ DOCTORS = [
         "id": 4,
         "name": "Dr. Arjun Rao",
         "username": "arjun.doc",
-        "password": "Netra@Doc1",
         "place_name": "Hyderabad District Hospital",
         "latitude": 17.3850,
         "longitude": 78.4867,   # Hyderabad, Telangana
@@ -175,7 +165,6 @@ DOCTORS = [
         "id": 5,
         "name": "Dr. Sunita Patel",
         "username": "sunita.doc",
-        "password": "Netra@Doc2",
         "place_name": "Warangal Eye Care Centre",
         "latitude": 17.9784,
         "longitude": 79.5941,   # Warangal, Telangana
@@ -188,7 +177,6 @@ DOCTORS = [
         "id": 6,
         "name": "Dr. Mohammed Irfan",
         "username": "irfan.doc",
-        "password": "Netra@Doc3",
         "place_name": "Nalgonda District Eye Hospital",
         "latitude": 17.0575,
         "longitude": 79.2671,   # Nalgonda, Telangana
@@ -201,7 +189,6 @@ DOCTORS = [
         "id": 7,
         "name": "Dr. Kavitha Reddy",
         "username": "kavitha.doc",
-        "password": "Netra@Doc4",
         "place_name": "Karimnagar Retina Clinic",
         "latitude": 18.4386,
         "longitude": 79.1288,   # Karimnagar, Telangana
@@ -214,7 +201,6 @@ DOCTORS = [
         "id": 13,
         "name": "Dr. Vikram Kulkarni",
         "username": "vikram.doc",
-        "password": "Netra@DocMum",
         "place_name": "KEM Eye Institute, Mumbai",
         "latitude": 19.0024,
         "longitude": 72.8424,   # Mumbai, Maharashtra
@@ -227,7 +213,6 @@ DOCTORS = [
         "id": 14,
         "name": "Dr. Pooja Sharma",
         "username": "pooja.doc",
-        "password": "Netra@DocJai",
         "place_name": "SMS Medical College Eye Centre, Jaipur",
         "latitude": 26.8917,
         "longitude": 75.8159,   # Jaipur, Rajasthan
@@ -252,7 +237,7 @@ def _refuse_atlas_seed():
         sys.exit(1)
 
 
-def _ensure_user(db, user, role, *, log_password: bool = True):
+def _ensure_user(db, user, role):
     """Insert once. Existing username or id is left unchanged (idempotent)."""
     by_username = db.users.find_one({"username": user["username"]})
     if by_username:
@@ -274,19 +259,42 @@ def _ensure_user(db, user, role, *, log_password: bool = True):
     print(f"  ID       : {user['id']}")
     print(f"  Name     : {user['name']}")
     print(f"  Username : {user['username']}")
-    if log_password:
-        print(f"  Password : {user['password']}")
-    else:
-        print("  Password : (not logged)")
     print(f"  Place    : {user['place_name']}")
-    if user.get("email"):
-        print(f"  Email    : {user['email']}")
     print()
     return True
 
 
+def demo_credentials():
+    """Keep generated demo passwords outside version control and browser bundles."""
+    from config import IS_PRODUCTION, MONGODB_URI, PROJECT_DIR
+    from dotenv import dotenv_values
+    keys = ("DEMO_WORKER_PASSWORD", "DEMO_DOCTOR_PASSWORD", "DEMO_ADMIN_PASSWORD")
+    passwords = {key: os.getenv(key, "") for key in keys}
+    from urllib.parse import urlsplit
+    local_db = urlsplit(MONGODB_URI)
+    if (not IS_PRODUCTION and local_db.scheme == "mongodb" and "," not in local_db.netloc
+            and local_db.hostname in {"127.0.0.1", "localhost", "::1"}):
+        path = PROJECT_DIR / ".netra" / ".env"
+        path.parent.mkdir(exist_ok=True)
+        local = dotenv_values(path) if path.exists() else {}
+        missing = [key for key in keys if not (passwords[key] or local.get(key))]
+        if missing:
+            with path.open("a", encoding="utf-8") as out:
+                if out.tell():
+                    out.write("\n")
+                for key in missing:
+                    local[key] = secrets.token_urlsafe(18)
+                    out.write(f"{key}={local[key]}\n")
+        passwords = {key: value or local.get(key, "") for key, value in passwords.items()}
+        print("Generated demo credentials, if needed, are in .netra/.env")
+    if any(not 12 <= len(passwords[key].encode()) <= 72 for key in keys[:2]):
+        raise ValueError("Set DEMO_WORKER_PASSWORD and DEMO_DOCTOR_PASSWORD (12-72 bytes).")
+    return passwords
+
+
 def seed():
     _refuse_atlas_seed()
+    credentials = demo_credentials()
     init_db()
     db = get_db()
 
@@ -298,22 +306,22 @@ def seed():
     print("\n  HEALTH WORKERS")
     print("  " + "-" * 40)
     for u in HEALTH_WORKERS:
-        if _ensure_user(db, u, "health_worker"):
+        if _ensure_user(db, {**u, "password": credentials["DEMO_WORKER_PASSWORD"]}, "health_worker"):
             created += 1
 
     print("\n  DOCTORS")
     print("  " + "-" * 40)
     for u in DOCTORS:
-        if _ensure_user(db, u, "doctor"):
+        if _ensure_user(db, {**u, "password": credentials["DEMO_DOCTOR_PASSWORD"]}, "doctor"):
             created += 1
 
-    admin_password = os.getenv("DEMO_ADMIN_PASSWORD", "")
+    admin_password = credentials["DEMO_ADMIN_PASSWORD"]
     if admin_password:
         if not 12 <= len(admin_password.encode("utf-8")) <= 72:
             raise ValueError("DEMO_ADMIN_PASSWORD must contain 12 to 72 UTF-8 bytes.")
         admin = {"id": 100, "username": "demo.admin", "name": "Demo administrator",
                  "password": admin_password, "place_name": "Demo audit office"}
-        created += _ensure_user(db, admin, "admin", log_password=False)
+        created += _ensure_user(db, admin, "admin")
 
     print("=" * 60)
     print("  Seeding complete on database:", db.name)
@@ -327,7 +335,7 @@ def seed():
         drafts, promoted = seed_care_defaults(db)
         print(f"  Care defaults: {drafts} new drafts, {promoted} usable promotions")
     except Exception as exc:  # noqa: BLE001
-        print(f"  Care defaults seed skipped: {exc}")
+        print(f"  Care defaults seed skipped: {type(exc).__name__}")
 
 
 if __name__ == "__main__":

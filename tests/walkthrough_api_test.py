@@ -6,11 +6,15 @@ import json
 import os
 import sys
 import time
+import tempfile
+import wave
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import mongomock
+import numpy as np
+import cv2
 from flask import Flask
 from PIL import Image
 
@@ -248,6 +252,58 @@ class WalkthroughApiTest(unittest.TestCase):
             content_type="multipart/form-data",
         )
         self.assertEqual(resp.status_code, 400)
+
+    def test_portrait_preview_and_published_voice_follow_speech_and_silence(self):
+        self.http.post("/api/doc/profile/photo", headers=self.doc1, data={
+            "photo": (io.BytesIO(_make_png_bytes()), "dr.png", "image/png")})
+        sound = io.BytesIO()
+        samples = np.zeros(32000, dtype="<i2")
+        samples[8000:24000] = 12000 * np.sin(np.arange(16000) * .1)
+        with wave.open(sound, "wb") as wav:
+            wav.setparams((1, 2, 16000, 0, "NONE", ""))
+            wav.writeframes(samples.tobytes())
+        raw = sound.getvalue()
+        path = "/api/doc/cases/case-reviewed/walkthrough"
+        render = path + "/photo-animation"
+        form = {"x": ".5", "y": ".65", "width": ".24", "consent": "true"}
+        self.assertEqual(self.http.post(render, headers=self.hw, data=form).status_code, 403)
+        self.assertEqual(self.http.post(render, headers=self.doc2, data=form).status_code, 403)
+        self.assertEqual(self.http.post(render, headers=self.doc1, data={}).status_code, 403)
+        preview = self.http.post(render, headers=self.doc1, data={
+            **form, "audio": (io.BytesIO(raw), "note.wav")})
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview.mimetype, "video/webm")
+        self.assertIsNone(self.db.walkthroughs.find_one({}))
+        with tempfile.TemporaryDirectory() as folder:
+            clip = Path(folder) / "preview.webm"
+            clip.write_bytes(preview.data)
+            reader = cv2.VideoCapture(str(clip))
+            try:
+                self.assertAlmostEqual(reader.get(cv2.CAP_PROP_FPS), 25)
+                frames = []
+                while True:
+                    ok, frame = reader.read()
+                    if not ok:
+                        break
+                    frames.append(frame[208:216, 150:170].mean())
+                self.assertEqual(len(frames), 50)
+                self.assertLess(frames[25], frames[2] - 20)
+                self.assertAlmostEqual(frames[2], frames[-2], delta=5)
+            finally:
+                reader.release()
+        saved = self.http.post(path, headers=self.doc1, data={
+            "audio": (io.BytesIO(raw), "note.wav"), "timeline": '{"duration_ms":2000}'})
+        form["version"] = saved.get_json()["id"]
+        self.assertEqual(self.http.post(render, headers=self.doc1,
+                         data={**form, "x": "nan"}).status_code, 400)
+        self.assertEqual(self.http.post(render, headers=self.doc1, data=form).status_code, 200)
+        self.assertEqual(self.http.post(render, headers=self.doc1, data=form).status_code, 409)
+        patient = self.http.get("/api/v1/patient/cases/case-reviewed/walkthrough",
+                                headers=self.pat1).get_json()["walkthrough"]
+        self.assertEqual(patient["lipsync_provider"], "local")
+        self.assertEqual(self.http.get(patient["audio_url"], headers=self.pat1).data, raw)
+        self.assertEqual(self.http.get(patient["video_url"], headers=self.pat1).mimetype, "video/webm")
+        self.assertEqual(self.http.get(patient["video_url"], headers=self.pat2).status_code, 404)
 
     def test_camera_video_walkthrough_ready_immediately(self) -> None:
         fake_mp4 = b"\x00\x00\x00\x18ftypmp42" + b"camera-video"

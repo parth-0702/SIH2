@@ -15,6 +15,8 @@ os.environ.setdefault("MALLOC_ARENA_MAX", "2")
 
 from threading import Lock
 from pathlib import Path
+from contextlib import asynccontextmanager
+import logging
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from PIL import Image, UnidentifiedImageError
 from fastapi.responses import JSONResponse
@@ -22,7 +24,19 @@ from gradcam import explain_visible
 from quality import assess
 from ml_config import MODEL_PATH, HOST, PORT
 
-app = FastAPI(title="RetinaAI optional model service")
+@asynccontextmanager
+async def lifespan(_app):
+    # Load once before accepting requests. Missing optional weights still permit QC.
+    if Path(MODEL_PATH).is_file():
+        try:
+            from inference import get_inference_engine
+            get_inference_engine()
+        except (OSError, ImportError, RuntimeError, ValueError, KeyError) as exc:
+            logging.warning("Model unavailable at startup (%s)", type(exc).__name__)
+    yield
+
+
+app = FastAPI(title="RetinaAI optional model service", lifespan=lifespan)
 inference_lock = Lock()
 
 @app.get('/health')

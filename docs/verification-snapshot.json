@@ -1,6 +1,6 @@
 {
   "date": "2026-12-19",
-  "scope": "Local Phase 2 Windows working tree with real loopback MongoDB and CPU inference. Re-run on the submitted revision.",
+  "scope": "Local Windows working tree based on 2c7a114, with disposable loopback MongoDB, GridFS, CPU inference, Chrome and an Android 16 emulator. Hosted services and physical phones were not tested.",
   "web": {
     "command": "npm test",
     "passed": 56,
@@ -9,18 +9,18 @@
   "python": {
     "status": "passed",
     "suite": "Python discovery including MongoDB, GridFS and CPU inference",
-    "tests": 244,
+    "tests": 255,
     "integrationPassed": 6,
     "skipped": 0,
     "failures": 0,
     "errors": 0,
     "checkpointSha256": "70c4d541af43cd1f5ad2273abf557b5cea965b43ae0ddd934d97516f98e69e18",
-    "backendCoveragePercent": 72.89,
+    "backendCoveragePercent": 73.8,
     "backendCoverageTargetPercent": 60
   },
   "mlContract": "passed",
   "flutter": {
-    "passed": 49,
+    "passed": 50,
     "analysis": "no issues found"
   },
   "browser": {
@@ -29,13 +29,107 @@
     "axeViolations": 0,
     "offlineCaptureAndSpeechHandoff": "passed",
     "encryptedOfflineQueueAndLegacyMigration": "passed",
-    "pairedEyeWorkflow": "passed"
+    "pairedEyeWorkflow": "passed",
+    "urgentUploadToDashboardSeconds": 15.15,
+    "photoAnimationPreviewAndReplay": "passed",
+    "sampledAudioVideoClockDifferenceMs": 14.615,
+    "walkthroughFixture": "Synthetic microphone and solid colour alignment card. No external rendering request.",
+    "protectedReportSignInMediaPdfAndReload": "passed with simulated API",
+    "offlineAudioClipsDecoded": 27,
+    "playbackChecks": [
+      "en",
+      "te",
+      "hi"
+    ],
+    "playedInChrome": [
+      "quality warnings",
+      "urgent result"
+    ]
   },
   "cpuBenchmark": {
-    "predictRequestsAfterWarmup": 12,
-    "firstRequestSeconds": 7.131,
-    "warmMedianSeconds": 0.70655,
-    "warmMaxSeconds": 1.1142,
-    "warmTargetSeconds": 3
+    "targetSeconds": 3.0,
+    "scope": "CPU FastAPI /predict, image decode, QC, calibrated grade and Grad-CAM",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "cpu": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+    "torchThreads": 1,
+    "checkpointSha256": "70c4d541af43cd1f5ad2273abf557b5cea965b43ae0ddd934d97516f98e69e18",
+    "startupSeconds": 3.0816,
+    "firstRequestSeconds": 0.6635,
+    "warmSecondsByFixture": {
+      "non_referable": [
+        0.5488,
+        0.55,
+        0.5435
+      ],
+      "referable": [
+        0.6337,
+        0.7356,
+        0.7039
+      ],
+      "uncertain": [
+        0.7241,
+        0.92,
+        0.9001
+      ],
+      "difficult": [
+        0.6195,
+        0.6104,
+        0.6101
+      ]
+    },
+    "warmMedianSeconds": 0.6266,
+    "warmMaxSeconds": 0.92,
+    "warmAllUnderTarget": true,
+    "firstRequestUnderTarget": true
+  },
+  "retakes": {
+    "controlledPairs": 20,
+    "distinctRetinalOriginals": 4,
+    "rejectedBefore": 16,
+    "rejectedAfter": 0
+  },
+  "android": {
+    "type": "emulator",
+    "os": "Android 16",
+    "runtime": "WebView 133",
+    "configuredRamMiB": 2048,
+    "memTotalKiB": 2018820,
+    "viewportWidth": 360,
+    "documentWidth": 360,
+    "scope": "Built capture screen with simulated account and location responses. Local fixture files.",
+    "intakeAndPhotoReplacement": "passed",
+    "alertsWithAdvancingPlayback": [
+      "en",
+      "te",
+      "hi"
+    ],
+    "scheduledAndroidNotificationIds": [
+      100,
+      101
+    ],
+    "clearedAndroidNotificationIds": [
+      100,
+      101
+    ],
+    "physicalPhoneVerified": false,
+    "notificationDeliveryObserved": false
+  },
+  "firstLaunch": {
+    "command": "Team-Demo.cmd",
+    "conditions": "Fresh Windows project copy without node_modules, .team or .netra. Host tools and package caches present. Dedicated loopback MongoDB.",
+    "healthHttpStatus": {
+      "web": 200,
+      "api": 200,
+      "model": 200
+    },
+    "loginHttpStatus": {
+      "health_worker": 200,
+      "doctor": 200,
+      "admin": 200
+    },
+    "localSecretsHttpStatus": {
+      ".netra/.env": 403,
+      ".netra/patient-data.key": 403
+    }
   }
 }

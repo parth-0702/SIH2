@@ -19,7 +19,7 @@ self.addEventListener('fetch', event => {
         throw error;
       }
     })());
-  } else if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/brand/') ||
+  } else if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/brand/') || url.pathname.startsWith('/alerts/') ||
              url.pathname === '/favicon.svg' || url.pathname === '/manifest.webmanifest') {
     event.respondWith((async () => {
       const cache = await caches.open(cacheName);

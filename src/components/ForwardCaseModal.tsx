@@ -11,7 +11,7 @@ interface Props {
 }
 
 export default function ForwardCaseModal({ caseItem, onClose, onSuccess }: Props) {
-  const { t, gradeLabel } = useI18n();
+  const { t, lang, gradeLabel } = useI18n();
   const [options, setOptions] = useState<ForwardOptionsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -31,7 +31,7 @@ export default function ForwardCaseModal({ caseItem, onClose, onSuccess }: Props
         if (recommended) setSelectedId(recommended.doctor_id);
       })
       .catch((err: unknown) => {
-        setLoadError(err instanceof ApiError ? err.message : t.forwardLoadError);
+        setLoadError(lang === 'en' && err instanceof ApiError ? err.message : t.forwardLoadError);
         setOptions(null);
       })
       .finally(() => setLoading(false));
@@ -55,7 +55,7 @@ export default function ForwardCaseModal({ caseItem, onClose, onSuccess }: Props
         || '—';
       onSuccess(updated, doctorName);
     } catch (err: unknown) {
-      setSubmitError(err instanceof ApiError ? err.message : t.forwardFailed);
+      setSubmitError(lang === 'en' && err instanceof ApiError ? err.message : t.forwardFailed);
     } finally {
       setSubmitting(false);
     }

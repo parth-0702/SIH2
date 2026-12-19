@@ -7,7 +7,7 @@ const make = (id, date, urgent=0, status='Pending') => ({
 const cases = [make('a','2026-09-28T10:00:00Z'),make('b','2026-09-29T10:00:00Z',1),make('c','2026-09-30T10:00:00Z',1,'Reviewed'),make('d','2026-09-30T12:00:00Z',0,'Referred')];
 const ids = (filters={}) => filterCases(cases,{...DEFAULT_FILTERS,...filters}).map(c=>c.id);
 test('priority ordering is deterministic and never mutates the source queue',()=>{
-  assert.deepEqual(ids(),['c','b','d','a']);
+  assert.deepEqual(ids(),['b','a','c','d']);
   assert.deepEqual(cases.map(c=>c.id),['a','b','c','d']);
 });
 test('priority, status and search combine rather than replace each other',()=>{

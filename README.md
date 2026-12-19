@@ -35,9 +35,9 @@ Install Git, Node.js 24, uv and MongoDB Community Server. Start the local MongoD
 .\Team-Demo.cmd
 ```
 
-The first run downloads Python 3.12 and dependencies, seeds **netrascreen_team_demo** on loopback, prints new demo logins and starts the web app, API and CPU model. Open http://127.0.0.1:5174. Use synthetic records only. Stop with Ctrl+C. Run `.\Team-Demo.cmd setup` after dependency changes or an interrupted install.
+The first run downloads Python 3.12 and dependencies, seeds **netrascreen_team_demo** on loopback, lists staff usernames and starts the web app, API and CPU model. Open http://127.0.0.1:5174. Use synthetic records only. Stop with Ctrl+C. Run `.\Team-Demo.cmd setup` after dependency changes or an interrupted install.
 
-For the admin audit demo, set `DEMO_ADMIN_PASSWORD` in the shell before the first seed and sign in as `demo.admin` with the Administrator role. The seed accepts 12–72 UTF-8 bytes and leaves existing accounts intact.
+For a fresh local demo, open the ignored `.netra/.env` to find generated worker, doctor and admin passwords. Explicit environment settings take precedence. Use `demo.admin` for the administrator role. The seeder leaves existing passwords unchanged. Rotate previously published credentials before using existing accounts.
 
 The local start script creates a persistent patient-data key under the ignored `.netra/` directory. A deployed API requires a stable `PATIENT_DATA_KEY` supplied through its secrets settings. For an existing database, follow the [R4.4 migration and verification steps](docs/PATIENT_DATA_STORAGE.md).
 
@@ -60,7 +60,7 @@ npm run setup:ml
 $env:ML_SERVICE_URL = "http://127.0.0.1:5002"
 ```
 
-### 3. Seed the database (once — prints all demo credentials)
+### 3. Seed the local database
 
 Prefer a **local** MongoDB URI. The seed script refuses Atlas cloud SRV URIs unless `ALLOW_ATLAS_SEED=1`.
 
@@ -123,19 +123,26 @@ Frontend runs at **http://127.0.0.1:5174**
 
 ---
 
+## Check Phase 2 locally
+
+1. Start the demo with `Team-Demo.cmd`. Change language on the health worker screen. Select **New Screening** and try a dark photo. **Listen** reads the quality warnings. After grading, open a pending case and select **Listen** to hear its priority. If the selected browser voice is missing, the capture app plays local audio. Enable offline capture while connected to cache all 27 clips.
+2. Review a case with patient coordinates and choose referral. The slip lists the nearest eye hospital in the [local directory](services/backend/seed/eye_hospitals.json) by straight-line distance. The database contains ten sites and has no live availability information. Confirm the destination before travel.
+3. Save the reviewed grade and inspect the follow-up date and reminder dates. The example intervals are demo settings. The patient app schedules future alerts on configuration sync when reminders are enabled. Allow Android notifications for delivery.
+4. For the local performance, access control, browser and mobile checks, see [verification commands](docs/QUALITY_GATES.md) and the [PDF checklist](docs/PHASE2_REQUIREMENTS.md).
+
 ## Demo Credentials
 
 Use these seeded accounts only on an isolated demo instance. Start with `priya.hw` and open the assigned doctor’s account after submission.
 
-| Role | Name | Username | Password | Place |
+| Role | Name | Username | Password variable | Place |
 |------|------|----------|----------|-------|
-| Health Worker | Priya Sharma | `priya.hw` | `Netra@HW1` | Anandpur PHC |
-| Health Worker | Ravi Kumar | `ravi.hw` | `Netra@HW2` | Bhavani Village Health Centre |
-| Health Worker | Meena Devi | `meena.hw` | `Netra@HW3` | Suryapet Primary Centre |
-| Doctor | Dr. Arjun Rao | `arjun.doc` | `Netra@Doc1` | Hyderabad District Hospital |
-| Doctor | Dr. Sunita Patel | `sunita.doc` | `Netra@Doc2` | Warangal Eye Care Centre |
-| Doctor | Dr. Mohammed Irfan | `irfan.doc` | `Netra@Doc3` | Nalgonda District Eye Hospital |
-| Doctor | Dr. Kavitha Reddy | `kavitha.doc` | `Netra@Doc4` | Karimnagar Retina Clinic |
+| Health Worker | Priya Sharma | `priya.hw` | `DEMO_WORKER_PASSWORD` | Anandpur PHC |
+| Health Worker | Ravi Kumar | `ravi.hw` | `DEMO_WORKER_PASSWORD` | Bhavani Village Health Centre |
+| Health Worker | Meena Devi | `meena.hw` | `DEMO_WORKER_PASSWORD` | Suryapet Primary Centre |
+| Doctor | Dr. Arjun Rao | `arjun.doc` | `DEMO_DOCTOR_PASSWORD` | Hyderabad District Hospital |
+| Doctor | Dr. Sunita Patel | `sunita.doc` | `DEMO_DOCTOR_PASSWORD` | Warangal Eye Care Centre |
+| Doctor | Dr. Mohammed Irfan | `irfan.doc` | `DEMO_DOCTOR_PASSWORD` | Nalgonda District Eye Hospital |
+| Doctor | Dr. Kavitha Reddy | `kavitha.doc` | `DEMO_DOCTOR_PASSWORD` | Karimnagar Retina Clinic |
 
 > Login at **http://127.0.0.1:5174/login**
 > Health workers are redirected to `/health-worker`, doctors to `/doctor`.
@@ -210,11 +217,11 @@ When a health worker enters a patient email **and** records consent, Netra-Scree
 
 | Variable | Example | Purpose |
 |----------|---------|---------|
-| `SMTP_HOST` | `smtp.gmail.com` | SMTP server |
+| `SMTP_HOST` | empty | SMTP server |
 | `SMTP_PORT` | `587` | Port |
-| `SMTP_USER` | `navixa55@gmail.com` | Login user |
+| `SMTP_USER` | empty | Login user |
 | `SMTP_PASSWORD` | *(Gmail App Password)* | Never commit |
-| `SMTP_FROM` | `navixa55@gmail.com` | From address |
+| `SMTP_FROM` | empty | From address |
 | `SMTP_USE_TLS` | `true` | STARTTLS |
 | `NOTIFICATIONS_ENABLED` | `true` | Master switch |
 | `APP_PUBLIC_URL` | frontend origin | Report + unsubscribe base |
@@ -222,7 +229,7 @@ When a health worker enters a patient email **and** records consent, Netra-Scree
 
 If mail delivery is unconfigured, cases still save. The outbox records the notification as skipped and encrypts the delivery details. The server records the event ID and skip reason.
 
-**QR codes & patient email report links** use `PUBLIC_REPORT_BASE_URL` (default `https://netrascreen.vercel.app`). Never set that to `127.0.0.1` — phones cannot open loopback. For a link opened on any network to show the case, local `MONGODB_URI` must be the **same MongoDB Atlas database** as Render (not only `mongodb://127.0.0.1`).
+**QR codes and report links** use `PUBLIC_REPORT_BASE_URL` or fall back to `PUBLIC_APP_URL`. Local links stay on the demo installation. To open a link on a phone, configure a reachable HTTPS frontend connected to the same API. Only a linked patient, the submitting health worker or the assigned doctor can see a reviewed report, image or PDF. A patient signs in with the activated account email and password. A pending link only shows review status.
 
 ---
 
@@ -248,7 +255,7 @@ The repository includes the hash-verified EfficientNet-B4 research checkpoint, i
 ## Security Notes
 
 - Passwords are hashed with **bcrypt** (cost factor 12).
-- Staff routes require authentication. The public QR report uses a bearer link. Anyone with the link can see the reviewed report, so treat it as private. Pending reports withhold clinical details and images.
+- Staff routes and reviewed QR reports require authentication. Report sign-in keeps the patient access token in page memory. Reloading requires another sign-in unless an authorized staff session exists.
 - Roles are checked with `@role_required(...)` decorators — not just UI hiding.
 - Staff demo accounts are seeded. Patient access uses an invitation or an existing account.
 - No SMS or WhatsApp. Optional patient status email uses SMTP when configured; doctors never receive `patient_email` in API responses.
@@ -272,7 +279,7 @@ The repository includes the hash-verified EfficientNet-B4 research checkpoint, i
 
 ## Verification
 
-Use [full verification](docs/QUALITY_GATES.md) for live inference, database and Flutter tests. The commands below cover the web build and focused regression checks. [AUDIT.md](AUDIT.md) records an earlier audit.
+Use [full verification](docs/QUALITY_GATES.md) for live inference, database and Flutter tests. The commands below cover the web build and focused regression checks.
 
 ```powershell
 npm run build
@@ -288,7 +295,16 @@ Screening support tool. Not a diagnosis. The doctor makes the final decision.
 
 ## ML service and research tooling
 
-New submissions require the private ML service and a compatible trained checkpoint; otherwise the API returns a clear service-unavailable response. Training tools, setup, immutable runs, resume requirements, and limitations are documented in [services/ml/README.md](services/ml/README.md). Current integration verification is recorded in [AUDIT.md](AUDIT.md).
+New submissions require the private ML service and a compatible trained checkpoint. See the [model setup and limitations](services/ml/README.md) and [Phase 2 verification](docs/PHASE2_REQUIREMENTS.md).
+
+## Doctor photo walkthrough
+
+1. Upload a front-facing photo with closed lips in **My profile**. Open an assigned case and select **Record visual walkthrough**.
+2. Choose **Voice + photo**, record your explanation and select **Stop & preview**.
+3. Tap the centre of the lips on the square photo. Adjust the line to match their width and select **Preview animated photo**. Press **Play** to check the motion before selecting **Save for patient app**.
+4. For a saved voice note with a still photo, use **View / update walkthrough** and **Animate and update walkthrough**. Older non-WAV recordings need a new voice recording.
+
+The local option uses the application server and does not send the photo or recording to D-ID. It generates a silent WebM clip from the recorded voice level and frequency changes. The original voice controls playback. Mouth movement is approximate. Use **Camera + Voice** to record actual lip movements. Optional D-ID rendering requires separate consent and a server key. Patients can view published explanations after review.
 
 ### Bilateral retinal screening
 

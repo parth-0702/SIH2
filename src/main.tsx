@@ -4,7 +4,7 @@ import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth-context';
-import { I18nProvider } from './i18n/I18nContext';
+import { I18nProvider, useI18n } from './i18n/I18nContext';
 import App from './App';
 import Login from './pages/Login';
 import './styles.css';
@@ -31,12 +31,18 @@ function homeForRole(role: string): string {
 }
 
 function RequireRole({ role, children }: { role: string; children: React.ReactNode }) {
+  const { t, lang } = useI18n();
   const { user, loading, error, retrySession } = useAuth();
-  if (loading) return <LogoLoader fullscreen label="Loading your workspace…" />;
-  if (error) return <div className="clinical-workspace session-error"><h1>Unable to load your workspace</h1><p role="alert">{error}</p><button className="button primary" onClick={retrySession}>Retry connection</button></div>;
+  if (loading) return <LogoLoader fullscreen label={t.workspaceLoading} />;
+  if (error) return <div className="clinical-workspace session-error"><h1>{t.workspaceError}</h1>{lang === 'en' && <p role="alert">{error}</p>}<button className="button primary" onClick={retrySession}>{t.retry}</button></div>;
   if (!user) return <Navigate to="/login" replace />;
   if (user.role !== role) return <Navigate to={homeForRole(user.role)} replace />;
   return <>{children}</>;
+}
+
+function WorkspaceLoader() {
+  const { t } = useI18n();
+  return <LogoLoader fullscreen label={t.workspaceLoading} />;
 }
 
 const router = createBrowserRouter([
@@ -50,7 +56,7 @@ const router = createBrowserRouter([
     path: '/health-worker',
     element: (
       <RequireRole role="health_worker">
-        <Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}>
+        <Suspense fallback={<WorkspaceLoader />}>
           <HealthWorker />
         </Suspense>
       </RequireRole>
@@ -60,16 +66,16 @@ const router = createBrowserRouter([
     path: '/doctor',
     element: (
       <RequireRole role="doctor">
-        <Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}>
+        <Suspense fallback={<WorkspaceLoader />}>
           <Doctor />
         </Suspense>
       </RequireRole>
     ),
   },
-  { path: '/health-worker/profile', element: <RequireRole role="health_worker"><Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}><HealthWorker /></Suspense></RequireRole> },
-  { path: '/doctor/profile', element: <RequireRole role="doctor"><Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}><Doctor /></Suspense></RequireRole> },
+  { path: '/health-worker/profile', element: <RequireRole role="health_worker"><Suspense fallback={<WorkspaceLoader />}><HealthWorker /></Suspense></RequireRole> },
+  { path: '/doctor/profile', element: <RequireRole role="doctor"><Suspense fallback={<WorkspaceLoader />}><Doctor /></Suspense></RequireRole> },
   { path: '/doctor/adherence', element: <RequireRole role="doctor"><Suspense fallback={<LogoLoader fullscreen label="Loading patient adherence…" />}><Doctor /></Suspense></RequireRole> },
-  { path: '/doctor/cases/:caseId/retina', element: <RequireRole role="doctor"><Suspense fallback={<LogoLoader fullscreen label="Loading your workspace…" />}><RetinaViewer /></Suspense></RequireRole> },
+  { path: '/doctor/cases/:caseId/retina', element: <RequireRole role="doctor"><Suspense fallback={<WorkspaceLoader />}><RetinaViewer /></Suspense></RequireRole> },
   { path: '*', element: <Navigate to="/" replace /> },
 ]);
 

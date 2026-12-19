@@ -374,7 +374,7 @@ class NotificationFlaskTest(unittest.TestCase):
         self.assertEqual(bad.status_code, 400)
 
     def test_public_report_has_no_email(self):
-        res = self.client.get("/api/public/report/pubtok123")
+        res = self.client.get("/api/public/report/pubtok123", headers=self.doc)
         self.assertEqual(res.status_code, 200)
         self.assertNotIn("patient_email", res.json)
         blob = str(res.json).lower()

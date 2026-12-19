@@ -38,12 +38,12 @@ def build_referral_slip(case, buffer):
     styles = getSampleStyleSheet()
     referral = case.get("referral") or {}
     distance = referral.get("distance_km")
-    facility = referral.get("facility") or case.get("doctor_place") or "Contact the reviewing doctor"
+    facility = referral.get("facility") or "Location unavailable. Ask the referring doctor to confirm a destination."
     fields = [
         ("Patient screening ID", case.get("screening_patient_id") or "Not recorded"),
         ("Case", case["id"]),
-        ("Eye care facility", facility),
-        ("Distance from screening location", f"{distance:.1f} km by straight line" if distance is not None else "Unavailable"),
+        ("Eye care facility", ", ".join(filter(None, [facility, referral.get("area")]))),
+        ("Distance from patient locality", f"{distance:.1f} km by straight line" if distance is not None else "Unavailable"),
         ("Referring doctor", case.get("doctor_name") or "Not recorded"),
         ("Review date", (case.get("reviewed_at") or "")[:10] or "Not recorded"),
         ("Doctor's grade", GRADE_LABELS.get(case.get("doctor_grade"), "Not recorded")),
@@ -53,6 +53,10 @@ def build_referral_slip(case, buffer):
     for label, value in fields:
         story.append(Paragraph(f"<b>{escape(label)}</b><br/>{escape(str(value))}", styles["BodyText"]))
         story.append(Spacer(1, 8))
+    if referral.get("osm"):
+        story.append(Paragraph("Nearest listed eye hospital. Confirm services and availability before travel.", styles["BodyText"]))
+        story.append(Paragraph(f'<a href="https://www.openstreetmap.org/{escape(referral["osm"])}">View hospital map</a>'
+                               ' | © OpenStreetMap contributors, www.openstreetmap.org/copyright', styles["BodyText"]))
     SimpleDocTemplate(buffer, pagesize=A4, title="Netra-Screen eye care referral").build(story)
     buffer.seek(0)
 

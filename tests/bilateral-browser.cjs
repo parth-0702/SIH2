@@ -13,7 +13,7 @@ const {preview}=require('vite');
  await page.goto('http://127.0.0.1:5186/login',{waitUntil:'domcontentloaded'});
  const roles=page.locator('#login-role option');
  await page.locator('#login-role').waitFor();
- assert.deepEqual(await roles.evaluateAll(options=>options.map(option=>option.value)),['health_worker','doctor']);
+ assert.deepEqual(await roles.evaluateAll(options=>options.map(option=>option.value)),['health_worker','doctor','admin']);
  await page.addInitScript(()=>localStorage.setItem('netra_jwt','test'));
  let body;
  await page.route('**/api/**',r=>{

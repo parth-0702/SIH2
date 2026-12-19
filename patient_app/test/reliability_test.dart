@@ -8,12 +8,40 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:patient_app/api.dart';
 import 'package:patient_app/config_repository.dart';
+import 'package:patient_app/config_reminders.dart';
 import 'package:patient_app/camera_counting.dart';
 import 'package:patient_app/exercise_guide.dart';
 import 'package:patient_app/main.dart';
 import 'package:patient_app/patient_widgets.dart';
 
 void main() {
+  test('first synced care plan schedules reminders once per version', () async {
+    final config =
+        jsonDecode(jsonEncode(safePatientConfig)) as Map<String, dynamic>;
+    config['doctor_plan'] = {'follow_up_date': '2027-01-20'};
+    config['features']['reminders'] = true;
+    config['follow_up']['reminder_lead_days'] = [7, 1];
+    final api = PatientApi(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/catalog')) {
+          return http.Response('{"messages":{}}', 200);
+        }
+        return http.Response(
+          jsonEncode({'config': config, 'config_version': 'plan-1'}),
+          200,
+        );
+      }),
+    );
+    final scheduled = <DateTime>[];
+    final repo = ConfigRepository(api, onVersionChanged: (value) async {
+      scheduled.addAll(configReminderTimes(value, DateTime(2027, 1, 1)));
+    });
+    await repo.refresh();
+    expect(repo.updatedNotice, isFalse);
+    await repo.refresh(force: true);
+    expect(scheduled, [DateTime(2027, 1, 13, 9), DateTime(2027, 1, 19, 9)]);
+  });
+
   test(
     'old cached configuration forces a full fetch instead of keeping a broken ETag payload',
     () async {

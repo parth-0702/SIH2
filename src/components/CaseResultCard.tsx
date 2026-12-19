@@ -1,3 +1,4 @@
+import { SCAN_REPORT } from '../i18n/scan-report';
 import { ScoreDetails } from './ScoreDetails';
 import { labels, sides } from './EyeCapture';
 import { LoadingImage, type LoadingImageStatus } from './LoadingImage';
@@ -60,7 +61,8 @@ export function classifyCaseAlert(c: Case): { phraseId: 'result_urgent' | 'resul
 export default function CaseResultCard({
   c: record, role, onClose, onPdf, photoUrl, heatmapUrl, originalPhotoUrl, onReview, onForward, onTransfer, onCancelTransfer, onCaseUpdated,
 }: Props) {
-  const { t, gradeLabel, statusLabel, dateLocale } = useI18n();
+  const { t, lang, gradeLabel, statusLabel, dateLocale } = useI18n();
+  const km = (value: number) => t.forwardDistanceKm(value.toFixed(1));
   const isHw = role === 'health_worker';
   const [chosen, choose] = useState(record.primary_eye);
   const eye = chosen && record.eyes?.[chosen] ? chosen : record.primary_eye;
@@ -165,7 +167,7 @@ export default function CaseResultCard({
       setEditingEmail(false);
       onCaseUpdated?.(updated);
     } catch (err) {
-      setEmailError(err instanceof Error ? err.message : 'Could not update email');
+      setEmailError(lang === 'en' && err instanceof Error ? err.message : t.profileErrSave);
     } finally {
       setEmailBusy(false);
     }
@@ -228,7 +230,7 @@ export default function CaseResultCard({
         {isHw && hasRealModelOutput && !c.simulated && c.status === 'Pending' && (
           <section className={`r5-voice-alert is-${tone}`} aria-label={t.voiceAlertTitle}>
             <p>{alertText}</p>
-            <ListenToAlert message={alertText} />
+            <ListenToAlert clips={[tone]} message={alertText} />
           </section>
         )}
 
@@ -419,7 +421,7 @@ export default function CaseResultCard({
                 <dt>{isHw ? t.assignedDoctor : 'Assigned Doctor'}</dt>
                 <dd>
                   {c.doctor_name} ({c.doctor_place}
-                  {c.routing_distance_km != null ? ` · ${c.routing_distance_km.toFixed(1)} km` : ''})
+                  {c.routing_distance_km != null ? ` · ${km(c.routing_distance_km)}` : ''})
                 </dd>
               </div>
               {c.forwarded_at && (
@@ -439,7 +441,7 @@ export default function CaseResultCard({
                   <dt>{isHw ? t.transferredField : 'Transferred'}</dt>
                   <dd>
                     {isHw ? t.transferredFromText(c.transferred_from_doctor_name || '') : `Transferred from ${c.transferred_from_doctor_name || 'another doctor'}`}
-                    {c.transfer_reason_type ? ` · ${c.transfer_reason_type.replaceAll('_', ' ')}` : ''}
+                    {c.transfer_reason_type ? ` · ${t.historyEvents[c.transfer_reason_type] ?? t.transferredField}` : ''}
                     {c.transfer_note ? ` — ${c.transfer_note}` : ''}
                   </dd>
                 </div>
@@ -475,12 +477,12 @@ export default function CaseResultCard({
                     .map((event, index) => (
                       <li key={`${event.event_type}-${event.created_at}-${index}`}>
                         <strong>
-                          {event.event_type === 'email_notification'
+                          {isHw ? t.historyEvents[event.event_type] : event.event_type === 'email_notification'
                             ? (event.detail || 'Email update')
                             : event.event_type.replaceAll('_', ' ')}
                         </strong>
                         <span>{formatLocalDate(event.created_at)}</span>
-                        {event.event_type !== 'email_notification' && event.detail && <p>{event.detail}</p>}
+                        {(!isHw || lang === 'en') && event.event_type !== 'email_notification' && event.detail && <p>{event.detail}</p>}
                       </li>
                     ))}
                 </ol>
@@ -495,7 +497,9 @@ export default function CaseResultCard({
                   <div><dt>{isHw ? t.qcBlur : 'Blur score'}</dt><dd>{c.qc_blur?.toFixed(1)}</dd></div>
                   <div><dt>{isHw ? t.qcBrightness : 'Brightness'}</dt><dd>{c.qc_brightness?.toFixed(1)}</dd></div>
                   <div><dt>{isHw ? t.qcCircle : 'Circle coverage'}</dt><dd>{((c.qc_circle ?? 0) * 100).toFixed(1)}%</dd></div>
-                  {c.qc_message && <div><dt>{isHw ? t.qcMessage : 'Message'}</dt><dd>{c.qc_message}</dd></div>}
+                  {c.qc_message && <div><dt>{isHw ? t.qcMessage : 'Message'}</dt><dd>{isHw && lang !== 'en'
+                    ? (c.qc_message === SCAN_REPORT.en.qualityPassed ? SCAN_REPORT[lang].qualityPassed : t.qcSummary)
+                    : c.qc_message}</dd></div>}
                 </dl>
               </details>
             )}
@@ -506,6 +510,13 @@ export default function CaseResultCard({
                 <span className="micro">{isHw ? t.clinicalNote : 'Clinical Note'}</span>
                 <p>{c.doctor_note}</p>
               </div>
+            )}
+            {c.status === 'Referred' && c.referral?.selection === 'nearest_eye_hospital' && (
+              <section>
+                <span className="micro">{t.referralDestination}</span>
+                <p>{c.referral.facility} · {c.referral.area} · {c.referral.distance_km == null ? t.forwardDistanceUnavailable : km(c.referral.distance_km)}</p>
+                <small>© <a href="https://www.openstreetmap.org/copyright" rel="noreferrer" target="_blank">OpenStreetMap</a></small>
+              </section>
             )}
             {c.referral_note && (role !== 'doctor' || !c.care_plan) && (
               <div className="modal-note">
