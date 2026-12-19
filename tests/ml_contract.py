@@ -1,7 +1,10 @@
 """Local API contract and bundled robust-checkpoint regression checks."""
+import os
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'services' / 'ml'))
+ml_dir = Path(__file__).resolve().parents[1] / 'services' / 'ml'
+sys.path.insert(0, str(ml_dir))
+os.environ['MODEL_PATH'] = str(ml_dir / 'models' / 'robust_efficientnet_b4_dr.pth')
 from fastapi.testclient import TestClient
 from app import app
 client = TestClient(app)
