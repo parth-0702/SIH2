@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { api, type PublicReport, type Eye } from '../api';
+import { api, apiMediaUrl, type PublicReport, type Eye, type WalkthroughRecord } from '../api';
+import { WalkthroughPlayer } from '../components/WalkthroughPlayer';
 import { GRADE_COLORS } from '../dash-utils';
 
 const GRADE_NAMES_HI: Record<number, string> = {
@@ -16,6 +17,7 @@ export default function ScanReport() {
   const { token = '' } = useParams();
   const [chosen, choose] = useState<Eye>();
   const [report, setReport] = useState<PublicReport | null>(null);
+  const [walkthrough, setWalkthrough] = useState<WalkthroughRecord | null>(null);
   const [error, setError] = useState('');
   const [intro, setIntro] = useState(true);
   const [language, setLanguage] = useState<'en' | 'hi'>('en');
@@ -28,6 +30,15 @@ export default function ScanReport() {
     const timer = window.setTimeout(() => setIntro(false), 3400);
     return () => { active = false; window.clearTimeout(timer); };
   }, [token]);
+
+  useEffect(() => {
+    if (!report || report.awaiting_doctor_review || report.status === 'Pending') return;
+    let active = true;
+    api.public.walkthrough(token)
+      .then(res => { if (active) setWalkthrough(res.walkthrough); })
+      .catch(() => { /* optional section */ });
+    return () => { active = false; };
+  }, [token, report]);
 
   if (error) return <main className="scan-error"><div className="scan-error-mark">!</div><h1>Report could not be verified</h1><p>{error}</p><small>Check that the complete QR link was opened.</small></main>;
 
@@ -122,13 +133,38 @@ export default function ScanReport() {
         </div>
       </section>
 
+      {walkthrough && (
+        <section className="scan-visual-section" aria-label={hi ? 'डॉक्टर का रेटिना वॉकथ्रू' : 'Doctor walkthrough'}>
+          <div className="scan-section-heading">
+            <span>02</span>
+            <div>
+              <h2>{hi ? 'डॉक्टर का निर्देशित आँख स्वास्थ्य विवरण' : 'Doctor’s eye health walkthrough'}</h2>
+              <p>{hi ? 'नीचे प्ले दबाएँ और डॉक्टर की आवाज़ के साथ चिह्नित बिंदुओं को देखें।' : 'Press play to hear your doctor explain each marked spot on your retinal image.'}</p>
+            </div>
+          </div>
+          <WalkthroughPlayer
+            walkthrough={{
+              ...walkthrough,
+              audio_url: apiMediaUrl(walkthrough.audio_url),
+              video_url: apiMediaUrl(walkthrough.video_url),
+              doctor_photo_url: apiMediaUrl(walkthrough.doctor_photo_url),
+            }}
+            retinaPhotoUrl={
+              api.public.imageUrl(token, 'photo') +
+              (walkthrough.eye !== 'primary' ? `&eye=${walkthrough.eye}` : '')
+            }
+            language={language}
+          />
+        </section>
+      )}
+
       <section className="scan-data-grid">
         <article className="scan-panel">
-          <div className="scan-section-heading compact"><span>02</span><div><h2>{hi ? 'छवि गुणवत्ता' : 'Image quality'}</h2><p>{screen.qc_message}</p></div></div>
+          <div className="scan-section-heading compact"><span>{walkthrough ? '03' : '02'}</span><div><h2>{hi ? 'छवि गुणवत्ता' : 'Image quality'}</h2><p>{screen.qc_message}</p></div></div>
           <div className="scan-quality-grid">{quality.map(item => <div key={item.label}><span>{item.label}</span><strong>{item.value}</strong><small>{item.note}</small></div>)}</div>
         </article>
         <article className="scan-panel">
-          <div className="scan-section-heading compact"><span>03</span><div><h2>{hi ? 'डॉक्टर समीक्षा' : 'Doctor review'}</h2><p>{hi ? 'एआई परिणाम के बाद मानवीय नैदानिक निर्णय।' : 'Human clinical decision following the AI screening output.'}</p></div></div>
+          <div className="scan-section-heading compact"><span>{walkthrough ? '04' : '03'}</span><div><h2>{hi ? 'डॉक्टर समीक्षा' : 'Doctor review'}</h2><p>{hi ? 'एआई परिणाम के बाद मानवीय नैदानिक निर्णय।' : 'Human clinical decision following the AI screening output.'}</p></div></div>
           <div className="scan-doctor-status"><i className={report.status.toLowerCase()}>✓</i><div><span>{report.status}</span><strong>{report.doctor_name}</strong><small>{report.doctor_place}</small></div></div>
           {report.eye_grades && Object.entries(report.eye_grades).map(([side, value]) =>
             <p key={side}>{side === 'right' ? (hi ? 'दायीं आँख' : 'Right eye') : (hi ? 'बायीं आँख' : 'Left eye')} · {hi ? 'डॉक्टर ग्रेड' : 'Doctor grade'} {value}</p>)}

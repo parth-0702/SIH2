@@ -461,4 +461,35 @@ class PatientApi {
     }
     return response.bodyBytes;
   }
+
+  Future<Map<String, dynamic>?> walkthrough(String caseId) async {
+    final data = await request('GET', '/patient/cases/$caseId/walkthrough');
+    final raw = data['walkthrough'];
+    return raw is Map<String, dynamic> ? raw : null;
+  }
+
+  Future<Uint8List> doctorPhoto(String caseId) async {
+    final session = _session;
+    final saved = await token;
+    _checkSession(session);
+    if (saved == null) throw ApiException('Please sign in again.', 401);
+    final response = await client
+        .get(
+          Uri.parse('$baseUrl/api/v1/patient/cases/$caseId/doctor-photo'),
+          headers: {
+            'Authorization': 'Bearer $saved',
+            'Cache-Control': 'no-store',
+          },
+        )
+        .timeout(const Duration(seconds: 20));
+    _checkSession(session);
+    if (response.statusCode == 401) {
+      await signOut();
+      onSessionExpired?.call();
+    }
+    if (response.statusCode != 200) {
+      throw ApiException('Doctor photo unavailable.', response.statusCode);
+    }
+    return response.bodyBytes;
+  }
 }

@@ -18,6 +18,7 @@ import 'config_repository.dart';
 import 'config_reminders.dart';
 import 'netra_brand.dart';
 import 'trend_card.dart';
+import 'walkthrough_player.dart';
 import 'package:health/health.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -1303,6 +1304,11 @@ class _EyePageState extends State<EyePage> {
                       side: side,
                     ),
                   ],
+                  PatientWalkthroughSection(
+                    key: ValueKey('walkthrough-${row['id']}'),
+                    api: widget.api,
+                    caseId: row['id'] as String,
+                  ),
                 ],
               ),
             ),
