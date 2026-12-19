@@ -4,17 +4,17 @@
    "config": {"schema_version": 1}},
   {"key": "grade_0_default", "scope": "grade", "grade": 0, "profile_tag": null,
    "version": 1, "status": "draft", "clinically_validated": false, "source": "",
-   "config": {"schema_version": 1}},
+   "config": {"schema_version": 1, "follow_up": {"interval_days": 365, "reminder_lead_days": [14, 3]}}},
   {"key": "grade_1_default", "scope": "grade", "grade": 1, "profile_tag": null,
    "version": 1, "status": "draft", "clinically_validated": false, "source": "",
-   "config": {"schema_version": 1}},
+   "config": {"schema_version": 1, "follow_up": {"interval_days": 180, "reminder_lead_days": [7, 1]}}},
   {"key": "grade_2_default", "scope": "grade", "grade": 2, "profile_tag": null,
    "version": 1, "status": "draft", "clinically_validated": false, "source": "",
-   "config": {"schema_version": 1}},
+   "config": {"schema_version": 1, "follow_up": {"interval_days": 90, "reminder_lead_days": [7, 1]}}},
   {"key": "grade_3_default", "scope": "grade", "grade": 3, "profile_tag": null,
    "version": 1, "status": "draft", "clinically_validated": false, "source": "",
-   "config": {"schema_version": 1}},
+   "config": {"schema_version": 1, "follow_up": {"interval_days": 30, "reminder_lead_days": [3, 1]}}},
   {"key": "grade_4_default", "scope": "grade", "grade": 4, "profile_tag": null,
    "version": 1, "status": "draft", "clinically_validated": false, "source": "",
-   "config": {"schema_version": 1}}
+   "config": {"schema_version": 1, "follow_up": {"interval_days": 7, "reminder_lead_days": [2, 1]}}}
 ]
