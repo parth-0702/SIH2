@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 175" width="1120" height="175" role="img" aria-label="Proposed Roadmap Timeline">
+  <defs>
+    <marker id="rm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L10,5 L0,9 z" fill="#2EC4B6"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="175" rx="14" fill="#0B132B"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif" text-anchor="middle">
+    <text x="28" y="32" text-anchor="start" fill="#F8FAFC" font-size="15" font-weight="700">Roadmap (Proposed, Not Committed)</text>
+
+    <rect x="28" y="54" width="235" height="92" rx="10" fill="#0F2E28" stroke="#34D399" stroke-width="1.6"/>
+    <text x="145" y="78" fill="#34D399" font-size="11" font-weight="700">PHASE 1–2 · DONE IN PROTOTYPE</text>
+    <text x="145" y="100" fill="#FFF" font-size="13.5" font-weight="700">1. Discovery &amp; Build</text>
+    <text x="145" y="120" fill="#CBD5E1" font-size="11">QC, Offline PWA, Grad-CAM, Triage</text>
+    <line x1="263" y1="100" x2="296" y2="100" stroke="#2EC4B6" stroke-width="2" marker-end="url(#rm)"/>
+
+    <rect x="300" y="54" width="245" height="92" rx="10" fill="#111C38" stroke="#38BDF8" stroke-width="1.5"/>
+    <text x="422" y="78" fill="#38BDF8" font-size="11" font-weight="700">PROPOSED NEXT</text>
+    <text x="422" y="100" fill="#FFF" font-size="13.5" font-weight="700">2. Supervised PHC Pilot</text>
+    <text x="422" y="120" fill="#94A3B8" font-size="11">Field retakes, 2 GB phone, hospital dir</text>
+    <line x1="545" y1="100" x2="578" y2="100" stroke="#2EC4B6" stroke-width="2" marker-end="url(#rm)"/>
+
+    <rect x="582" y="54" width="245" height="92" rx="10" fill="#111C38" stroke="#F59E0B" stroke-width="1.5"/>
+    <text x="704" y="78" fill="#FBBF24" font-size="11" font-weight="700">PROPOSED</text>
+    <text x="704" y="100" fill="#FFF" font-size="13.5" font-weight="700">3. Clinical Validation</text>
+    <text x="704" y="120" fill="#94A3B8" font-size="11">Patient-separated prospective cohort</text>
+    <line x1="827" y1="100" x2="860" y2="100" stroke="#2EC4B6" stroke-width="2" marker-end="url(#rm)"/>
+
+    <rect x="864" y="54" width="228" height="92" rx="10" fill="#111C38" stroke="#A78BFA" stroke-width="1.5"/>
+    <text x="978" y="78" fill="#C4B5FD" font-size="11" font-weight="700">PROPOSED</text>
+    <text x="978" y="100" fill="#FFF" font-size="13.5" font-weight="700">4. First Paying Partner</text>
+    <text x="978" y="120" fill="#94A3B8" font-size="11">NGO / diagnostic chain rollout</text>
+  </g>
+</svg>

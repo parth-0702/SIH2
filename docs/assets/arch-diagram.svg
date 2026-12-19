@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 420" width="1120" height="420" role="img" aria-label="System Architecture Flowchart">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L10,5 L0,9 z" fill="#38BDF8"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L10,5 L0,9 z" fill="#34D399"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="420" rx="14" fill="#0B132B"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif">
+    <text x="28" y="34" fill="#F8FAFC" font-size="16" font-weight="700">System Architecture</text>
+
+    <!-- Clients Column -->
+    <g text-anchor="middle">
+      <rect x="28" y="64" width="210" height="68" rx="10" fill="#111C38" stroke="#38BDF8" stroke-width="1.5"/>
+      <text x="133" y="92" fill="#FFFFFF" font-size="13.5" font-weight="700">Health Worker PWA</text>
+      <text x="133" y="112" fill="#94A3B8" font-size="11">React · Live QC · IndexedDB</text>
+
+      <rect x="28" y="164" width="210" height="68" rx="10" fill="#111C38" stroke="#38BDF8" stroke-width="1.5"/>
+      <text x="133" y="192" fill="#FFFFFF" font-size="13.5" font-weight="700">Doctor Web Workspace</text>
+      <text x="133" y="212" fill="#94A3B8" font-size="11">Queue · Grad-CAM · Care Plan</text>
+
+      <rect x="28" y="264" width="210" height="68" rx="10" fill="#111C38" stroke="#34D399" stroke-width="1.5"/>
+      <text x="133" y="292" fill="#FFFFFF" font-size="13.5" font-weight="700">Patient App &amp; QR</text>
+      <text x="133" y="312" fill="#94A3B8" font-size="11">Flutter Android · Public Report</text>
+
+      <rect x="28" y="346" width="210" height="50" rx="10" fill="#111C38" stroke="#94A3B8" stroke-width="1.2"/>
+      <text x="133" y="376" fill="#E2E8F0" font-size="12.5" font-weight="600">Admin Audit View (Metadata)</text>
+    </g>
+
+    <!-- Flask API Hub -->
+    <g text-anchor="middle">
+      <rect x="330" y="128" width="230" height="176" rx="14" fill="#0F2942" stroke="#2EC4B6" stroke-width="2"/>
+      <text x="445" y="166" fill="#56CFE1" font-size="12" font-weight="700">CORE BACKEND</text>
+      <text x="445" y="194" fill="#FFFFFF" font-size="17" font-weight="800">Flask API</text>
+      <text x="445" y="220" fill="#CBD5E1" font-size="11.5">JWT Auth · @role_required</text>
+      <text x="445" y="238" fill="#CBD5E1" font-size="11.5">OpenCV QC · Duplicate Check</text>
+      <text x="445" y="256" fill="#CBD5E1" font-size="11.5">Haversine Routing · Rate Limit</text>
+      <text x="445" y="274" fill="#CBD5E1" font-size="11.5">ReportLab PDF · Follow-up</text>
+    </g>
+
+    <!-- Connectors Left -> Hub -->
+    <line x1="238" y1="98" x2="326" y2="165" stroke="#38BDF8" stroke-width="2" marker-end="url(#a)"/>
+    <line x1="238" y1="198" x2="326" y2="208" stroke="#38BDF8" stroke-width="2" marker-end="url(#a)"/>
+    <line x1="238" y1="298" x2="326" y2="255" stroke="#34D399" stroke-width="2" marker-end="url(#b)"/>
+    <line x1="238" y1="370" x2="326" y2="285" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#a)"/>
+
+    <!-- Right Services & Data -->
+    <g text-anchor="middle">
+      <rect x="650" y="54" width="215" height="72" rx="10" fill="#1A1F3C" stroke="#F59E0B" stroke-width="1.6"/>
+      <text x="757" y="80" fill="#FBBF24" font-size="13" font-weight="700">Private FastAPI ML</text>
+      <text x="757" y="98" fill="#CBD5E1" font-size="11">EfficientNet-B4 · Temp Scaling</text>
+      <text x="757" y="114" fill="#CBD5E1" font-size="11">Retina-Bounded Grad-CAM v2</text>
+
+      <rect x="650" y="142" width="215" height="62" rx="10" fill="#111C38" stroke="#34D399" stroke-width="1.5"/>
+      <text x="757" y="168" fill="#34D399" font-size="13" font-weight="700">MongoDB + GridFS</text>
+      <text x="757" y="186" fill="#CBD5E1" font-size="11">Cases, Scans, Encrypted PII</text>
+
+      <rect x="650" y="220" width="215" height="62" rx="10" fill="#111C38" stroke="#A78BFA" stroke-width="1.5"/>
+      <text x="757" y="246" fill="#C4B5FD" font-size="13" font-weight="700">Clinical Care RAG</text>
+      <text x="757" y="264" fill="#CBD5E1" font-size="11">Curated Guidelines / Chroma</text>
+
+      <rect x="650" y="298" width="215" height="48" rx="10" fill="#111C38" stroke="#64748B" stroke-width="1.3"/>
+      <text x="757" y="326" fill="#E2E8F0" font-size="12" font-weight="600">Geocoding (Nominatim/Photon)</text>
+
+      <rect x="650" y="358" width="215" height="46" rx="10" fill="#111C38" stroke="#64748B" stroke-width="1.3"/>
+      <text x="757" y="385" fill="#E2E8F0" font-size="12" font-weight="600">Optional Mail (SMTP / SendGrid)</text>
+
+      <!-- Optional Gemini -->
+      <rect x="915" y="220" width="175" height="62" rx="10" fill="#111C38" stroke="#A78BFA" stroke-width="1.3" stroke-dasharray="5 4"/>
+      <text x="1002" y="246" fill="#C4B5FD" font-size="12.5" font-weight="700">Optional Gemini</text>
+      <text x="1002" y="264" fill="#94A3B8" font-size="11">Patient-specific draft</text>
+    </g>
+
+    <!-- Connectors Hub -> Right -->
+    <line x1="560" y1="168" x2="646" y2="90" stroke="#F59E0B" stroke-width="2" marker-end="url(#a)"/>
+    <line x1="560" y1="198" x2="646" y2="173" stroke="#34D399" stroke-width="2" marker-end="url(#b)"/>
+    <line x1="560" y1="226" x2="646" y2="251" stroke="#A78BFA" stroke-width="2" marker-end="url(#a)"/>
+    <line x1="560" y1="256" x2="646" y2="322" stroke="#94A3B8" stroke-width="1.5" marker-end="url(#a)"/>
+    <line x1="560" y1="280" x2="646" y2="381" stroke="#94A3B8" stroke-width="1.5" marker-end="url(#a)"/>
+    <line x1="865" y1="251" x2="911" y2="251" stroke="#A78BFA" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#a)"/>
+  </g>
+</svg>

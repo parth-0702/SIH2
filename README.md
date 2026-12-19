@@ -1,134 +1,346 @@
-# Netra-Screen — diabetic retinopathy screening and referral
+<div align="center">
+  <img src="docs/assets/banner.svg" alt="Netra Screen — Clinician-supervised retinal screening, from capture to follow-up" width="100%"/>
+  <h1>Netra Screen</h1>
+  <p><strong>Clinician-supervised retinal screening, from capture to follow-up</strong></p>
+  <p><em>Research and hackathon prototype. Not a clinically validated medical device. Doctors make all clinical decisions.</em></p>
 
-A health worker can submit one or both retinal photographs, see why an image needs a retake, and route a case to a specialist. The doctor reviews each eye and decides the final grade and follow-up. The patient can then access the reviewed report and care plan.
+  <p>
+    <img src="https://img.shields.io/badge/Status-Research%20Prototype-amber" alt="Research prototype"/>
+    <a href="https://github.com/parth-0702/SIH2/actions/workflows/verify.yml"><img src="https://github.com/parth-0702/SIH2/actions/workflows/verify.yml/badge.svg" alt="Verify workflow"/></a>
+    <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=000" alt="React 19"/>
+    <img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=fff" alt="TypeScript"/>
+    <img src="https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=fff" alt="Vite"/>
+    <img src="https://img.shields.io/badge/Flask-3-000000?logo=flask&logoColor=fff" alt="Flask"/>
+    <img src="https://img.shields.io/badge/FastAPI-ML%20Service-009688?logo=fastapi&logoColor=fff" alt="FastAPI"/>
+    <img src="https://img.shields.io/badge/PyTorch-EfficientNet--B4-EE4C2C?logo=pytorch&logoColor=fff" alt="PyTorch"/>
+    <img src="https://img.shields.io/badge/Flutter-Patient%20App-02569B?logo=flutter&logoColor=fff" alt="Flutter"/>
+    <img src="https://img.shields.io/badge/MongoDB-GridFS-47A248?logo=mongodb&logoColor=fff" alt="MongoDB"/>
+  </p>
 
-**[Phase 2 requirements and evidence](docs/PHASE2_REQUIREMENTS.md)** · [Demo](docs/SUBMISSION.md) · [Run the checks](docs/QUALITY_GATES.md) · [Patient app](patient_app/README.md) · [Deployment](DEPLOYMENT.md)
+  <p>
+    <a href="docs/PHASE2_REQUIREMENTS.md">Phase 2 Evidence</a> ·
+    <a href="docs/SUBMISSION.md">Demo Guide</a> ·
+    <a href="docs/QUALITY_GATES.md">Quality Gates</a> ·
+    <a href="patient_app/README.md">Patient App</a> ·
+    <a href="DEPLOYMENT.md">Deployment</a>
+  </p>
+</div>
 
-## Architecture
+---
+
+## Table of Contents
+
+- [Problem and Solution](#problem-and-solution)
+- [Key Features](#key-features)
+- [Workflow and Architecture](#workflow-and-architecture)
+- [Screenshots and Demo](#screenshots-and-demo)
+- [AI Model and Evaluation](#ai-model-and-evaluation)
+- [Tech Stack](#tech-stack)
+- [Repository Structure](#repository-structure)
+- [Getting Started](#getting-started)
+- [Testing and Quality Gates](#testing-and-quality-gates)
+- [Deployment Overview](#deployment-overview)
+- [Privacy, Safety and Ethics](#privacy-safety-and-ethics)
+- [Proposed Business Model](#proposed-business-model)
+- [Roadmap](#roadmap)
+- [Team, Contributing and License](#team-contributing-and-license)
+
+---
+
+## Problem and Solution
+
+| Field Challenge | How Netra Screen Responds |
+|---|---|
+| **Ungradable field photos** (blur, poor lighting, off-center retina) | Live client-side viewfinder feedback + server OpenCV quality checks reject bad captures before grading and prompt immediate retake. |
+| **Intermittent PHC connectivity** | React PWA queues captures offline in IndexedDB with encrypted PII and syncs automatically with idempotency IDs on reconnect. |
+| **Overloaded specialists & uneven queues** | Haversine distance routing skips doctors at or above `OVERFLOW_THRESHOLD` (default `10`), falling back to the smallest pending queue; urgent/uncertain cases sort first. |
+| **Overconfident AI predictions** | Per-grade temperature scaling calibrates confidence; scores `< 60%`, narrow margins, or high entropy automatically flag for priority doctor review. |
+| **Black-box grading & outages** | Retina-bounded Grad-CAM (`retina_bounded_gradcam_v2`) highlights influential regions; unavailable weights/ML service fails closed (`HTTP 503`) with zero synthetic fallback. |
+| **Disconnected patient follow-up** | Reviewed QR/PDF reports, grade-based follow-up dates, and a Flutter Android app for care plans, reminders, and activity/glucose logs. |
+
+---
+
+## Key Features
+
+| Role | Implemented Capabilities |
+|---|---|
+| **Health Worker** | Bilateral (OD/OS) or single-eye intake with live blur/brightness/field-of-view guidance, deterministic CLAHE preview for underexposed scans, offline IndexedDB queue, English/Telugu/Hindi UI + TTS readout, 5-step onboarding, village geocoding, case forwarding. |
+| **Doctor** | Urgency-sorted queue, side-by-side original & Grad-CAM toggle, reliability diagram modal, independent grade confirmation/override (`grade_override` audit), doctor-to-doctor transfers, evidence-cited care-plan drafting, printable ReportLab referral slip. |
+| **Patient** | Public QR report (clinical details withheld while `Pending`), email invitation/onboarding, Flutter Android app with reviewed care plans, grade-based follow-up reminders, Health Connect / manual step tracking, and on-device chair-rise counter. |
+| **AI / ML** | Private FastAPI + PyTorch EfficientNet-B4 service (`380×380` RGB), SHA-256 checkpoint & contract validation, IDRiD temperature scaling, retina-bounded Grad-CAM with earlier-layer fallback, fail-closed `HTTP 503` on missing signal or outage. |
+
+---
+
+## Workflow and Architecture
+
+<img src="docs/assets/workflow.svg" alt="Netra Screen pipeline: Capture PWA, Quality Check, AI Grade + Grad-CAM, Doctor Review, Report, Patient App" width="100%"/>
+
+### 1. System Architecture
+
+<img src="docs/assets/arch-diagram.svg" alt="System Architecture Flowchart" width="100%"/>
+
+<details>
+<summary>View Mermaid source</summary>
 
 ```mermaid
 flowchart LR
-    Worker["Health worker · React PWA"] -->|"Live quality guidance and consent"| Queue["IndexedDB offline capture queue"]
-    Queue -->|"Reconnect and retry with submission ID"| API["Flask API · identity, image QC and routing"]
+    Worker["Health Worker · React PWA"] -->|"Live QC & consent"| Queue["IndexedDB Offline Queue"]
+    Queue -->|"Reconnect & sync"| API["Flask API · Auth, QC, Routing, RAG"]
     Worker -->|"Online capture"| API
-    API -->|"Quality-approved image"| Model["Private FastAPI · EfficientNet-B4, temperature scaling and Grad-CAM"]
-    Model -->|"Grade, uncertainty and overlay"| API
-    API --> Store[("MongoDB · cases, users, audit events and care plans")]
-    API --> Identity[("MongoDB · encrypted case identities")]
-    API --> Photos[("GridFS · case-ID retinal files")]
-    Doctor["Doctor workspace"] -->|"Assigned queue, grade and referral"| API
-    Admin["Admin audit view"] -->|"Recent metadata-only events"| API
-    API -->|"Reviewed report and approved plan"| Patient["Patient portal and Flutter app"]
+    API -->|"Validated image"| Model["Private FastAPI · EfficientNet-B4 + Grad-CAM"]
+    Model -->|"Grade, calibrated score & overlay"| API
+    API --> Store[("MongoDB · Cases, Users, Audit, Plans")]
+    API --> Identity[("MongoDB · Encrypted PII")]
+    API --> Photos[("GridFS · Pseudonymous Scans")]
+    API -->|"Optional lookup"| Geo["Geocoding · Nominatim / Photon"]
+    API -->|"Optional mail"| Mail["SMTP / SendGrid"]
+    API -->|"Guidelines + optional Gemini"| RAG["Care-Plan RAG"]
+    Doctor["Doctor Web Workspace"] -->|"Review, grade & care plan"| API
+    Admin["Admin Audit View"] -->|"Metadata-only events"| API
+    API -->|"Reviewed report & plan"| Patient["QR Report & Flutter Patient App"]
 ```
 
-This research prototype connects a React workstation and Flutter patient app to a Flask API, MongoDB/GridFS and a private FastAPI inference service. If verified inference is unavailable, submission fails with a service error. The system never substitutes a generated grade.
+</details>
 
-On 101 held-out IDRiD photographs, exact-grade accuracy was **41/101 (40.59%)**. Temperature scaling reduced expected calibration error from **36.52% to 18.47%** while preserving the grades. The model still makes substantial errors. Doctor review is required and clinical suitability remains unestablished.
+### 2. End-to-End Sequence
 
-## Quick Start
+<img src="docs/assets/sequence-diagram.svg" alt="End-to-End Sequence Diagram" width="100%"/>
 
-### Windows team demo
+<details>
+<summary>View Mermaid source</summary>
 
-Install Git, Node.js 24, uv and MongoDB Community Server. Start the local MongoDB service on port 27017. In PowerShell, from the cloned repository, run
+```mermaid
+sequenceDiagram
+    actor HW as Health Worker
+    participant API as Flask API
+    participant QC as OpenCV QC
+    participant ML as FastAPI ML
+    actor Doc as Doctor
+    actor Pat as Patient
+
+    HW->>API: POST /api/hw/submit (eye photos, pseudonymous ID, place)
+    API->>QC: check_quality() + duplicate_eye()
+    alt Fails QC or duplicate
+        QC-->>API: 422 Retake required
+        API-->>HW: Prompt retake (no case saved)
+    else Passes QC
+        API->>ML: POST /predict
+        ML-->>API: Grade, calibrated confidence, Grad-CAM PNG
+        API->>API: Haversine + overflow routing + uncertainty check
+        API-->>HW: Case ID + assigned doctor
+        Doc->>API: Review case, confirm/override grade, save care plan
+        API-->>Pat: Reviewed PDF/QR report + Flutter app care plan
+    end
+```
+
+</details>
+
+### 3. Doctor Routing & Priority Triage
+
+<img src="docs/assets/routing-diagram.svg" alt="Doctor Routing and Priority Triage Flowchart" width="100%"/>
+
+<details>
+<summary>View Mermaid source</summary>
+
+```mermaid
+flowchart TD
+    Start["Confirmed patient village coordinates"] --> Sort["Sort doctors by Haversine distance"]
+    Sort --> Check{"Nearest doctor pending < OVERFLOW_THRESHOLD (10)?"}
+    Check -->|"Yes"| Assign["Assign nearest doctor"]
+    Check -->|"No"| Next{"More doctors to check?"}
+    Next -->|"Yes"| Check
+    Next -->|"No (all >= 10)"| Smallest["Fallback: assign doctor with smallest pending queue"]
+    Assign --> Priority{"Grade >= 3 OR confidence < 60% OR uncertain?"}
+    Smallest --> Priority
+    Priority -->|"Yes"| Urgent["Mark urgent = true (top of doctor queue)"]
+    Priority -->|"No"| Standard["Standard pending queue"]
+```
+
+</details>
+
+### 4. Fail-Closed AI Safety Flow
+
+<img src="docs/assets/safety-diagram.svg" alt="Fail-Closed AI Safety Flow" width="100%"/>
+
+<details>
+<summary>View Mermaid source</summary>
+
+```mermaid
+flowchart LR
+    Req["Image passes OpenCV QC"] --> Call["Backend calls ML_SERVICE_URL /predict"]
+    Call --> Valid{"Weights + SHA-256 + 5 probs + visible Grad-CAM valid?"}
+    Valid -->|"Yes"| Save["Save prediction & provenance (doctor review mandatory)"]
+    Valid -->|"No / Timeout / Empty Grad-CAM"| Fail["Return HTTP 503 · No grade, no heatmap, no synthetic fallback"]
+```
+
+</details>
+
+---
+
+## Screenshots and Demo
+
+* Follow the 2-minute walkthrough in [docs/SUBMISSION.md](docs/SUBMISSION.md) or the [Phase 2 evidence index](docs/PHASE2_REQUIREMENTS.md).
+* Calibration and retake benchmark visuals already in the repo: [IDRiD Reliability Diagram](docs/IDRiD-reliability.png) · [R1 Retake Comparison](docs/r1_retake_comparison.png).
+
+> [!NOTE]
+> Screenshots must use seeded synthetic demo data only (never real patient data).
+
+<!-- TODO: Capture these 4 screens from the seeded local demo (Team-Demo.cmd / npm start) and save them under docs/assets/screenshots/:
+  - docs/assets/screenshots/hw-capture.png          (Health worker bilateral capture + live QC)
+  - docs/assets/screenshots/doctor-review-gradcam.png (Doctor review with Grad-CAM overlay)
+  - docs/assets/screenshots/patient-app.png         (Flutter patient app reviewed care plan)
+  - docs/assets/screenshots/reviewed-pdf-report.png (Generated ReportLab PDF referral slip)
+Then uncomment the markdown below:
+![Health worker capture](docs/assets/screenshots/hw-capture.png)
+![Doctor review with Grad-CAM](docs/assets/screenshots/doctor-review-gradcam.png)
+![Patient app](docs/assets/screenshots/patient-app.png)
+![Reviewed PDF report](docs/assets/screenshots/reviewed-pdf-report.png)
+-->
+
+---
+
+## AI Model and Evaluation
+
+<img src="docs/assets/metrics-card.svg" alt="Model evaluation metrics comparing APTOS 2019 (n=701) and IDRiD (n=101)" width="100%"/>
+
+Active checkpoint: `services/ml/models/robust_efficientnet_b4_dr.pth` (`SHA-256: 70c4d541af43cd1f5ad2273abf557b5cea965b43ae0ddd934d97516f98e69e18`).  
+Full details: [MC-2 Evaluation Report](docs/MC2_EVALUATION_REPORT.md) · [Calibration Notes](docs/calibration.md) · [MC-2 Proof PDF](docs/Netra_Screen_R2_MC2_Proof.pdf).
+
+### APTOS 2019 Held-Out Test (`n = 701`, Best Epoch 18)
+
+| Metric | Value | Notes |
+|---|---:|---|
+| Quadratic Weighted Kappa (QWK) | **0.9109** | `bestEpoch: 18` selected by validation macro F1 |
+| Referable-DR Sensitivity (`P(2..4) ≥ 0.50`) | **94.53%** | `TP=259`, `FN=15` missed referable cases (`93.80%` argmax) |
+| Referable-DR Specificity (`P(2..4) ≥ 0.50`) | **93.68%** | `TN=400`, `FP=27` (`93.91%` argmax) |
+| Referable-DR ROC-AUC | **0.9819** | Average Precision: `0.9497` |
+| 5-Class Exact Accuracy / Macro F1 | **84.59% / 0.6840** | Grade 3 sens `48.57%` (`n=35`); Grade 4 sens `48.15%` (`n=54`) |
+
+### IDRiD Held-Out Test & Temperature Scaling (`n = 101`)
+
+| Metric | Raw | Calibrated (`temperature-v1`) |
+|---|---:|---:|
+| Exact 5-Class Accuracy (`41 / 101`) | 40.59% | 40.59% *(grades preserved)* |
+| Top-Label ECE (10 bins) | 36.52% | **18.47%** |
+| Negative Log Likelihood (NLL) | 1.7493 | **1.3392** |
+| Multiclass Brier Score | 0.8733 | **0.6720** |
+
+**Explainability (Grad-CAM):** `explain_visible()` computes retina-bounded Grad-CAM (`retina_bounded_gradcam_v2`), masking outside the detected retinal disc and retrying earlier feature blocks (`-1`, `-2`, `-3`) if needed; `101/101` IDRiD test scans produced visible overlays (`65` layer `-1`, `36` layer `-2`).
+
+> [!WARNING]
+> **Limitations:** `clinicallyValidated: false` and `patientLevelSeparation: false`. Exact-grade accuracy on external IDRiD photographs is **40.59%** with **18.47%** residual ECE, and APTOS Grade 3/4 test sensitivities are under 50%. Grad-CAM shows post-hoc relative influence, not lesion boundaries (`lesionAwareGrading: false`). Doctor review is mandatory for every case.
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
+|---|---|
+| **Frontend Web / PWA** | React 19, TypeScript 5.9, Vite 7, Tailwind CSS v4, React Router v7, Three.js / `@react-three/fiber`, GSAP, IndexedDB, Web Speech API |
+| **Backend API** | Python, Flask, Flask-CORS, PyMongo / GridFS, PyJWT, bcrypt, OpenCV (`opencv-python-headless`), ReportLab, `itsdangerous`, ChromaDB / `sentence-transformers` / `google-genai` (optional) |
+| **ML Inference Service** | FastAPI, Uvicorn, PyTorch, `torchvision` (EfficientNet-B4), Pillow, NumPy |
+| **Patient Mobile App** | Flutter / Dart, `flutter_secure_storage`, `app_links`, `health` (Health Connect), `google_mlkit_pose_detection`, `flutter_local_notifications` |
+| **Hosting Targets** | Vercel (Frontend), Render + Gunicorn (Backend), Hugging Face Docker Space (Private ML), MongoDB Atlas |
+
+---
+
+## Repository Structure
+
+<details>
+<summary>Expand repository tree</summary>
+
+```text
+SIH2/
+├── src/                        # React + TypeScript + Vite PWA
+│   ├── App.tsx                 # Landing page and workspace entry
+│   ├── main.tsx                # Router + AuthProvider
+│   ├── api.ts                  # Typed fetch client for backend
+│   ├── auth-context.tsx        # JWT auth context
+│   ├── offline-capture.ts      # IndexedDB offline queue & encrypted PII
+│   ├── pages/                  # Login, HealthWorker, Doctor, AdminAudit, ScanReport, PatientStart
+│   └── components/             # CaseResultCard, DoctorReviewPanel, ExerciseRecommendations, EyeCapture, etc.
+├── services/
+│   ├── backend/                # Python Flask API
+│   │   ├── app.py              # Main API routes
+│   │   ├── config.py           # Thresholds & constants
+│   │   ├── db.py               # MongoDB & GridFS helpers + indexes
+│   │   ├── auth.py             # JWT & @role_required guards
+│   │   ├── routing.py          # Haversine + overflow doctor assignment
+│   │   ├── image_qc.py         # OpenCV quality checks + CLAHE
+│   │   ├── model_service.py    # Validated bridge to private ML service
+│   │   ├── patient_api.py      # /api/v1/patient/* & invite retry routes
+│   │   ├── care_rag.py         # Guideline retrieval & optional Gemini drafts
+│   │   ├── follow_up.py        # Grade-based follow-up date derivation
+│   │   ├── rate_limit.py       # Shared MongoDB 429 rate counters
+│   │   ├── private_records.py  # Authenticated encryption for PII
+│   │   ├── pdf_report.py       # ReportLab PDF generator
+│   │   └── seed.py / seed_templates.py
+│   └── ml/                     # Private FastAPI + PyTorch ML service
+│       ├── app.py              # /health & /predict endpoints
+│       ├── inference.py        # EfficientNet-B4 + contract/SHA-256 verification + calibration
+│       ├── gradcam.py          # Retina-bounded Grad-CAM v2
+│       └── models/             # Checkpoint .pth, .meta.json, .calibration.json
+├── patient_app/                # Flutter Android patient companion app
+├── docs/                       # Reports, calibration notes, SVG assets, proof PDFs
+├── scripts/                    # verify.py, benchmark_cpu.py, evaluate_r1_retake.py, dev.mjs
+├── tests/                      # Python unittest, Node tests, Playwright browser tests
+├── Team-Demo.cmd               # One-command Windows launcher
+├── deploy_hf.py                # Private Hugging Face Space packager
+├── render.yaml / vercel.json   # Hosted deployment configs
+└── package.json
+```
+
+</details>
+
+---
+
+## Getting Started
+
+### Prerequisites
+* **Windows Team Demo:** Git, Node.js 24, `uv`, and MongoDB Community Server running on port `27017`.
+* **Manual Setup:** PowerShell, Node.js 24, Python 3.12 (or 3.14 with compatible PyTorch wheels), and MongoDB.
+
+### Quick Start (`Team-Demo.cmd`)
 
 ```powershell
 .\Team-Demo.cmd
 ```
 
-The first run downloads Python 3.12 and dependencies, seeds **netrascreen_team_demo** on loopback, prints new demo logins and starts the web app, API and CPU model. Open http://127.0.0.1:5174. Use synthetic records only. Stop with Ctrl+C. Run `.\Team-Demo.cmd setup` after dependency changes or an interrupted install.
+First run downloads Python 3.12 and dependencies, seeds `netrascreen_team_demo` on loopback, prints demo logins, and starts the web app (`http://127.0.0.1:5174`), API, and CPU ML service. Set `DEMO_ADMIN_PASSWORD` before first seed to create `demo.admin`. Run `.\Team-Demo.cmd setup` after dependency changes.
 
-For the admin audit demo, set `DEMO_ADMIN_PASSWORD` in the shell before the first seed and sign in as `demo.admin` with the Administrator role. The seed accepts 12–72 UTF-8 bytes and leaves existing accounts intact.
+### Manual Setup
 
-The local start script creates a persistent patient-data key under the ignored `.netra/` directory. A deployed API requires a stable `PATIENT_DATA_KEY` supplied through its secrets settings. For an existing database, follow the [R4.4 migration and verification steps](docs/PATIENT_DATA_STORAGE.md).
+1. **Install frontend dependencies (once):**
+   ```powershell
+   npm ci
+   ```
+2. **Install backend and private ML service (once):**
+   ```powershell
+   python -m venv services/backend/.venv
+   services/backend/.venv/Scripts/python -m pip install -r services/backend/requirements.txt
+   npm run setup:ml
+   $env:ML_SERVICE_URL = "http://127.0.0.1:5002"
+   ```
+3. **Seed the database (once — prefer local MongoDB; Atlas `mongodb+srv://` is refused unless `ALLOW_ATLAS_SEED=1`):**
+   ```powershell
+   $env:MONGODB_URI = "mongodb://127.0.0.1:27017"
+   $env:MONGODB_DB_NAME = "netrascreen"
+   services/backend/.venv/Scripts/python services/backend/seed.py
+   ```
+   To update care templates (`services/backend/seed/care_templates.json`) and catalog (`services/backend/seed/message_catalog.json`):
+   ```powershell
+   services/backend/.venv/Scripts/python services/backend/seed_templates.py --confirm
+   ```
+4. **Start all three services with one command (`ML` `:5002`, `API` `:5001`, `Web` `:5174`):**
+   ```powershell
+   npm run dev
+   ```
+   *(Or `npm start`. To run terminals separately: `npm run ml`, `npm run backend`, `npm run web`.)*
 
-The checkpoint and calibration profile ship with Git. No training datasets, private environment files or Gemini key are needed. Choose **Use local guidelines without AI** for local-only drafting. **Generate draft** opens cited templates first and requests personalization separately when configured. The launcher ignores Python dotenv files. Only set GEMINI_API_KEY in the current shell if you intend to enable external generation. Do not commit keys.
-
-The optional Android project uses Flutter 3.47.4 in CI. See [patient setup](patient_app/README.md). For separate development environments use the manual steps below.
-
-For a local Windows demo use PowerShell, Node.js 24, Python 3.12 or 3.14 with compatible PyTorch wheels, and a running MongoDB server. Keep the same terminal for the environment variables below. Use only demonstration data.
-
-### 1. Install frontend dependencies (once)
-```powershell
-npm ci
-```
-
-### 2. Install the backend and private model service (once)
-```powershell
-python -m venv services/backend/.venv
-services/backend/.venv/Scripts/python -m pip install -r services/backend/requirements.txt
-npm run setup:ml
-$env:ML_SERVICE_URL = "http://127.0.0.1:5002"
-```
-
-### 3. Seed the database (once — prints all demo credentials)
-
-Prefer a **local** MongoDB URI. The seed script refuses Atlas cloud SRV URIs unless `ALLOW_ATLAS_SEED=1`.
-
-```powershell
-$env:MONGODB_URI = "mongodb://127.0.0.1:27017"
-$env:MONGODB_DB_NAME = "netrascreen"
-services/backend/.venv/Scripts/python services/backend/seed.py
-```
-
-Re-running account seed skips existing usernames (no duplicates). Care templates and the approved message catalog are loaded by `seed_templates.py` (also invoked from `seed.py` and backend startup when Mongo is available). Prefer a local Mongo URI; Atlas (`mongodb+srv://…`) is refused unless `ALLOW_ATLAS_SEED=1`.
-
-### Care templates and patient messages (no admin UI)
-
-There is no runtime admin panel. Defaults come from seed JSON:
-
-- Edit `services/backend/seed/care_templates.json` and `services/backend/seed/message_catalog.json`
-- Re-run:
-```powershell
-services/backend/.venv/Scripts/python services/backend/seed_templates.py --confirm
-```
-Seed inserts missing draft templates without overwriting existing documents, upserts catalog text for the seeded version, and promotes each seed key to **active + clinically validated** only when no usable active template already exists for that key. Unapproved catalog rows (`needs_review: true`) stay hidden from patients.
-
-If `mongod` is not running locally:
-```powershell
-# Windows (MongoDB Server installed)
-mongod --dbpath "C:\data\db"
-```
-Unit tests use mongomock / fakes and do not need a live MongoDB.
-
-### 4. Start all three services
-
-Run this from the project root after setup.
-
-```powershell
-npm start
-```
-
-Open the **Netra-Screen web URL** printed by the launcher and keep the terminal open. `npm start` and `npm run dev` prefer ports 5174, 5001 and 5002. When any are busy, the launcher selects free ports and connects the services automatically. Press Ctrl+C to stop all three services. If any service exits, the others stop too.
-
-### Optional separate terminals
-
-#### ML service (Terminal 1)
-```powershell
-npm run ml
-```
-ML service runs at **http://127.0.0.1:5002**. Set the environment variable above or put
-`ML_SERVICE_URL=http://127.0.0.1:5002` in the local `.env` before the backend starts.
-
-#### Backend (Terminal 2)
-```powershell
-npm run backend
-```
-Backend runs at **http://127.0.0.1:5001**
-
-#### Frontend (Terminal 3)
-```powershell
-npm run web
-```
-Frontend runs at **http://127.0.0.1:5174**
-
----
-
-## Demo Credentials
-
-Use these seeded accounts only on an isolated demo instance. Start with `priya.hw` and open the assigned doctor’s account after submission.
+### Demo Credentials (Isolated Demo Instances Only)
 
 | Role | Name | Username | Password | Place |
-|------|------|----------|----------|-------|
+|---|---|---|---|---|
 | Health Worker | Priya Sharma | `priya.hw` | `Netra@HW1` | Anandpur PHC |
 | Health Worker | Ravi Kumar | `ravi.hw` | `Netra@HW2` | Bhavani Village Health Centre |
 | Health Worker | Meena Devi | `meena.hw` | `Netra@HW3` | Suryapet Primary Centre |
@@ -137,169 +349,95 @@ Use these seeded accounts only on an isolated demo instance. Start with `priya.h
 | Doctor | Dr. Mohammed Irfan | `irfan.doc` | `Netra@Doc3` | Nalgonda District Eye Hospital |
 | Doctor | Dr. Kavitha Reddy | `kavitha.doc` | `Netra@Doc4` | Karimnagar Retina Clinic |
 
-> Login at **http://127.0.0.1:5174/login**
-> Health workers are redirected to `/health-worker`, doctors to `/doctor`.
+<details>
+<summary>Environment variables (.env.example names only) and config.py thresholds</summary>
+
+* **Core / Auth / DB:** `MONGODB_URI`, `MONGODB_DB_NAME`, `SECRET_KEY`, `PATIENT_DATA_KEY`, `DEMO_ADMIN_PASSWORD`, `ALLOW_ATLAS_SEED`
+* **ML Service:** `ML_SERVICE_URL`, `ML_HF_TOKEN`, `ML_SERVICE_TIMEOUT_SECONDS`, `MODEL_PATH`, `MODEL_MIN_CONFIDENCE`
+* **Frontend / Public URLs:** `VITE_API_BASE_URL`, `VITE_SUBMISSION_TIMEOUT_MS`, `VITE_ENABLE_DEMO_AUTOFILL`, `VITE_COMPETITION_MODE`, `PUBLIC_APP_URL`, `APP_PUBLIC_URL`, `PUBLIC_REPORT_BASE_URL`, `API_PUBLIC_URL`, `PATIENT_ONBOARDING_URL`, `PATIENT_APP_DOWNLOAD_URL`
+* **QC & Geocoding:** `RETINA_WARM_MIN_RATIO`, `RETINA_COOL_MAX_RATIO`, `RETINA_RED_DOMINANCE_MIN`, `RETINA_HUE_PEAK_MIN`, `RETINA_EDGE_MAX_RATIO`, `GEOCODING_BASE_URL`, `GEOCODING_FALLBACK_URL`, `GEOCODING_USER_AGENT`, `GEOCODING_COUNTRY_CODES`
+* **Notifications (Optional):** `NOTIFICATIONS_ENABLED`, `NOTIFICATIONS_SYNC`, `SENDGRID_API_KEY`, `SENDGRID_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_USE_TLS`
+* **Clinical RAG & Optional Media:** `RAG_ENABLED`, `RAG_VECTOR_ENABLED`, `RAG_DB_DIR`, `GEMINI_API_KEY`, `GEMINI_CARE_MODEL`, `D_ID_API_KEY`, `D_ID_API_BASE`
+
+**Thresholds (`services/backend/config.py`):** `BLUR_THRESHOLD = 10.0`, `BRIGHTNESS_MIN = 40.0`, `BRIGHTNESS_MAX = 220.0`, `RETINA_CIRCLE_MIN_RATIO = 0.20`, `URGENT_GRADE_THRESHOLD = 3`, `URGENT_CONFIDENCE_THRESHOLD = 0.60`, `OVERFLOW_THRESHOLD = 10`.
+
+</details>
 
 ---
 
-## Project Structure
+## Testing and Quality Gates
 
-```
-SIH2/
-├── src/                        # Frontend (React + TypeScript + Vite)
-│   ├── App.tsx                 # Landing page and workspace entry
-│   ├── main.tsx                # Router + AuthProvider
-│   ├── api.ts                  # Typed fetch client for backend
-│   ├── auth-context.tsx        # JWT auth context
-│   ├── dash.css                # Dashboard styles
-│   ├── dash-utils.tsx          # Shared badges, labels, helpers
-│   ├── pages/
-│   │   ├── Login.tsx           # /login
-│   │   ├── HealthWorker.tsx    # /health-worker
-│   │   └── Doctor.tsx          # /doctor
-│   └── components/
-│       ├── CaseResultCard.tsx  # Shared case detail modal
-│       ├── DoctorReviewPanel.tsx  # Doctor review form
-│       ├── SimulationPanel.tsx    # 100-patient simulation
-│       └── Chrome.tsx          # Navigation (+ Login link)
-│
-└── services/backend/           # Python Flask backend
-    ├── app.py                  # All API routes
-    ├── config.py               # ← ALL thresholds and constants
-    ├── db.py                   # SQLite schema + query helpers
-    ├── auth.py                 # JWT generation + decorators
-    ├── routing.py              # Haversine doctor assignment
-    ├── image_qc.py             # OpenCV quality checks
-    ├── model_service.py        # Validated bridge to the private ML service
-    ├── pdf_report.py           # ReportLab PDF generator
-    ├── seed.py                 # Demo account seeder
-    └── requirements.txt
-```
-
----
-
-## How Routing Works
-
-1. The health worker enters a village/place, explicitly runs a lookup, and confirms one returned match. Latitude/longitude stay hidden from the form.
-2. The backend verifies a short-lived signed selection and uses its coordinates. A changed or ambiguous place must be searched and confirmed again.
-3. All doctors are sorted by **Haversine distance from the resolved patient place**.
-4. The nearest doctor is assigned **unless** their pending count ≥ `OVERFLOW_THRESHOLD` (default: 10).
-5. If the nearest is full, the system tries the next-nearest, and so on.
-6. If **all** doctors are over threshold, the one with the **smallest queue** is assigned.
-7. The resolved place, routing distance, queue decision and reason are recorded and shown in the UI.
-
----
-
-## Configuration
-
-All tunable values are in **`services/backend/config.py`**:
-
-| Setting | Default | Purpose |
-|---------|---------|---------|
-| `BLUR_THRESHOLD` | `10.0` | Min Laplacian variance (fundus-calibrated focus check) |
-| `BRIGHTNESS_MIN` | `40.0` | Min mean pixel intensity |
-| `BRIGHTNESS_MAX` | `220.0` | Max mean pixel intensity |
-| `RETINA_CIRCLE_MIN_RATIO` | `0.20` | Min detected retinal-field / image area ratio |
-| `URGENT_GRADE_THRESHOLD` | `3` | Grade ≥ this → urgent |
-| `URGENT_CONFIDENCE_THRESHOLD` | `0.60` | Confidence < this → urgent |
-| `OVERFLOW_THRESHOLD` | `10` | Max pending before skipping doctor |
-
-### Patient status email (optional)
-
-When a health worker enters a patient email **and** records consent, Netra-Screen queues status emails (received, reassigned, report ready, referral). Configure SMTP in `.env` (see `.env.example`):
-
-| Variable | Example | Purpose |
-|----------|---------|---------|
-| `SMTP_HOST` | `smtp.gmail.com` | SMTP server |
-| `SMTP_PORT` | `587` | Port |
-| `SMTP_USER` | `navixa55@gmail.com` | Login user |
-| `SMTP_PASSWORD` | *(Gmail App Password)* | Never commit |
-| `SMTP_FROM` | `navixa55@gmail.com` | From address |
-| `SMTP_USE_TLS` | `true` | STARTTLS |
-| `NOTIFICATIONS_ENABLED` | `true` | Master switch |
-| `APP_PUBLIC_URL` | frontend origin | Report + unsubscribe base |
-| `API_PUBLIC_URL` | backend origin | Unsubscribe when `/api` is not proxied |
-
-If mail delivery is unconfigured, cases still save. The outbox records the notification as skipped and encrypts the delivery details. The server records the event ID and skip reason.
-
-**QR codes & patient email report links** use `PUBLIC_REPORT_BASE_URL` (default `https://netrascreen.vercel.app`). Never set that to `127.0.0.1` — phones cannot open loopback. For a link opened on any network to show the case, local `MONGODB_URI` must be the **same MongoDB Atlas database** as Render (not only `mongodb://127.0.0.1`).
-
----
-
-## Model status
-
-`services/backend/model_service.py` exposes:
-```python
-predict(image_input) -> {"grade": int, "confidence": float, "heatmap_bytes": bytes,
-                         "class_probabilities": dict, "model_version": str,
-                         "explanation_type": "retina_bounded_gradcam_v2",
-                         "lesion_aware_grading": false}
-```
-It calls the private `services/ml` API configured by `ML_SERVICE_URL`, validates the returned grade, five class probabilities, confidence, checkpoint version and retina-bounded PNG Grad-CAM, and stores provenance with the case. The overlay is masked to the largest detected retinal field before morphology so pixels outside that field remain transparent. Grad-CAM is post-hoc predicted-grade influence; it is not lesion segmentation and is not fed back into grading. Missing weights or an unavailable service returns HTTP 503; there is no synthetic fallback. Existing placeholder cases remain clearly labelled as legacy output.
-
-When an upload is underexposed, the health-worker UI can request a deterministic conservative CLAHE derivative. The original is never overwritten. Original and derivative are shown together, the operator explicitly chooses the inference image, and an enhanced submission is accepted only when it exactly matches the server-generated transformation and the original has no non-darkness QC failure. Both images, hashes, parameters, QC values and the selection are retained for audit. Enhancement is not clinically validated and does not prove preservation of findings.
-
-Blur is never repaired or bypassed. If blur is present, the UI offers only retake/replace because enhancement cannot reconstruct retinal detail that was not captured.
-
-The repository includes the hash-verified EfficientNet-B4 research checkpoint, its provenance sidecar, and the Grad-CAM path. The bundled checkpoint uses a separate IDRiD temperature profile. The model reports whether scaling ran. Doctor review remains mandatory. See [calibration results and limitations](docs/calibration.md). See [services/ml/README.md](services/ml/README.md).
-
----
-
-## Security Notes
-
-- Passwords are hashed with **bcrypt** (cost factor 12).
-- Staff routes require authentication. The public QR report uses a bearer link. Anyone with the link can see the reviewed report, so treat it as private. Pending reports withhold clinical details and images.
-- Roles are checked with `@role_required(...)` decorators — not just UI hiding.
-- Staff demo accounts are seeded. Patient access uses an invitation or an existing account.
-- No SMS or WhatsApp. Optional patient status email uses SMTP when configured; doctors never receive `patient_email` in API responses.
-
----
-
-## Limits and behavior
-
-- This is a local demonstration, not a clinically validated system or a production deployment.
-- OpenCV runs on form submission. Blur, brightness, and circular-field checks are configurable heuristics. A textured circle can pass: this is not reliable retinal identity detection or a clinical gradeability assessment. QC resizes large images to `QC_MAX_DIMENSION` before scoring; the independent classifier evaluation does not measure this web intake gate.
-- The file limit is 15 MB; decoded images are limited to `MAX_IMAGE_PIXELS`. JPEG/PNG content is verified rather than trusting MIME headers. These are validation limits, not performance measurements.
-- Health-worker lists poll the server every 15 seconds. Status updates appear on the next successful poll. Failed requests display errors.
-- Routing uses a user-confirmed geocoded village/place, not the health worker centre. The public Nominatim default is for moderate, explicitly triggered searches only: no autocomplete, a one-request-per-second limit, identifying User-Agent, local caching, visible OpenStreetMap attribution, and a configurable provider URL. Do not send patient names or confidential street addresses to the provider. Production-scale deployments should use a managed or self-hosted geocoder. The all-queues-full fallback chooses the smallest pending queue; the default threshold of 10 is not a hard cap.
-- Lesion-aware grading is not active. IDRiD lesion segmentation tooling is optional and no versioned fused grading checkpoint or held-out comparison is installed, so the application does not claim that highlighted lesions calculate the DR grade.
-- The 100-patient simulation uses the same routing function but counts only that worker's simulated queue. Simulated cases cannot fill ordinary-case queues. Clearing simulation removes only that worker's simulated cases and associated events. The button remains available after reload.
-- “Doctor notified in-app” means the case was placed in the assigned doctor's queue. There is no delivery receipt or external messaging service.
-- Consent confirmation and doctor review/referral actions are logged. Older cases without recorded consent show “Not recorded” in reports; no history is backfilled.
-- Report downloads rebuild the PDF with current labels. Previously downloaded copies cannot be changed by the app.
-- `SECRET_KEY` may be supplied through the environment. If absent, the server generates a random key at startup, invalidating prior sessions on restart. Demo credentials are for local use only; no production deployment or security certification is claimed.
-- The separate browser-only studio, capacity calculator, sample evaluation screens, and MATLAB downloads were removed from the application. The old calculation module remains only for its existing unit tests and is not imported by the running app.
-
-## Verification
-
-Use [full verification](docs/QUALITY_GATES.md) for live inference, database and Flutter tests. The commands below cover the web build and focused regression checks. [AUDIT.md](AUDIT.md) records an earlier audit.
+See [docs/QUALITY_GATES.md](docs/QUALITY_GATES.md) and [docs/verification-snapshot.json](docs/verification-snapshot.json) for full CI and local verification commands.
 
 ```powershell
 npm run build
 npm test
 services/backend/.venv/Scripts/python -m unittest tests/image_qc_test.py tests/model_service_test.py
+services/backend/.venv/Scripts/python scripts/verify.py --coverage
+services/backend/.venv/Scripts/python tests/ml_contract.py
+services/ml/.venv/Scripts/python scripts/benchmark_cpu.py
 ```
 
-The focused backend tests verify image-quality regressions and ensure the model bridge rejects missing provenance or fabricated explanations. They do not test clinical accuracy.
+* **Latest recorded verification (`docs/verification-snapshot.json`):** `244` Python tests (`72.89%` branch-aware backend coverage, `6` live MongoDB/GridFS/CPU integrations, `0` skips), `49+` web unit tests, `39` Git-tracked Flutter tests, Lighthouse capture accessibility `100/100`, warmed CPU grading median `0.71 s` (max `1.11 s`).
+* **Bilateral & Browser Checks:** `services/backend/.venv/Scripts/python.exe tests/bilateral_test.py`, `node tests/bilateral-browser.cjs`, `node tests/offline-capture-browser.cjs` (requires Playwright + Microsoft Edge after `npm run build`).
 
-For the current browser checks, build the app and run `node tests/offline-capture-browser.cjs` with Microsoft Edge installed. The script runs on loopback and uses synthetic intake values. [Browser and accessibility commands](docs/QUALITY_GATES.md#reproduce-the-screening-workflow)
+---
 
-Screening support tool. Not a diagnosis. The doctor makes the final decision.
+## Deployment Overview
 
-## ML service and research tooling
+* **Frontend (`vercel.json`):** React/Vite SPA on Vercel (`VITE_API_BASE_URL` pointing to Render).
+* **Backend (`render.yaml`):** Flask + Gunicorn (`--workers 1 --threads 8 --timeout 120`, `RAG_VECTOR_ENABLED="false"` to fit free-tier memory with lexical RAG).
+* **Private ML Service (`deploy_hf.py`):** Packages the verified EfficientNet-B4 checkpoint, calibration JSON, and FastAPI app into a private Hugging Face Docker Space (`uv run deploy_hf.py`).
+* **Database:** MongoDB Atlas + GridFS (`MONGODB_URI`, `PATIENT_DATA_KEY`).
 
-New submissions require the private ML service and a compatible trained checkpoint; otherwise the API returns a clear service-unavailable response. Training tools, setup, immutable runs, resume requirements, and limitations are documented in [services/ml/README.md](services/ml/README.md). Current integration verification is recorded in [AUDIT.md](AUDIT.md).
+---
 
-### Bilateral retinal screening
+## Privacy, Safety and Ethics
 
-In **Health worker → New screening**, select or capture the patient's right (OD) and left (OS) photos. The camera control requests the rear camera on supported mobile browsers. Use a compatible retinal imaging setup. Choose a single eye and document why the other eye is missing when both cannot be captured.
+* **Authentication & RBAC:** `bcrypt` (cost factor 12) password hashing, JWT auth, and server-side `@role_required(...)` guards (Health Worker, Doctor, Admin). No public staff signup; patient access requires single-use email invitation or existing account.
+* **Pseudonymous Images & Encrypted PII:** GridFS stores retinal scans under random case IDs; identifying patient details are encrypted in a separate collection (`services/backend/private_records.py`) and encrypted in the offline IndexedDB queue.
+* **Rate Limiting & Pending Privacy:** Shared MongoDB rate counters (`services/backend/rate_limit.py`) return `HTTP 429` + `Retry-After` on login and high-cost endpoints. Public QR links withhold clinical details, images, and AI grades while `Pending`.
+* **Operational Limits:** OpenCV QC is heuristic (`15 MB` file cap, `QC_MAX_DIMENSION` resize); Nominatim geocoding is for explicit lookups only (`1 req/s`); `100-patient simulation` is isolated per worker; `SECRET_KEY` rotates on restart if unset.
 
-Verify the sides against the capture record. Filename tokens such as OD, OS, right and left are hints. A conflict requires swapping, replacing or recording a reason. Changing images resets confirmation. Verification depends on the operator. No anatomical laterality classifier is installed. The browser compares preview pixels. The backend checks both submitted photos and originals for duplicates before inference. It compares resized pixels in rotated and mirrored orientations and checks for matching image details under geometric alignment. The checks can miss altered copies or flag unusually similar photos. Verify and retake flagged captures.
+---
 
-The multipart endpoint `POST /api/hw/submit` uses `capture_mode=both|right|left`, `eyes_confirmed=true`, and side-prefixed fields such as `right_photo`, `right_image_variant` and `right_original_photo` (when enhanced). Use `missing_eye_reason` for single-eye capture and `laterality_override` for conflicting filenames. Each file is limited to 15 MB. Allow up to 61 MB at the proxy when sending two originals and two enhanced files. Legacy clients can still send the original unlabelled photo contract. These submissions do not establish laterality.
+## Proposed Business Model
 
-Each eye passes QC and inference independently. A failed eye returns its side and prevents submission of the pair. Both eyes share one assignment and one review. The case summary uses the highest predicted grade and its associated confidence, with right first on ties. Either eye can trigger priority. Doctor review requires `eye_grades` for exactly the captured sides and a `doctor_grade` matching their maximum. This aggregation is a project workflow choice requiring clinical evaluation. Existing single-image reports remain readable.
+> [!NOTE]
+> **Proposed, not validated:** The model below is an illustrative concept for future rural screening partnerships. No paying partners, contracts, or revenue exist.
 
-Authenticated images and reviewed QR reports support `eye=right` or `eye=left`. Omit the query parameter for the summary image. The combined PDF includes both captured photographs and per-eye grades.
+* **Concept:** Pay-per-completed-screening **B2B2C** model with primary health clinics, NGOs, and diagnostic chains (illustrative target: clinic intake + specialist review + patient follow-up bundled per completed case, with free-tier/grant-subsidized pilot pricing for public PHCs).
 
-Run `services/backend/.venv/Scripts/python.exe tests/bilateral_test.py` for isolated MongoDB/GridFS tests with mock predictions. After `npm run build`, run `node tests/bilateral-browser.cjs` with Playwright and Edge installed for the mocked intake and review browser test.
+| Illustrative Component | Proposed Role (Not Validated) |
+|---|---|
+| **PHC / NGO Screening Fee** | Per-completed-case platform & triage fee |
+| **Specialist Review Share** | Per-review payout to participating ophthalmologist |
+| **Platform Operations** | Hosting, storage, and QA maintenance margin |
+
+---
+
+## Roadmap
+
+> **Proposed, not committed:** Dates and milestones are illustrative planning stages.
+
+<img src="docs/assets/roadmap-diagram.svg" alt="Proposed Roadmap Timeline" width="100%"/>
+
+<details>
+<summary>View Mermaid source</summary>
+
+```mermaid
+flowchart LR
+    D["1. Discovery (Done in Prototype)<br/>QC, Offline PWA, Grad-CAM, Triage"] --> P["2. Supervised PHC Pilot (Proposed)<br/>Field retakes, 2 GB phone & hospital dir"]
+    P --> C["3. Clinical Validation (Proposed)<br/>Patient-separated prospective cohort"]
+    C --> B["4. First Paying Partner (Proposed)<br/>NGO / diagnostic chain rollout"]
+```
+
+</details>
+
+---
+
+## Team, Contributing and License
+
+* **Team:** **#Arjuna** (`HWA26-4KQ6`) — repository contributors: **Oza Parth Bharat** and **Manav206** (`manavlakhnai`).
+* **Contributing:** Fork or branch from `main`, keep clinical/safety boundaries intact, and run `npm run build`, `npm test`, and `scripts/verify.py` before opening a pull request.
+* **License:** No `LICENSE` file is currently present in this repository (all rights reserved by default until a license is added).
