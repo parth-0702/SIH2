@@ -14,7 +14,20 @@ def project_path(value):
     path = Path(value).expanduser()
     return path if path.is_absolute() else PROJECT_DIR / path
 
-MODEL_PATH = str(project_path(os.getenv("MODEL_PATH", "services/ml/models/robust_efficientnet_b4_dr.pth")))
+BUNDLED_MODEL = BASE_DIR / "models/robust_efficientnet_b4_dr.pth"
+LOCAL_MODEL_SELECTION = BASE_DIR / "models/active-model.txt"
+
+
+def selected_model_path():
+    override = os.getenv("MODEL_PATH")
+    if override:
+        return project_path(override)
+    if LOCAL_MODEL_SELECTION.is_file():
+        return project_path(LOCAL_MODEL_SELECTION.read_text(encoding="utf-8").strip())
+    return BUNDLED_MODEL
+
+
+MODEL_PATH = str(selected_model_path())
 DATA_ROOT = project_path(os.getenv("DATA_ROOT", "data"))
 # Optional trusted TorchScript segmentation models; contract in README.md.
 VESSEL_MODEL_PATH = project_path(os.getenv("VESSEL_MODEL_PATH", "services/ml/models/vessel_segmentation/model.ts"))
