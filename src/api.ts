@@ -389,8 +389,11 @@ export function networkFailureMessage(err: unknown, requestUrl: string): string 
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const token = localStorage.getItem("netra_jwt");
-  const headers: HeadersInit = { "Content-Type": "application/json", ...(init?.headers || {}) };
-  if (token) (headers as Record<string, string>)["Authorization"] = `Bearer ${token}`;
+  const headers = new Headers(init?.headers);
+  if (init?.body != null && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (token) headers.set("Authorization", `Bearer ${token}`);
   const requestUrl = `${BASE}${path}`;
 
   // Draft/RAG can exceed a short timeout; allow callers to override via init.signal.

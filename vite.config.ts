@@ -134,7 +134,15 @@ export default defineConfig(({ mode, command, isPreview }) => {
       'import.meta.env.VITE_LOCAL_DEMO_PASSWORDS': JSON.stringify(localDemoPasswords),
     },
     plugins: [env.NETRA_WAIT_FOR_API === '1' ? waitForBackend : undefined, react(), tailwindcss(), offlineManifest(), offlineDevSnapshot(mode)],
-    server: { fs: { deny: ['.env', '.env.*', '**/.env*', '**/.netra/**', '**/*.{key,crt,pem}', '**/.git/**'] }, host: localDemo || sharedAdminPassword ? '127.0.0.1' : '0.0.0.0', port: 5174, strictPort: true, proxy },
+    server: {
+      // Flutter locks transient build and test files on Windows.
+      watch: { ignored: ['**/patient_app/**'] },
+      fs: { deny: ['.env', '.env.*', '**/.env*', '**/.netra/**', '**/*.{key,crt,pem}', '**/.git/**'] },
+      host: localDemo || sharedAdminPassword ? '127.0.0.1' : '0.0.0.0',
+      port: 5174,
+      strictPort: true,
+      proxy,
+    },
     preview: { proxy },
     build: buildOptions,
   };
