@@ -14,12 +14,38 @@ const {preview}=require('vite');
  const roles=page.locator('#login-role option');
  await page.locator('#login-role').waitFor();
  assert.deepEqual(await roles.evaluateAll(options=>options.map(option=>option.value)),['health_worker','doctor','admin']);
+ await page.setViewportSize({width:360,height:800});
+ const password=page.locator('#password');
+ for(const [lang,show,hide] of [['తెలుగు','పాస్‌వర్డ్ చూపించు','పాస్‌వర్డ్ దాచు'],['हिन्दी','पासवर्ड दिखाएँ','पासवर्ड छिपाएँ'],['English','Show password','Hide password']]){
+   await page.getByRole('button',{name:lang}).click();
+   await page.getByRole('button',{name:show}).click();
+   assert.equal(await password.getAttribute('type'),'text');
+   await page.getByRole('button',{name:hide}).click();
+   assert.equal(await password.getAttribute('type'),'password');
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ }
+ await page.setViewportSize({width:1200,height:900});
+ const demoEnabled=await page.locator('#demo-account-select').count() > 0;
+ await page.goto('http://127.0.0.1:5186/admin',{waitUntil:'domcontentloaded'});
+ await page.waitForURL('**/login?role=admin');
+ assert.equal(await page.locator('#login-role').inputValue(),'admin');
+ assert.equal(await page.locator('#username').inputValue(),demoEnabled?'demo.admin':'');
+ assert.equal(await password.getAttribute('type'),'password');
+ const adminPassword=await password.inputValue();
+ assert.equal(Boolean(adminPassword),demoEnabled);
+ await page.locator('#login-role').selectOption('health_worker');
  if (await page.locator('#demo-account-select').count()) {
+   await page.getByRole('button',{name:'Show password'}).click();
+   await page.locator('#demo-account-select').selectOption('priya.hw');
+   assert.equal(await password.getAttribute('type'),'password');
+   await page.getByRole('button',{name:'Show password'}).click();
    await page.locator('#login-role').selectOption('admin');
+   assert.equal(await password.getAttribute('type'),'password');
    assert.equal(await page.locator('#username').inputValue(),'demo.admin');
    assert.equal(await page.locator('#demo-account-select').inputValue(),'demo.admin');
+   assert.ok(await password.inputValue() === adminPassword);
    if (process.env.NETRA_TEST_ADMIN_PASSWORD) {
-     assert.equal(await page.locator('#password').inputValue(), process.env.NETRA_TEST_ADMIN_PASSWORD);
+     assert.ok(adminPassword === process.env.NETRA_TEST_ADMIN_PASSWORD);
    }
    await page.locator('#login-role').selectOption('health_worker');
    assert.equal(await page.locator('#username').inputValue(),'kishan.hw');
@@ -66,7 +92,7 @@ const {preview}=require('vite');
 
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await page.setViewportSize({width:1280,height:950});
- const record={id:'paired',patient_name:'Test',patient_age:42,patient_place:'Demo',patient_mobile:'1234567890',
+ const record={id:'paired',patient_name:'Test',patient_age:42,diabetes_duration:0,patient_place:'Demo',patient_mobile:'1234567890',
     status:'Pending',submitted_at:new Date().toISOString(),primary_eye:'left',capture_mode:'both',
     ai_grade:3,ai_confidence:.91,model_mode:'trained',explanation_type:'gradcam',
     eyes:{left:{ai_grade:3,ai_confidence:.91,urgent:true},right:{ai_grade:1,ai_confidence:.45,urgent:true,model_calibrated:true,raw_confidence:.85,
@@ -82,6 +108,7 @@ const {preview}=require('vite');
  await page.goto('http://127.0.0.1:5186/doctor?case=paired',{waitUntil:'domcontentloaded'});
  const toggle=page.getByRole('button',{name:/Right eye .*AI 1/});
  await toggle.click();
+ await page.getByText('0 yrs',{exact:true}).waitFor();
  assert.equal(await toggle.getAttribute('aria-pressed'),'true');
  await page.getByText('Uncertain prediction. Review independently.').waitFor();
  await page.getByText('How certain is the model?').click();

@@ -416,7 +416,7 @@ export default function CaseResultCard({
                   </dd>
                 </div>
               )}
-              {c.diabetes_duration ? <div><dt>{isHw ? t.diabetesDuration : 'Diabetes Duration'}</dt><dd>{isHw ? t.yearsShort(c.diabetes_duration) : `${c.diabetes_duration} yrs`}</dd></div> : null}
+              {c.diabetes_duration != null && <div><dt>{isHw ? t.diabetesDuration : 'Diabetes Duration'}</dt><dd>{isHw ? t.yearsShort(c.diabetes_duration) : `${c.diabetes_duration} yrs`}</dd></div>}
               <div>
                 <dt>{isHw ? t.assignedDoctor : 'Assigned Doctor'}</dt>
                 <dd>

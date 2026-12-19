@@ -1,5 +1,7 @@
 # Netra-Screen — Phase 2 Implementation, Logic & Proof Document
 
+> Historical snapshot. Use the [current checklist](PHASE2_REQUIREMENTS.md) and [demo rehearsal](DEMO_REHEARSAL.md) for the presentation. Capture checks now run after photo selection. The live viewfinder described below is no longer available.
+
 **Team:** #Arjuna (`HWA26-4KQ6`)  
 **Scope:** Full breakdown of Phase-2 requirements (**R1–R5 + NFR**, 42 rubric points), implementation logic, created/modified files, verification coverage, remaining field/submission tasks, and measured proof.  
 **Clinical Governance Notice:** *Research and hackathon prototype. Not a clinically validated medical device (`clinicallyValidated: false`). Doctors make all clinical decisions.*

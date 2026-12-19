@@ -14,7 +14,7 @@ const preview = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'previ
       try { if ((await fetch('http://127.0.0.1:5197')).ok) break; } catch {}
       await new Promise(resolve => setTimeout(resolve, 250));
     }
-    browser = await chromium.launch({ channel: 'msedge', headless: true });
+    browser = await chromium.launch({ channel: process.env.NETRA_TEST_BROWSER || 'msedge', headless: true });
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));

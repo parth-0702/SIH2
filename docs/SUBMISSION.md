@@ -6,6 +6,8 @@
 
 ## Local Phase 2 verification
 
+See the [latest rehearsal](DEMO_REHEARSAL.md) for current measurements, the role-by-role sequence and the four partial requirements. The figures below and the sample narration refer to the earlier [verification snapshot](verification-snapshot.json).
+
 [Current checklist and measurements](PHASE2_REQUIREMENTS.md) · [Automated checks](../.github/workflows/verify.yml)
 
 The local Phase 2 run passed 56 web tests, 50 Flutter tests and 255 Python tests, including six live integration checks with zero skips. Branch-aware backend coverage was 73.8%. Use the latest CI run for the submitted revision.

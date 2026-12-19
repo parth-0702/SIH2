@@ -35,7 +35,7 @@ function RequireRole({ role, children }: { role: string; children: React.ReactNo
   const { user, loading, error, retrySession } = useAuth();
   if (loading) return <LogoLoader fullscreen label={t.workspaceLoading} />;
   if (error) return <div className="clinical-workspace session-error"><h1>{t.workspaceError}</h1>{lang === 'en' && <p role="alert">{error}</p>}<button className="button primary" onClick={retrySession}>{t.retry}</button></div>;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <Navigate to={role === 'admin' ? '/login?role=admin' : '/login'} replace />;
   if (user.role !== role) return <Navigate to={homeForRole(user.role)} replace />;
   return <>{children}</>;
 }

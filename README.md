@@ -310,11 +310,11 @@ SIH2/
 .\Team-Demo.cmd
 ```
 
-The first run downloads Python 3.12 and dependencies, seeds **netrascreen_team_demo** on loopback, lists staff usernames and starts the web app, API and CPU model. Open http://127.0.0.1:5174. Use synthetic records only. Stop with Ctrl+C. Run `.\Team-Demo.cmd setup` after dependency changes or an interrupted install.
+The first run downloads Python 3.12 and dependencies, seeds **netrascreen_team_demo** on loopback, lists staff usernames and starts the web app, API and CPU model. Open the printed **Netra-Screen web URL** after all three services start. It defaults to http://127.0.0.1:5174 and selects free ports when another app is running. Offline captures belong to the browser and port where you saved them. Sync them before switching ports. Use synthetic records only. Stop with Ctrl+C. Run `.\Team-Demo.cmd setup` after dependency changes or an interrupted install.
 
 Every teammate can use the **Quick Demo Account** dropdown after running `Team-Demo.cmd` or seeding a local MongoDB database and starting `npm run dev`. It fills the selected username and the locally generated password for health workers, doctors, and administrators. The passwords come from the ignored `.netra/.env`; explicit environment settings take precedence. Each teammate generates their own credentials through the seeder. The seeder leaves existing passwords unchanged, so manually changed passwords may still need to be entered manually. For a separately configured public demo, use the `VITE_DEMO_PASSWORDS` mapping with demo-only credentials.
 
-For teammates using the shared MongoDB development database, set `DEMO_ADMIN_PASSWORD` in the ignored `services/backend/.env` to the shared demo administrator password. Starting the local development server fills both fields when Administrator is selected. Obtain the password through your team's private configuration sharing process.
+For the audit demo, open `/admin` while signed out or choose **Administrator** on the login form. Demo mode fills `demo.admin` and its masked password. Click **Sign in** to see the 100 most recent case events. For a shared development database, set `DEMO_ADMIN_PASSWORD` in the ignored `services/backend/.env` to the shared demo administrator password and restart the development server.
 
 The local start script creates a persistent patient-data key under the ignored `.netra/` directory. A deployed API requires a stable `PATIENT_DATA_KEY` supplied through its secrets settings. For an existing database, follow the [R4.4 migration and verification steps](docs/PATIENT_DATA_STORAGE.md).
 

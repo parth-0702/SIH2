@@ -3,7 +3,7 @@ import { LogoLoader } from '../components/LogoLoader';
 import { LanguageSwitcher } from '../components/AccessibilityBar';
 import { useI18n } from '../i18n/I18nContext';
 import { useState, type FormEvent } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import type { Role } from '../api';
 import { useAuth } from '../auth-context';
 
@@ -84,8 +84,9 @@ export default function Login() {
   const { login } = useAuth();
   const { t, lang } = useI18n();
   const navigate = useNavigate();
-  const [role, setRole] = useState<LoginRole>('health_worker');
-  const firstDemo = demoEnabled ? DEMO_ACCOUNTS.find(a => a.role === 'health_worker') : undefined;
+  const [params] = useSearchParams();
+  const [role, setRole] = useState<LoginRole>(() => params.get('role') === 'admin' ? 'admin' : 'health_worker');
+  const firstDemo = demoEnabled ? DEMO_ACCOUNTS.find(a => a.role === role) : undefined;
   const [username, setUsername] = useState(firstDemo?.username ?? '');
   const [password, setPassword] = useState(firstDemo ? passwordFor(firstDemo) : '');
   const [showPassword, setShowPassword] = useState(false);
@@ -136,6 +137,7 @@ export default function Login() {
               onChange={e => {
                 const newRole = e.target.value as Role;
                 setRole(newRole);
+                setShowPassword(false);
                 setError('');
                 const firstForRole = demoEnabled ? DEMO_ACCOUNTS.find(a => a.role === newRole) : undefined;
                 setUsername(firstForRole?.username ?? '');
@@ -160,6 +162,7 @@ export default function Login() {
                 onChange={e => {
                   const acc = availableDemos.find(a => a.username === e.target.value);
                   const demoPassword = acc && passwordFor(acc);
+                  setShowPassword(false);
                   setUsername(acc?.username ?? '');
                   setPassword(typeof demoPassword === 'string' ? demoPassword : '');
                   setError('');
@@ -187,8 +190,8 @@ export default function Login() {
               placeholder="priya.hw"
             />
           </label>
-          <label className="login-field" htmlFor="password">
-            <span>{t.loginPassword}</span>
+          <div className="login-field">
+            <label htmlFor="password">{t.loginPassword}</label>
             <div className="login-password-wrap">
               <input
                 id="password"
@@ -204,14 +207,14 @@ export default function Login() {
                 type="button"
                 className="login-password-toggle"
                 onClick={() => setShowPassword(v => !v)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-label={showPassword ? t.loginHidePassword : t.loginShowPassword}
                 aria-pressed={showPassword}
                 disabled={busy}
               >
-                {showPassword ? 'Hide' : 'Show'}
+                {showPassword ? t.loginHide : t.loginShow}
               </button>
             </div>
-          </label>
+          </div>
 
           {error && <p className="login-error" role="alert">{error}</p>}
 

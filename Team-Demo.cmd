@@ -9,14 +9,7 @@ set "PYTHON_DOTENV_DISABLED=1"
 set "ENVIRONMENT=development"
 set "LOG_LEVEL=INFO"
 set "HOST=127.0.0.1"
-set "PORT=5001"
 set "NETRA_LOCAL_DEMO_AUTOFILL=1"
-set "NETRA_WAIT_FOR_API=1"
-set "VITE_API_TARGET=http://127.0.0.1:5001"
-set "VITE_API_BASE_URL=http://127.0.0.1:5001"
-set "CORS_ORIGINS=http://127.0.0.1:5174,http://localhost:5174"
-set "PUBLIC_APP_URL=http://127.0.0.1:5174"
-set "ML_SERVICE_URL=http://127.0.0.1:5002"
 set "MODEL_PATH=services/ml/models/robust_efficientnet_b4_dr.pth"
 set "ML_DEVICE=cpu"
 set "NOTIFICATIONS_ENABLED=false"
@@ -43,5 +36,4 @@ echo ready>".team\.venv\ready.flag"
 "%PY%" services\backend\private_records.py --init-local || exit /b 1
 "%PY%" -c "import pymongo, os; pymongo.MongoClient(os.environ['MONGODB_URI'],serverSelectionTimeoutMS=3000).admin.command('ping')" || (echo Start local MongoDB on port %NETRA_DEMO_MONGO_PORT% and try again. & exit /b 1)
 "%PY%" services\backend\seed.py || exit /b 1
-echo Open http://127.0.0.1:5174 after all three services start.
-call node_modules\.bin\concurrently.cmd --kill-others --names ML,API,Web "%PY% -m uvicorn --app-dir services/ml app:app --host 127.0.0.1 --port 5002" "%PY% services/backend/app.py" "node_modules\.bin\vite.cmd --host 127.0.0.1 --port 5174"
+node scripts/dev.mjs --team-demo

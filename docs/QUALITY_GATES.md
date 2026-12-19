@@ -47,6 +47,8 @@ Expect `NETRA_REMINDERS_PASS Android queued [100, 101] and cleared both` in the 
 
 ### First launch
 
+Use the web, API and ML addresses printed by the launcher for all checks and emulator port mappings. The examples use the default ports. If one is occupied, the launcher selects an available port for that service.
+
 On Windows with Git, Node.js 24, uv and a running local MongoDB service, use a fresh project copy with no `node_modules`, `.team`, `.netra` or environment files. Run `Team-Demo.cmd` once. The test used a dedicated database server on a loopback port selected by `NETRA_DEMO_MONGO_PORT` (default 27017). Wait for all three services and verify the web root, `/healthz` on port 5001 and `/health` on port 5002. Sign in separately as worker, doctor and admin using [local credentials](../README.md#demo-credentials). Verify that the web server denies requests for `.netra/.env` and `.netra/patient-data.key`.
 
 

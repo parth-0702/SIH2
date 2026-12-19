@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
-import { devServices } from '../scripts/dev.mjs';
+import { devServices, teamDemoServices } from '../scripts/dev.mjs';
 import { createServer as createHttpServer } from 'node:http';
 import { waitForApi } from '../scripts/api-readiness.ts';
 
@@ -21,6 +21,16 @@ for (const host of ['127.0.0.1', '0.0.0.0']) {
     assert.equal(new URL(api.env.ML_SERVICE_URL).port, ml.env.PORT);
     assert.equal(new URL(web.env.VITE_API_TARGET).port, api.env.PORT);
     assert.equal(web.env.NETRA_WAIT_FOR_API, '1');
+    const demo = await teamDemoServices(taken);
+    const [model, backend, frontend] = demo.services;
+    const webPort = new URL(demo.webUrl).port;
+    assert.equal(new Set([...taken, +model.env.PORT, +backend.env.PORT, +webPort]).size, 6);
+    assert.ok(model.command.endsWith('--port ' + model.env.PORT));
+    assert.ok(frontend.command.endsWith('--port ' + webPort));
+    assert.equal(backend.env.PUBLIC_APP_URL, demo.webUrl);
+    assert.equal(backend.env.CORS_ORIGINS, demo.webUrl + ',http://localhost:' + webPort);
+    assert.equal(backend.env.ML_SERVICE_URL, 'http://127.0.0.1:' + model.env.PORT);
+    assert.equal(frontend.env.VITE_API_BASE_URL, 'http://127.0.0.1:' + backend.env.PORT);
     assert.ok(blockers.every(server => server.listening));
   });
 }

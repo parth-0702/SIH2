@@ -53,8 +53,22 @@ export async function devServices(defaults = [5002, 5001, 5174]) {
   }
 }
 
+// The Windows demo installs both Python services in one environment.
+export async function teamDemoServices(defaults) {
+  const { services, webUrl } = await devServices(defaults);
+  const [ml, api, web] = services;
+  const python = '.team\\.venv\\Scripts\\python.exe';
+  ml.command = python + ' -m uvicorn --app-dir services/ml app:app --host 127.0.0.1 --port ' + ml.env.PORT;
+  api.command = python + ' services/backend/app.py';
+  api.env.PUBLIC_APP_URL = webUrl;
+  api.env.CORS_ORIGINS = webUrl + ',' + webUrl.replace('127.0.0.1', 'localhost');
+  web.command = 'node_modules\\.bin\\vite.cmd --host 127.0.0.1 --port ' + new URL(webUrl).port;
+  web.env.VITE_API_BASE_URL = web.env.VITE_API_TARGET;
+  return { services, webUrl };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { services, webUrl } = await devServices();
+  const { services, webUrl } = await (process.argv.includes('--team-demo') ? teamDemoServices() : devServices());
   console.log('Netra-Screen web URL  ' + webUrl);
   console.log('API ' + services[2].env.VITE_API_TARGET + '   ML ' + services[1].env.ML_SERVICE_URL);
   const { result } = concurrently(services, { killOthersOn: ['failure', 'success'] });

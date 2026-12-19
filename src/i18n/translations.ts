@@ -60,6 +60,10 @@ export interface Translations {
   loginDemoPlaceholder: string;
   loginUsername: string;
   loginPassword: string;
+  loginShow: string;
+  loginHide: string;
+  loginShowPassword: string;
+  loginHidePassword: string;
   loginSubmit: string;
   loginSubmitting: string;
   loginLoadingOverlay: string;
@@ -439,6 +443,10 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     loginDemoPlaceholder: 'Select a demo account…',
     loginUsername: 'Username',
     loginPassword: 'Password',
+    loginShow: 'Show',
+    loginHide: 'Hide',
+    loginShowPassword: 'Show password',
+    loginHidePassword: 'Hide password',
     loginSubmit: 'Sign in',
     loginSubmitting: 'Signing in…',
     loginLoadingOverlay: 'Signing you in…',
@@ -879,6 +887,10 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     loginDemoPlaceholder: 'డెమో ఖాతాను ఎంచుకోండి…',
     loginUsername: 'యూజర్‌నేమ్',
     loginPassword: 'పాస్‌వర్డ్',
+    loginShow: 'చూపించు',
+    loginHide: 'దాచు',
+    loginShowPassword: 'పాస్‌వర్డ్ చూపించు',
+    loginHidePassword: 'పాస్‌వర్డ్ దాచు',
     loginSubmit: 'సైన్ ఇన్',
     loginSubmitting: 'సైన్ ఇన్ అవుతోంది…',
     loginLoadingOverlay: 'మిమ్మల్ని సైన్ ఇన్ చేస్తోంది…',
@@ -1319,6 +1331,10 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     loginDemoPlaceholder: 'एक डेमो खाता चुनें…',
     loginUsername: 'यूज़रनेम',
     loginPassword: 'पासवर्ड',
+    loginShow: 'दिखाएँ',
+    loginHide: 'छिपाएँ',
+    loginShowPassword: 'पासवर्ड दिखाएँ',
+    loginHidePassword: 'पासवर्ड छिपाएँ',
     loginSubmit: 'साइन इन',
     loginSubmitting: 'साइन इन हो रहा है…',
     loginLoadingOverlay: 'साइन इन किया जा रहा है…',
