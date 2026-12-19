@@ -58,9 +58,17 @@ let browser;
     if(!bounds || Math.abs(bounds.x+bounds.width/2-width/2)>2 || Math.abs(bounds.y+bounds.height/2-height/2)>2)
       throw Error('Case detail is off center at '+width+': '+JSON.stringify(bounds));
     if(await panel.evaluate(el=>el.scrollWidth>el.clientWidth+1)) throw Error('Case overflows at '+width);
+    const center = await panel.evaluate(el=>el.getBoundingClientRect().left+el.clientLeft+el.clientWidth/2);
+    for(const selector of ['.modal-img','.case-photo-actions','.result-grade-block','.case-timeline','.modal-actions']){
+      const box=await panel.locator(selector).first().boundingBox();
+      if(!box || Math.abs(box.x+box.width/2-center)>2) throw Error(selector+' off center at '+width);
+    }
     const action=await panel.locator('.case-photo-actions a').boundingBox();
     if(!action || action.height>85) throw Error('Retinal view action stretched at '+width);
     await page.screenshot({path:path.join(out,'case-detail-'+width+'.png')});
+    await panel.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+    await page.screenshot({path:path.join(out,'case-history-'+width+'.png')});
+    await panel.evaluate(el=>{el.scrollTop=0;});
     console.log('Centered case detail',width,height,'button height',action.height);
   }
   await page.getByRole('button',{name:'Show Grad-CAM overlay'}).click();
