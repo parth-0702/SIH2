@@ -45,7 +45,7 @@ export async function devServices(defaults = [5002, 5001, 5174]) {
         env: { PORT: String(api), ML_SERVICE_URL: local(ml) } },
       { name: 'Web', prefixColor: 'green', command: 'npm run web -- --port ' + web,
         // Keep browser requests same-origin and proxy them to this API instance.
-        env: { VITE_API_BASE_URL: '', VITE_API_TARGET: local(api) } },
+        env: { VITE_API_BASE_URL: '', VITE_API_TARGET: local(api), NETRA_WAIT_FOR_API: '1' } },
     ];
     return { services, webUrl: local(web) };
   } finally {

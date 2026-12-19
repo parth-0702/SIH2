@@ -2411,7 +2411,7 @@ def init_app():
 
 
 # Attempt initial index check upon WSGI import
-if os.getenv("MONGODB_URI"):
+if __name__ != "__main__" and os.getenv("MONGODB_URI"):
     try:
         init_app()
     except Exception:

@@ -1,6 +1,7 @@
 import { build, defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { waitForApi } from './scripts/api-readiness';
 
 const buildOptions = { rollupOptions: { output: {
   onlyExplicitManualChunks: true,
@@ -120,11 +121,19 @@ export default defineConfig(({ mode, command, isPreview }) => {
       },
     },
   };
+  const waitForBackend: Plugin = {
+    name: 'wait-for-backend',
+    async configureServer(server) {
+      server.config.logger.info(`Waiting for backend at ${apiTarget}…`);
+      await waitForApi(apiTarget);
+      server.config.logger.info('Backend ready.');
+    },
+  };
   return {
     define: {
       'import.meta.env.VITE_LOCAL_DEMO_PASSWORDS': JSON.stringify(localDemoPasswords),
     },
-    plugins: [react(), tailwindcss(), offlineManifest(), offlineDevSnapshot(mode)],
+    plugins: [env.NETRA_WAIT_FOR_API === '1' ? waitForBackend : undefined, react(), tailwindcss(), offlineManifest(), offlineDevSnapshot(mode)],
     server: { fs: { deny: ['.env', '.env.*', '**/.env*', '**/.netra/**', '**/*.{key,crt,pem}', '**/.git/**'] }, host: localDemo || sharedAdminPassword ? '127.0.0.1' : '0.0.0.0', port: 5174, strictPort: true, proxy },
     preview: { proxy },
     build: buildOptions,
