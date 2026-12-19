@@ -37,6 +37,18 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
   { label: 'Dr. Mohammed Irfan — Nalgonda (District Eye Hospital)', username: 'irfan.doc', role: 'doctor' },
   { label: 'Dr. Kavitha Reddy — Karimnagar (Retina Clinic)', username: 'kavitha.doc', role: 'doctor' },
 ];
+
+function readDemoPasswords(): Record<string, string> {
+  try {
+    const passwords = JSON.parse(import.meta.env.VITE_DEMO_PASSWORDS || '{}');
+    return passwords && typeof passwords === 'object' ? passwords : {};
+  } catch {
+    return {};
+  }
+}
+
+const demoPasswords = readDemoPasswords();
+
 export default function Login() {
   const { login } = useAuth();
   const { t, lang } = useI18n();
@@ -91,6 +103,7 @@ export default function Login() {
               onChange={e => {
                 const newRole = e.target.value as Role;
                 setRole(newRole);
+                setError('');
                 setUsername('');
                 setPassword('');
               }}
@@ -112,11 +125,10 @@ export default function Login() {
                 value={username}
                 onChange={e => {
                   const acc = availableDemos.find(a => a.username === e.target.value);
-                  if (acc) {
-                    setUsername(acc.username);
-                    setPassword('');
-                    setError('');
-                  }
+                  const demoPassword = acc && demoPasswords[acc.username];
+                  setUsername(acc?.username ?? '');
+                  setPassword(typeof demoPassword === 'string' ? demoPassword : '');
+                  setError('');
                 }}
               >
                 <option value="">{t.loginDemoPlaceholder}</option>
