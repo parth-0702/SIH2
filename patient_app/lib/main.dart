@@ -1195,10 +1195,7 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
       if (snapshot.hasError) {
         return PageFrame(
           children: [
-            PageTitle(
-              uiWord(context, 'eyes'),
-              subtitle: uiWord(context, 'eye_review_subtitle'),
-            ),
+            PageTitle(uiWord(context, 'eyes')),
             RetryPanel(
               title: uiWord(context, 'eye_load_failed'),
               error: snapshot.error,
@@ -1210,10 +1207,7 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
       if (!snapshot.hasData) {
         return PageFrame(
           children: [
-            PageTitle(
-              uiWord(context, 'eyes'),
-              subtitle: uiWord(context, 'eye_review_subtitle'),
-            ),
+            PageTitle(uiWord(context, 'eyes')),
             CardBlock(
               tint: mintSurface,
               child: NetraLoader(
@@ -1226,40 +1220,37 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
       }
       return PageFrame(
         children: [
-          PageTitle(
-            uiWord(context, 'eyes'),
-            subtitle: uiWord(context, 'eye_review_subtitle'),
-          ),
+          PageTitle(uiWord(context, 'eyes')),
           if (snapshot.data!.isEmpty)
             CardBlock(child: Text(uiWord(context, 'eye_waiting'))),
           for (final row in snapshot.data!)
             CardBlock(
+              key: ValueKey(row['id']),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Screened ${row['submitted_at'].toString().substring(0, 10)}',
+                    row['status'] == 'Referred'
+                        ? uiWord(context, 'eye_referred')
+                        : uiWord(context, 'eye_reviewed'),
                     style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: navy,
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 4),
                   Text(
-                    'Doctor’s eye check: grade ${row['doctor_grade']}',
-                    style: const TextStyle(fontSize: 20, color: navy),
+                    [
+                      if (DateTime.tryParse('${row['submitted_at']}')
+                          case final date?)
+                        MaterialLocalizations.of(
+                          context,
+                        ).formatMediumDate(date.toLocal()),
+                      if (row['doctor_grade'] != null)
+                        "${uiWord(context, 'eye_doctor_grade')} ${row['doctor_grade']}",
+                    ].join(' · '),
                   ),
-                  if (widget.configRepo?.simplified != true)
-                    Text(
-                      'Computer check: grade ${row['ai_grade']} (not a diagnosis)',
-                    ),
-                  Text('Decision: ${row['status']}'),
-                  if (row['doctor_name'] != null)
-                    Text('Reviewed by: ${row['doctor_name']}'),
-                  if ('${row['doctor_note'] ?? ''}'.isNotEmpty)
-                    Text('Doctor notes: ${row['doctor_note']}'),
-                  if ('${row['referral_note'] ?? ''}'.isNotEmpty)
-                    Text('Referral: ${row['referral_note']}'),
                   if (row['has_walkthrough'] == true &&
                       const {'Reviewed', 'Referred'}.contains(row['status']))
                     Padding(
@@ -1277,102 +1268,160 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
-                  if (row['care_plan']
-                      case final Map<String, dynamic> versioned) ...[
-                    const Divider(height: 28),
-                    Text(
-                      '${uiWord(context, 'doctor_plan')} • ${versioned['version']}',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                  const SizedBox(height: 8),
+                  if (row['doctor_name'] != null ||
+                      row['ai_grade'] != null &&
+                          widget.configRepo?.simplified != true ||
+                      '${row['doctor_note'] ?? ''}'.isNotEmpty ||
+                      '${row['referral_note'] ?? ''}'.isNotEmpty)
+                    _EyeSection(
+                      key: PageStorageKey('${row['id']}-review'),
+                      icon: Icons.notes_outlined,
+                      title: uiWord(context, 'eye_review_details'),
+                      children: [
+                        if ('${row['referral_note'] ?? ''}'.isNotEmpty)
+                          Text("Referral: ${row['referral_note']}"),
+                        if ('${row['doctor_note'] ?? ''}'.isNotEmpty)
+                          Text("Doctor notes: ${row['doctor_note']}"),
+                        if (row['doctor_name'] != null)
+                          Text("Reviewed by: ${row['doctor_name']}"),
+                        if (row['ai_grade'] != null &&
+                            widget.configRepo?.simplified != true)
+                          Text(
+                            "Computer check: grade ${row['ai_grade']} (not a diagnosis)",
+                          ),
+                      ],
                     ),
-                    const Text('Approved by your doctor'),
-                    if ((row['plan_changes'] as List? ?? []).isNotEmpty)
-                      Text(
-                        'Updated since the previous plan: ${(row['plan_changes'] as List).join(', ')}',
-                        style: const TextStyle(
-                          color: navy,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    for (final item
-                        in orderedPlanItems(versioned['plan'] as Map<String, dynamic>))
-                      if (_showPlanItem(item))
-                        Padding(
-                          padding: const EdgeInsets.only(top: 10),
-                          child: Ink(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(13),
-                            decoration: BoxDecoration(
-                              color: pageBackground,
-                              borderRadius: BorderRadius.circular(13),
-                              border: Border.all(color: softBorder),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _planLabel(item.key),
-                                  style: const TextStyle(
-                                    color: blue,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: .4,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                if (item.key == 'nutrition_guidance')
-                                  DoctorPlanTable(
-                                    guidance: patientPlanText(
-                                      item.key,
-                                      item.value,
-                                    ),
-                                  )
-                                else
-                                  Text(
-                                    patientPlanText(item.key, item.value),
-                                    style: const TextStyle(height: 1.4),
-                                  ),
-
-                                if (patientPlanText(item.key, item.value) !=
-                                    _planValue(item.value))
-                                  ExpansionTile(
-                                    tilePadding: EdgeInsets.zero,
-                                    title: const Text(
-                                      'Original doctor wording',
-                                      style: TextStyle(fontSize: 13),
-                                    ),
-                                    children: [
-                                      Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: Text(_planValue(item.value)),
-                                      ),
-                                    ],
-                                  ),
-                              ],
+                  if (row['care_plan']
+                      case final Map<String, dynamic> versioned)
+                    _EyeSection(
+                      key: PageStorageKey('${row['id']}-care'),
+                      icon: Icons.assignment_outlined,
+                      title: uiWord(context, 'doctor_plan'),
+                      children: [
+                        if ((row['plan_changes'] as List? ?? []).isNotEmpty)
+                          Text(
+                            'Updated since the previous plan: ${(row['plan_changes'] as List).join(', ')}',
+                            style: const TextStyle(
+                              color: navy,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
-                        ),
-                    PlanSources(plan: versioned),
-                  ],
-                  const SizedBox(height: 16),
-                  for (final side in _reviewedEyes(row['eye_grades'])) ...[
-                    if (side != null)
-                      Text(
-                        '${side == 'right' ? 'Right' : 'Left'} eye · '
-                        'Doctor grade ${row['eye_grades'][side]}',
-                      ),
-                    _RetinaImage(
-                      key: ValueKey('${row['id']}-$side'),
-                      api: widget.api,
-                      caseId: row['id'] as String,
-                      side: side,
+                        for (final item in orderedPlanItems(
+                          versioned['plan'] as Map<String, dynamic>,
+                        ))
+                          if (_showPlanItem(item))
+                            Padding(
+                              padding: const EdgeInsets.only(top: 10),
+                              child: Ink(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(13),
+                                decoration: BoxDecoration(
+                                  color: pageBackground,
+                                  borderRadius: BorderRadius.circular(13),
+                                  border: Border.all(color: softBorder),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _planLabel(item.key),
+                                      style: const TextStyle(
+                                        color: blue,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: .4,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    if (item.key == 'nutrition_guidance')
+                                      DoctorPlanTable(
+                                        guidance: patientPlanText(
+                                          item.key,
+                                          item.value,
+                                        ),
+                                      )
+                                    else
+                                      Text(
+                                        patientPlanText(item.key, item.value),
+                                        style: const TextStyle(height: 1.4),
+                                      ),
+
+                                    if (patientPlanText(item.key, item.value) !=
+                                        _planValue(item.value))
+                                      ExpansionTile(
+                                        tilePadding: EdgeInsets.zero,
+                                        title: const Text(
+                                          'Original doctor wording',
+                                          style: TextStyle(fontSize: 13),
+                                        ),
+                                        children: [
+                                          Align(
+                                            alignment: Alignment.centerLeft,
+                                            child: Text(_planValue(item.value)),
+                                          ),
+                                        ],
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        PlanSources(plan: versioned),
+                      ],
                     ),
-                  ],
+                  _EyeSection(
+                    key: PageStorageKey('${row['id']}-photos'),
+                    icon: Icons.remove_red_eye_outlined,
+                    title: uiWord(context, 'eye_retinal_photos'),
+                    children: [
+                      for (final side in _reviewedEyes(row['eye_grades'])) ...[
+                        if (side != null)
+                          Text(
+                            '${side == 'right' ? 'Right' : 'Left'} eye · '
+                            'Doctor grade ${row['eye_grades'][side]}',
+                          ),
+                        _RetinaImage(
+                          key: ValueKey('${row['id']}-$side'),
+                          api: widget.api,
+                          caseId: row['id'] as String,
+                          side: side,
+                        ),
+                      ],
+                    ],
+                  ),
                 ],
               ),
             ),
         ],
       );
     },
+  );
+}
+
+class _EyeSection extends StatelessWidget {
+  const _EyeSection({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.children,
+  });
+
+  final IconData icon;
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    key: key,
+    tilePadding: EdgeInsets.zero,
+    leading: Icon(icon),
+    title: Text(title),
+    expandedCrossAxisAlignment: CrossAxisAlignment.start,
+    childrenPadding: const EdgeInsets.only(bottom: 12),
+    children: [
+      for (final child in children)
+        Padding(padding: const EdgeInsets.only(top: 4), child: child),
+    ],
   );
 }
 
