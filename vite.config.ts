@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { waitForApi } from './scripts/api-readiness';
 
+const publicEnv = ['VITE_API_', 'VITE_SUBMISSION_', 'VITE_ENABLE_DEMO_', 'VITE_COMPETITION_'];
 const buildOptions = { rollupOptions: { output: {
   onlyExplicitManualChunks: true,
   manualChunks: { react: ['react', 'react-dom', 'react/jsx-runtime'], three: ['three'], fiber: ['@react-three/fiber'], motion: ['gsap'], router: ['react-router-dom'] },
@@ -34,11 +35,17 @@ function offlineDevSnapshot(mode: string): Plugin {
   return {
     name: 'offline-capture-dev-snapshot',
     configureServer(server) {
+      let revision = 0;
+      let builtRevision = -1;
+      server.watcher.on('all', (_event, file) => {
+        if (/[\\/]src[\\/]|[\\/]shared[\\/]|[\\/]docs[\\/]|index\.html$/i.test(file)) revision++;
+      });
       const files = new Map<string, string | Uint8Array>();
       let building: Promise<void> | undefined;
       async function snapshot() {
+        const started = revision;
         const result = await build({
-          configFile: false,
+          configFile: false, envPrefix: publicEnv,
           root: server.config.root,
           mode,
           publicDir: false,
@@ -54,10 +61,11 @@ function offlineDevSnapshot(mode: string): Plugin {
         if (!shell || typeof manifest !== 'string') throw new Error('Offline capture files were not generated.');
         files.set('/capture-shell.html', shell);
         files.set('/capture-assets.json', JSON.stringify({...JSON.parse(manifest), shell: '/capture-shell.html'}));
+        builtRevision = started;
       }
       server.middlewares.use(async (request, response, next) => {
         const path = (request as typeof request & {url?: string}).url?.split('?')[0] ?? '';
-        if (path === '/capture-assets.json') {
+        if (path === '/capture-assets.json' && revision !== builtRevision) {
           try {
             building ??= snapshot().finally(() => { building = undefined; });
             await building;
@@ -86,21 +94,56 @@ export default defineConfig(({ mode, command, isPreview }) => {
   const backendEnv = loadEnv(mode, 'services/backend', '');
   const databaseUri = backendEnv.MONGODB_URI || env.MONGODB_URI || '';
   const localMongo = /^mongodb:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|\?|$)/i.test(databaseUri);
-  const localApi = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/i
-    .test(env.VITE_API_BASE_URL || apiTarget);
-  const localDevelopment = command === 'serve' && !isPreview && localApi
+  const loopback = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/i;
+  const localApi = loopback.test(apiTarget) && loopback.test(env.VITE_API_BASE_URL || apiTarget);
+  const localDevelopment = command === 'serve' && localApi && !backendEnv.RENDER && !env.RENDER
     && !['production', 'prod'].includes((backendEnv.ENVIRONMENT || env.ENVIRONMENT || '').toLowerCase());
   const localDemo = localDevelopment && localMongo;
   const localCredentials = localDemo ? loadEnv(mode, '.netra', 'DEMO_') : {};
-  const demoPassword = (key: string) => backendEnv[key] || env[key] || localCredentials[key] || '';
-  const sharedAdminPassword = localDevelopment
-    ? backendEnv.DEMO_ADMIN_PASSWORD || env.DEMO_ADMIN_PASSWORD || ''
-    : '';
-  const localDemoPasswords = localDemo ? {
+  // Team-Demo disables dotenv in Python. Match its seeder even if a shared
+  // development database has separately configured role credentials.
+  const demoPassword = (key: string) => localDemo && env.PYTHON_DOTENV_DISABLED === '1'
+    ? localCredentials[key] || ''
+    : backendEnv[key] || env[key] || localCredentials[key] || '';
+  const roles = {
     health_worker: demoPassword('DEMO_WORKER_PASSWORD'),
     doctor: demoPassword('DEMO_DOCTOR_PASSWORD'),
     admin: demoPassword('DEMO_ADMIN_PASSWORD'),
-  } : sharedAdminPassword ? { admin: sharedAdminPassword } : {};
+  };
+  const demoEnv = isPreview ? loadEnv('development', '.', '') : env;
+  let accounts: Record<string, string> = {};
+  try {
+    const parsed = JSON.parse(demoEnv.VITE_DEMO_PASSWORDS || '{}');
+    if (parsed && typeof parsed === 'object') {
+      accounts = Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] =>
+        typeof entry[1] === 'string' && /^[a-z0-9_-]+\.(hw|doc|admin)$/i.test(entry[0])));
+    }
+  } catch { /* Leave manual entry enabled for malformed local settings. */ }
+  if (demoEnv.VITE_DEMO_ADMIN_PASSWORD) accounts['demo.admin'] = demoEnv.VITE_DEMO_ADMIN_PASSWORD;
+  const demoPlugin: Plugin = {
+    name: 'loopback-demo-accounts',
+    configureServer(server) { installAutofill(server.middlewares); },
+    configurePreviewServer(server) { installAutofill(server.middlewares); },
+  };
+  function installAutofill(middlewares: import('vite').Connect.Server) {
+    middlewares.use('/__netra/demo-accounts', (request, res) => {
+      const req = request as typeof request & {
+        headers: Record<string, string | undefined>; method: string; socket: {remoteAddress?: string};
+      };
+      res.setHeader('Cache-Control', 'no-store');
+      const peer = req.socket.remoteAddress;
+      if (!localDevelopment || req.method !== 'GET' || req.headers['x-netra-demo'] !== '1' ||
+          req.headers['sec-fetch-site'] !== 'same-origin' ||
+          !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(peer || '') ||
+          !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(req.headers.host || '')) {
+        res.statusCode = 403;
+        res.end();
+        return;
+      }
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({roles, accounts: localDemo ? {} : accounts}));
+    });
+  }
   const proxy = {
     '/api': {
       target: apiTarget,
@@ -130,15 +173,14 @@ export default defineConfig(({ mode, command, isPreview }) => {
     },
   };
   return {
-    define: {
-      'import.meta.env.VITE_LOCAL_DEMO_PASSWORDS': JSON.stringify(localDemoPasswords),
-    },
-    plugins: [env.NETRA_WAIT_FOR_API === '1' ? waitForBackend : undefined, react(), tailwindcss(), offlineManifest(), offlineDevSnapshot(mode)],
+    envPrefix: publicEnv,
+    optimizeDeps: {entries: ['index.html']},
+    plugins: [demoPlugin, env.NETRA_WAIT_FOR_API === '1' ? waitForBackend : undefined, react(), tailwindcss(), offlineManifest(), offlineDevSnapshot(mode)],
     server: {
       // Flutter locks transient build and test files on Windows.
-      watch: { ignored: ['**/patient_app/**'] },
+      watch: { ignored: ['**/patient_app/**', '**/.team/**', '**/.venv/**', '**/tmp/**', '**/data/**'] },
       fs: { deny: ['.env', '.env.*', '**/.env*', '**/.netra/**', '**/*.{key,crt,pem}', '**/.git/**'] },
-      host: localDemo || sharedAdminPassword ? '127.0.0.1' : '0.0.0.0',
+      host: localDevelopment && (localDemo || Object.values(roles).some(Boolean) || Object.keys(accounts).length) ? '127.0.0.1' : '0.0.0.0',
       port: 5174,
       strictPort: true,
       proxy,

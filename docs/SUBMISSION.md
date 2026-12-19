@@ -6,11 +6,11 @@
 
 ## Local Phase 2 verification
 
-See the [latest rehearsal](DEMO_REHEARSAL.md) for current measurements, the role-by-role sequence and the four partial requirements. The figures below and the sample narration refer to the earlier [verification snapshot](verification-snapshot.json).
+See the [latest rehearsal](DEMO_REHEARSAL.md) for current measurements, the role-by-role sequence and the three partial requirements. The figures below and the sample narration refer to the earlier [verification snapshot](verification-snapshot.json).
 
 [Current checklist and measurements](PHASE2_REQUIREMENTS.md) · [Automated checks](../.github/workflows/verify.yml)
 
-The local Phase 2 run passed 56 web tests, 50 Flutter tests and 255 Python tests, including six live integration checks with zero skips. Branch-aware backend coverage was 73.8%. Use the latest CI run for the submitted revision.
+The latest local Phase 2 run passed 57 web tests, 52 Flutter tests and 259 Python tests, including six live integration checks with zero skips. Branch-aware backend coverage was 74.26%. Use the latest CI run for the submitted revision.
 
 ## What to inspect
 
@@ -32,7 +32,7 @@ The local Phase 2 run passed 56 web tests, 50 Flutter tests and 255 Python tests
 | 55–85 s | Show the result, per-eye Grad-CAM, uncertainty priority, reliability diagram and [APTOS results](MC2_EVALUATION_REPORT.md). | “The held-out APTOS test reached 0.9109 kappa. On a separate IDRiD test, temperature scaling reduced confidence error from 36.52 to 18.47 percent. A doctor reviews the case.” |
 | 85–125 s | Open the assigned doctor’s queue, override one grade, record notes, create the referral and open the slip. Show the grade-based follow-up date and the scheduled reminder dates. | “The override is recorded. The slip names the nearest eye hospital in our directory, and the configured grade template supplies a follow-up date.” |
 | 125–150 s | Sign in as the admin and show the review audit event. Show a wrong-role 403 and the login integration’s 429 assertion. | “The audit view shows the action, case, actor and timestamp. It does not expose the clinical notes.” |
-| 150–180 s | Show the start command, browser accessibility report, coverage summary and CPU benchmark with initialization and grading times shown separately. | “All 255 Python tests passed, including six live integrations. On this computer, model startup took 3.082 seconds. The first grading request took 0.664 seconds and the slowest subsequent request took 0.920 seconds.” |
+| 150–180 s | Show the start command, browser accessibility report, coverage summary and CPU benchmark with initialization and grading times shown separately. | “All 259 Python tests passed, including six live integrations. On this computer, model startup took 3.082 seconds. The first grading request took 0.664 seconds and the slowest subsequent request took 0.920 seconds.” |
 
 The location lookup needs connectivity. For an offline walkthrough after dependency installation, use the [verification runner](../scripts/verify.py). Its integration tests sign a fixed test location and use the real local model and database. The bilateral tests use deterministic substitutes for inference. A simulated queue cannot establish patient impact.
 

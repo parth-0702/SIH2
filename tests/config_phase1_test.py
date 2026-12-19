@@ -21,16 +21,16 @@ class ConfigPhase1Test(unittest.TestCase):
             "schema_version": 1, "monitoring": {"glucose_frequency": {"per_day": 13}}}))
         self.assertEqual(validate_config({"schema_version": 1}), {})
 
-    def test_seed_is_idempotent_and_ensures_usable_defaults(self):
+    def test_seed_is_idempotent_and_never_approves_drafts(self):
         db = mongomock.MongoClient().config_phase1
         init_db(db)
         self.assertEqual(db.care_templates.count_documents({}), 0)
-        self.assertEqual(seed(db, 7), (6, 6))
+        self.assertEqual(seed(db, 7), (6, 0))
         self.assertEqual(seed(db, 7), (0, 0))
-        # Seed JSON starts as drafts, then ensure_usable_defaults promotes each key.
         self.assertEqual(db.care_templates.count_documents({
-            "clinically_validated": True, "status": "active",
+            "clinically_validated": False, "status": "draft", "validated_by": None,
         }), 6)
+        db.care_templates.update_one({"key": "global_default"}, {"$set": {"status": "active"}})
         first = db.care_templates.find_one({"key": "global_default", "status": "active"})
         # Only one active version per key (unique index).
         with self.assertRaises(DuplicateKeyError):

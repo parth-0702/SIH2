@@ -32,7 +32,11 @@ from auth import make_token  # noqa: E402
 from db import init_db, set_test_db  # noqa: E402
 from follow_up import apply_grade_follow_up  # noqa: E402
 from config_resolver import resolve_patient_config  # noqa: E402
-from seed_templates import ensure_usable_defaults, seed  # noqa: E402
+from seed_templates import SEED_SOURCE, seed  # noqa: E402
+
+
+DEMO_ENV = {"ENVIRONMENT": "development", "RENDER": "", "NETRA_DEMO_TEMPLATES": "1",
+            "MONGODB_URI": "mongodb://localhost:27017", "MONGODB_DB_NAME": "netrascreen_team_demo"}
 
 
 class R3R4GapsTest(unittest.TestCase):
@@ -83,17 +87,25 @@ class R3R4GapsTest(unittest.TestCase):
                 detail = self.client.get(path + "/encrypted", headers=headers)
                 self.assertEqual(detail.status_code, 503)
 
-    def test_only_legacy_demo_templates_are_upgraded(self):
+    def test_only_automatic_seed_approvals_are_withdrawn(self):
         seed(self.db)
-        old = self.db.care_templates.find_one({"scope": "grade"})
-        query = {"_id": old["_id"]}
-        self.db.care_templates.update_one(query, {"$set": {"config": {"schema_version": 1}}})
-        with patch.dict(os.environ, {"ENVIRONMENT": "development", "RENDER": ""}):
-            seed(self.db)
-            self.assertEqual(self.db.care_templates.find_one(query)["config"], old["config"])
-            self.db.care_templates.update_one(query, {"$set": {"validated_by": 77, "config": {"schema_version": 1}}})
-            seed(self.db)
-            self.assertNotIn("follow_up", self.db.care_templates.find_one(query)["config"])
+        for grade, reviewer in [(0, 0), (1, 77)]:
+            self.db.care_templates.update_one({"grade": grade}, {"$set": {
+                "config": {"schema_version": 1}, "status": "active", "source": SEED_SOURCE,
+                "validated_by": reviewer, "clinically_validated": True}})
+        self.assertEqual(seed(self.db), (0, 1))
+        self.assertEqual(seed(self.db), (0, 0))
+        self.assertFalse(self.db.care_templates.find_one({"grade": 0})["clinically_validated"])
+        self.assertEqual(self.db.care_templates.find_one({"grade": 1})["validated_by"], 77)
+        self.assertEqual(self.db.config_audit.count_documents({"action": "withdraw_automatic_validation"}), 1)
+
+    @patch.dict(os.environ, DEMO_ENV)
+    def test_demo_intervals_never_reach_production_or_shared_databases(self):
+        seed(self.db)
+        for change in ({"ENVIRONMENT": "production"}, {"RENDER": "true"}, {"NETRA_DEMO_TEMPLATES": ""},
+                       {"MONGODB_URI": "mongodb+srv://example.invalid"}, {"MONGODB_DB_NAME": "other"}):
+            with patch.dict(os.environ, change):
+                self.assertEqual(apply_grade_follow_up(self.db, 2, {}, datetime.datetime.now()), {})
 
     def test_all_api_routes_reject_malformed_requests(self):
         # Exercise Flask routing and the actual shared hook, including blueprints.
@@ -153,9 +165,9 @@ class R3R4GapsTest(unittest.TestCase):
             PrivateRequestFilter().filter(record)
             self.assertNotIn("private123", record.getMessage())
 
+    @patch.dict(os.environ, DEMO_ENV)
     def test_seeded_grade_templates_drive_automatic_follow_up(self):
         seed(self.db)
-        ensure_usable_defaults(self.db)
         now = datetime.datetime(2026, 12, 19, 12, 0, tzinfo=datetime.timezone.utc)
         expected = {0: 365, 1: 180, 2: 90, 3: 30, 4: 7}
         for grade, days in expected.items():
@@ -163,6 +175,7 @@ class R3R4GapsTest(unittest.TestCase):
             self.assertEqual(plan["follow_up_interval"], f"{days} days")
             self.assertEqual(plan["follow_up_date"], (now.date() + datetime.timedelta(days=days)).isoformat())
 
+    @patch.dict(os.environ, DEMO_ENV)
     def test_reviewed_grade_reminders_reach_patient_configuration(self):
         seed(self.db)
         self.db.cases.insert_one({"id": "c1", "patient_id": "p1", "status": "Reviewed",
@@ -175,7 +188,7 @@ class R3R4GapsTest(unittest.TestCase):
         self.assertTrue(config["features"]["reminders"])
         self.assertEqual(config["follow_up"]["reminder_lead_days"], [7, 1])
         self.assertEqual(config["doctor_plan"]["follow_up_date"], plan["follow_up_date"])
-        self.db.care_templates.update_one({"scope": "global"}, {"$set": {"config.features.reminders": False}})
+        self.db.care_templates.update_one({"scope": "global"}, {"$set": {"config.features.reminders": False, "status": "active", "clinically_validated": True, "source": "reviewed fixture"}})
         self.assertFalse(resolve_patient_config("p1", db=self.db)["config"]["features"]["reminders"])
 
     @patch("rate_limit.time", return_value=1_800_000_001)

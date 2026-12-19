@@ -5,6 +5,7 @@ import html
 import logging
 import os
 import smtplib
+import ssl
 import threading
 import time
 import uuid
@@ -244,7 +245,7 @@ def _send_smtp(msg: EmailMessage) -> None:
     cfg = _smtp_settings()
     with smtplib.SMTP(cfg["host"], cfg["port"], timeout=15) as smtp:
         if cfg["use_tls"]:
-            smtp.starttls()
+            smtp.starttls(context=ssl.create_default_context())
         if cfg["user"]:
             smtp.login(cfg["user"], cfg["password"])
         smtp.send_message(msg)

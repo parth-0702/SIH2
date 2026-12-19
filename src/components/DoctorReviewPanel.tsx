@@ -382,7 +382,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
             ))}
           </div>
           {captured.length === 2 && <p>Overall grade for the care plan (higher of both eyes) — {doctorGrade === '' ? 'Grade both eyes first' : doctorGrade}</p>}
-          {templateNotice && <details className="review-note"><summary>About care-plan templates</summary><p>{templateNotice}</p></details>}
+          {templateNotice.startsWith('Demo only') ? <p className="review-note">{templateNotice}</p> : templateNotice && <details className="review-note"><summary>About care-plan templates</summary><p>{templateNotice}</p></details>}
 
           {/* Clinical note */}
           <label className="dash-label">

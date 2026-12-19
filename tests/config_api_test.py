@@ -45,6 +45,34 @@ class ConfigApiTest(unittest.TestCase):
     def tearDown(self):
         set_test_db(None)
 
+    def test_admin_operations_are_limited_to_staff_and_routing(self):
+        from routing import nearest_referral_facility, referral_directory
+        self.db.users.insert_one({"id": 7, "role": "admin", "username": "admin"})
+        admin = {"Authorization": f"Bearer {make_token(7, 'admin')}"}
+        path = "/api/admin/operations"
+        route = "/api/admin/referrals"
+        for headers in (self.patient, self.doctor, self.worker):
+            self.assertEqual(self.client.get(path, headers=headers).status_code, 403)
+            self.assertEqual(self.client.post(route, json={}, headers=headers).status_code, 403)
+        data = self.client.get(path, headers=admin).json
+        self.assertEqual({staff["id"] for staff in data["staff"]}, {1, 3, 5})
+        self.assertNotIn("p@example.com", str(data))
+        site = data["facilities"][0]
+        case = {"patient_latitude": site["latitude"], "patient_longitude": site["longitude"]}
+        for bad in ({"osm": site["osm"], "active": "false"}, {"osm": "unknown", "active": True}):
+            self.assertEqual(self.client.post(route, headers=admin, json=bad).status_code, 400)
+        for active in (False, True):
+            self.assertEqual(self.client.post(route, headers=admin,
+                json={"osm": site["osm"], "active": active}).status_code, 200)
+            nearest = nearest_referral_facility(case, referral_directory(self.db))
+            self.assertEqual(nearest["facility"] == site["name"], active)
+        for staff_id in (2, 7, 1):
+            response = self.client.post(f"/api/admin/staff/{staff_id}/sign-out", headers=admin, json={})
+            self.assertEqual(response.status_code, 200 if staff_id == 1 else 404)
+        self.assertEqual(self.client.get("/api/me", headers=self.doctor).status_code, 401)
+        self.assertEqual(self.client.get("/api/me", headers=self.worker).status_code, 200)
+        self.assertEqual(self.db.config_audit.count_documents({"actor_id": 7}), 3)
+
     def test_admin_http_surface_removed(self):
         for path in (
             "/api/v1/admin/templates",
@@ -54,11 +82,17 @@ class ConfigApiTest(unittest.TestCase):
         ):
             self.assertEqual(self.client.get(path, headers=self.doctor).status_code, 404)
 
-    def test_seed_makes_templates_usable_without_admin(self):
-        created, promoted = seed_care_defaults(self.db, actor_id=0)
-        self.assertGreaterEqual(created + promoted, 1)
+    def test_seed_does_not_claim_clinical_approval(self):
+        created, corrected = seed_care_defaults(self.db, actor_id=0)
+        self.assertGreaterEqual(created + corrected, 1)
         preview = self.client.get("/api/v1/doctor/templates/preview?grade=2", headers=self.doctor)
         self.assertEqual(preview.status_code, 200, preview.json)
+        self.assertFalse(preview.json["clinically_validated"])
+        self.assertIsNone(preview.json["template"])
+        self.db.care_templates.update_one({"key": "grade_2_default"}, {"$set": {
+            "status": "active", "clinically_validated": True, "validated_by": 1, "source": "reviewed fixture"}})
+        seed_care_defaults(self.db)
+        preview = self.client.get("/api/v1/doctor/templates/preview?grade=2", headers=self.doctor)
         self.assertTrue(preview.json["clinically_validated"])
         self.assertIsNone(preview.json["notice"])
         self.assertEqual(preview.json["template"]["key"], "grade_2_default")

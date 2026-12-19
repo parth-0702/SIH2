@@ -19,6 +19,12 @@ function handleExpiredSession(status: number, path: string, token: string | null
 
 export type Role = "health_worker" | "doctor" | "admin";
 
+export type AdminOperations = {
+  staff: { id: number; name: string; username: string; role: "health_worker" | "doctor" }[];
+  facilities: { osm: string; name: string; area: string; active: boolean }[];
+  templates: { approved: number; total: number; demo: boolean };
+};
+
 export type AuditEvent = {
   case_id: string;
   actor_id: number | null;
@@ -539,6 +545,13 @@ export function apiMediaUrl(path: string | null | undefined): string {
 
 export const api = {
   admin: {
+    operations: () => req<AdminOperations>("/admin/operations"),
+    signOutStaff: (id: number) => req<{ok: boolean}>(`/admin/staff/${id}/sign-out`, {
+      method: "POST", body: "{}",
+    }),
+    setRouting: (osm: string, active: boolean) => req<{ok: boolean}>("/admin/referrals", {
+      method: "POST", body: JSON.stringify({osm, active}),
+    }),
     audit: () => req<{ events: AuditEvent[] }>("/admin/audit"),
   },
   login: (username: string, password: string, role: Role) =>

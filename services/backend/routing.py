@@ -47,6 +47,14 @@ EYE_HOSPITALS = json.loads((Path(__file__).parent / "seed" / "eye_hospitals.json
                            .read_text(encoding="utf-8"))["facilities"]
 
 
+def referral_directory(database):
+    """Excluded facilities stay off the routing list until explicitly restored."""
+    settings = database.referral_settings
+    exclusions = {doc["_id"] for doc in settings.find({"excluded": True}, {"_id": 1})}
+    return [dict(site, active=site.get("active", True) and site["osm"] not in exclusions)
+            for site in EYE_HOSPITALS]
+
+
 def nearest_referral_facility(case, hospitals=None):
     """Rank the local eye-hospital directory without sharing a patient's location."""
     lat, lon = case.get("patient_latitude"), case.get("patient_longitude")

@@ -40,12 +40,13 @@ from config import (
     PUBLIC_REPORT_BASE_URL, MODEL_MIN_CONFIDENCE, TRANSFER_REASON_TYPES,
 )
 from db import init_db, get_db, ping_db, doc_to_dict
+from template_policy import approved, demo_enabled
 from auth import make_token, role_required
 from request_validation import RequestJSONProvider, validate_request
 from case_identity import REFERENCE, FIELDS as IDENTITY_FIELDS, legacy_identity, read_identity, reference_filter, replace_identity, with_identity, write_identity
 from private_records import PrivateDataUnavailable, check_key, email_lookup_key, init_local_key
 from rate_limit import rate_limit
-from routing import assign_doctor, build_forward_options, pending_case_count, haversine_km, nearest_referral_facility
+from routing import assign_doctor, build_forward_options, pending_case_count, haversine_km, nearest_referral_facility, referral_directory, EYE_HOSPITALS
 from follow_up import apply_grade_follow_up
 from transfers import (
     compute_expires_at, expire_overdue_transfers, is_transfer_urgent,
@@ -585,6 +586,53 @@ def admin_audit():
     projection = {"_id": 0, "case_id": 1, "actor_id": 1, "event_type": 1, "created_at": 1}
     cursor = get_db().case_events.find({}, projection).sort("created_at", -1).limit(100)
     return jsonify(events=list(cursor))
+
+
+@app.get("/api/admin/operations")
+@role_required("admin", limit=30)
+def admin_operations():
+    db = get_db()
+    staff = db.users.find({"role": {"$in": ["doctor", "health_worker"]}},
+                          {"_id": 0, "id": 1, "role": 1, "name": 1, "username": 1}).sort("name", 1)
+    templates = list(db.care_templates.find({"status": {"$in": ["draft", "active"]}}))
+    return jsonify(staff=list(staff), facilities=referral_directory(db),
+                   templates={"approved": sum(approved(t) for t in templates),
+                              "total": len(templates), "demo": demo_enabled()})
+
+
+def _admin_change(db, action, target):
+    db.config_audit.insert_one({"actor_id": g.user["id"], "action": action,
+                                "target_id": str(target),
+                                "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat()})
+
+
+@app.post("/api/admin/staff/<int:user_id>/sign-out")
+@role_required("admin", limit=15)
+def admin_end_sessions(user_id):
+    if not request.is_json:
+        return jsonify(error="JSON required."), 415
+    db = get_db()
+    result = db.users.update_one({"id": user_id, "role": {"$in": ["doctor", "health_worker"]}},
+                                 {"$inc": {"session_version": 1}})
+    if not result.matched_count:
+        return jsonify(error="Staff account not found."), 404
+    _admin_change(db, "staff_sign_out", user_id)
+    return jsonify(ok=True)
+
+
+@app.post("/api/admin/referrals")
+@role_required("admin", limit=15)
+def admin_referrals():
+    data = request.get_json(silent=True)
+    if (not isinstance(data, dict) or type(data.get("active")) is not bool
+            or data.get("osm") not in [site["osm"] for site in EYE_HOSPITALS]):
+        return jsonify(error="Select a directory entry and a routing status."), 400
+    db = get_db()
+    db.referral_settings.update_one({"_id": data["osm"]}, {"$set": {
+        "excluded": not data["active"], "actor_id": g.user["id"],
+        "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat()}}, upsert=True)
+    _admin_change(db, "routing_enabled" if data["active"] else "routing_disabled", data["osm"])
+    return jsonify(ok=True)
 
 
 @app.route("/api/logout", methods=["POST"])
@@ -2124,7 +2172,7 @@ def doc_review(case_id):
     reviewed_at = datetime.datetime.now(datetime.timezone.utc)
     now_iso = reviewed_at.isoformat()
     care_plan = apply_grade_follow_up(db, doctor_grade, care_plan, reviewed_at)
-    referral = nearest_referral_facility(case) if action == "refer" else None
+    referral = nearest_referral_facility(case, referral_directory(db)) if action == "refer" else None
 
     update = db.cases.update_one(
         {"id": case_id, "assigned_doctor_id": g.user["id"]},
@@ -2409,11 +2457,11 @@ def init_app():
         logger.info("Application startup and database index verification successful.")
         try:
             from seed_templates import seed as seed_care_defaults
-            created, promoted = seed_care_defaults(get_db())
-            if created or promoted:
+            created, corrected = seed_care_defaults(get_db())
+            if created or corrected:
                 logger.info(
-                    "Care defaults seed: %s new drafts, %s usable promotions (catalog upserted).",
-                    created, promoted,
+                    "Care defaults seed: %s new drafts, %s automatic approvals withdrawn (catalog upserted).",
+                    created, corrected,
                 )
         except Exception as seed_exc:
             logger.warning("Care template/catalog seed skipped: %s", type(seed_exc).__name__)

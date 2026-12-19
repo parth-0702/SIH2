@@ -2,6 +2,15 @@ const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const {preview}=require('vite');
 (async()=>{
+ const {randomUUID}=require('node:crypto');
+ process.env.DEMO_WORKER_PASSWORD=randomUUID();
+ process.env.DEMO_DOCTOR_PASSWORD=randomUUID();
+ process.env.DEMO_ADMIN_PASSWORD=process.env.NETRA_TEST_ADMIN_PASSWORD || randomUUID();
+ process.env.VITE_API_BASE_URL='';
+ process.env.VITE_API_TARGET='http://127.0.0.1:5001';
+ process.env.ENVIRONMENT='development';
+ process.env.MONGODB_URI='mongodb://127.0.0.1:27017/';
+ process.env.PYTHON_DOTENV_DISABLED='1';
  const server=await preview({preview:{host:'127.0.0.1',port:5186,strictPort:true}});
 
  let browser;
@@ -11,6 +20,9 @@ const {preview}=require('vite');
  page.setDefaultTimeout(15000);
  const errors=[]; page.on('pageerror',err=>errors.push(err.message));
  await page.goto('http://127.0.0.1:5186/login',{waitUntil:'domcontentloaded'});
+ const blocked=await page.request.get('http://127.0.0.1:5186/__netra/demo-accounts');
+ assert.equal(blocked.status(),403);
+ assert.equal(blocked.headers()['cache-control'],'no-store');
  const roles=page.locator('#login-role option');
  await page.locator('#login-role').waitFor();
  assert.deepEqual(await roles.evaluateAll(options=>options.map(option=>option.value)),['health_worker','doctor','admin']);
@@ -31,10 +43,19 @@ const {preview}=require('vite');
  assert.equal(await page.locator('#login-role').inputValue(),'admin');
  assert.equal(await page.locator('#username').inputValue(),demoEnabled?'demo.admin':'');
  assert.equal(await password.getAttribute('type'),'password');
+ if (demoEnabled) await page.waitForFunction(()=>document.querySelector('#password').value.length>0);
  const adminPassword=await password.inputValue();
  assert.equal(Boolean(adminPassword),demoEnabled);
  await page.locator('#login-role').selectOption('health_worker');
  if (await page.locator('#demo-account-select').count()) {
+   for (const [role, expected] of [['admin',process.env.DEMO_ADMIN_PASSWORD],['doctor',process.env.DEMO_DOCTOR_PASSWORD],['health_worker',process.env.DEMO_WORKER_PASSWORD]]) {
+     await page.locator('#login-role').selectOption(role);
+     for(const account of await page.locator('#demo-account-select option').evaluateAll(opts=>opts.map(o=>o.value).filter(Boolean))) {
+       await page.locator('#demo-account-select').selectOption(account);
+       assert.equal(await page.locator('#username').inputValue(),account);
+       assert.ok(await password.inputValue() === expected, 'Incorrect autofill for '+account);
+     }
+   }
    await page.getByRole('button',{name:'Show password'}).click();
    await page.locator('#demo-account-select').selectOption('priya.hw');
    assert.equal(await password.getAttribute('type'),'password');

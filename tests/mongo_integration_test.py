@@ -271,7 +271,7 @@ class TestMongoIntegration(unittest.TestCase):
 
         self.test_db.care_templates.insert_one({
             "scope": "grade", "grade": 2, "status": "active", "clinically_validated": True,
-            "config": {"follow_up": {"interval_days": 14}},
+            "source": "integration fixture", "config": {"schema_version": 1, "follow_up": {"interval_days": 14}},
         })
         # Use a test-only interval for the approved grade template.
         rev_res = self.client.post(

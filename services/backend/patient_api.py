@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import smtplib
+import ssl
 import uuid
 from email.message import EmailMessage
 from urllib.error import HTTPError, URLError
@@ -178,7 +179,7 @@ def _send_mail(email, raw, kind):
     try:
         port = int(os.getenv("SMTP_PORT", "587"))
         with smtplib.SMTP(host, port, timeout=10) as smtp:
-            smtp.starttls()
+            smtp.starttls(context=ssl.create_default_context())
             if username:
                 smtp.login(username, password)
             smtp.send_message(msg)

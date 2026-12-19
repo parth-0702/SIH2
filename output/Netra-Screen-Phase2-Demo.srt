@@ -1,0 +1,71 @@
+1
+00:00:00,000 --> 00:00:10,000
+Netra-Screen connects a health worker, a reviewing doctor and an administrator. We’ll follow one synthetic case through the system.
+
+2
+00:00:10,000 --> 00:00:20,000
+The worker opens the capture guide and downloads the offline files before leaving the network. These screens show the mobile layout.
+
+3
+00:00:20,000 --> 00:00:30,000
+With the browser offline, the worker generates an identifier and enters the patient’s age, diabetes duration and village.
+
+4
+00:00:30,000 --> 00:00:40,000
+A dark sample triggers a warning after selection. The worker replaces the image and checks the quality feedback again.
+
+5
+00:00:40,000 --> 00:00:50,000
+Each eye has its own photo. All twenty degraded copies failed quality checks. We still need field retakes.
+
+6
+00:00:50,000 --> 00:01:00,000
+The capture stays in the queue after an offline reload. When connectivity returns, the app syncs the case once.
+
+7
+00:01:00,000 --> 00:01:10,000
+The model flags uncertainty in the right eye. The health worker can see that the case needs a doctor’s attention.
+
+8
+00:01:10,000 --> 00:01:20,000
+The assigned doctor already had the queue open. The new case appeared automatically, without a manual refresh.
+
+9
+00:01:20,000 --> 00:01:30,000
+The doctor opens the matching record and can compare each original image with its model output before making a decision.
+
+10
+00:01:30,000 --> 00:01:40,000
+The overlay highlights regions that influenced the prediction. It does not establish the location of a lesion.
+
+11
+00:01:40,000 --> 00:01:50,000
+The model matched the exact grade on forty-one of the evaluated images. Two were excluded. Doctor review remains essential.
+
+12
+00:01:50,000 --> 00:02:00,000
+For this example, the reviewer changes the right eye grade and records the left eye separately. The system logs the change.
+
+13
+00:02:00,000 --> 00:02:10,000
+The reviewer chooses referral and enters a reason. The application saves the decision with the reviewed grades.
+
+14
+00:02:10,000 --> 00:02:20,000
+The saved review shows a follow-up interval and two reminder dates. These example intervals have no clinical approval.
+
+15
+00:02:20,000 --> 00:02:30,000
+We downloaded the report and referral slip. The nearest included hospital appears on the slip. Call to confirm availability.
+
+16
+00:02:30,000 --> 00:02:40,000
+The administrator filters for grade changes. Each event shows a case identifier, an actor and a timestamp. Clinical notes stay private.
+
+17
+00:02:40,000 --> 00:02:50,000
+An administrator can end a staff member’s sessions. The access list contains doctors and health workers, with patient accounts excluded.
+
+18
+00:02:50,000 --> 00:03:00,000
+Administrators can exclude hospitals from future referrals and restore them later. That completes our demonstration.

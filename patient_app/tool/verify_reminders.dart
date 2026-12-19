@@ -25,4 +25,20 @@ Future<void> main() async {
   await rescheduleConfigReminders({'features': {'reminders': false}});
   if ((await pending()).isNotEmpty) throw StateError('Stale reminders');
   debugPrint('NETRA_REMINDERS_PASS Android queued $scheduled and cleared both');
+  // Use the same notification channel and inexact alarm as follow-up reminders.
+  await ReminderService.instance.schedule(
+    110, DateTime.now().add(const Duration(seconds: 15)),
+  );
+  try {
+    for (var attempt = 0; attempt < 90; attempt++) {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if ((await plugin.getActiveNotifications()).any((item) => item.id == 110)) {
+        debugPrint('NETRA_DELIVERY_PASS Android posted reminder 110');
+        return;
+      }
+    }
+    throw StateError('Android did not post the inexact alarm within 180 seconds');
+  } finally {
+    await ReminderService.instance.cancel(110);
+  }
 }

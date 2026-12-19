@@ -42,7 +42,8 @@ def main():
         pred = item["prediction"]
         if pred["confidence"] >= .6 or pred["predictedClass"] >= 3:
             continue
-        photo = (root/item["image"]).read_bytes()
+        base = Path(os.environ.get("IDRID_DATASET_ROOT") or root) if item["image"].startswith("1. Original Images") else root
+        photo = (base/item["image"]).read_bytes()
         def replay(data):
             assert hashlib.sha256(data).hexdigest() == item["sha256"]
             return _validate_prediction(pred)

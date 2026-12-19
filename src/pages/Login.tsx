@@ -2,9 +2,9 @@ import { Brand } from '../components/Brand';
 import { LogoLoader } from '../components/LogoLoader';
 import { LanguageSwitcher } from '../components/AccessibilityBar';
 import { useI18n } from '../i18n/I18nContext';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
-import type { Role } from '../api';
+import { BASE, type Role } from '../api';
 import { useAuth } from '../auth-context';
 
 type LoginRole = Role;
@@ -40,42 +40,10 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
   { label: 'Dr. Kavitha Reddy — Karimnagar (Retina Clinic)', username: 'kavitha.doc', role: 'doctor' },
 ];
 
-function readDemoPasswords(): Record<string, string> {
-  try {
-    const passwords = JSON.parse(import.meta.env.VITE_DEMO_PASSWORDS || '{}');
-    return passwords && typeof passwords === 'object' ? passwords : {};
-  } catch {
-    return {};
-  }
-}
-
-const DEFAULT_DEMO_PASSWORDS: Record<string, string> = {
-  'demo.admin': 'Netra@Admin1',
-  'kishan.hw': 'Netra@HWGuj1',
-  'nisha.hw': 'Netra@HWGuj2',
-  'priya.hw': 'Netra@HW1',
-  'ravi.hw': 'Netra@HW2',
-  'meena.hw': 'Netra@HW3',
-  'bhavik.doc': 'Netra@DocGuj3',
-  'rajesh.doc': 'Netra@DocGuj1',
-  'meera.doc': 'Netra@DocGuj2',
-  'anita.doc': 'Netra@DocGuj4',
-  'hiren.doc': 'Netra@DocGuj5',
-  'vikram.doc': 'Netra@DocMum',
-  'pooja.doc': 'Netra@DocJai',
-  'arjun.doc': 'Netra@Doc1',
-  'sunita.doc': 'Netra@Doc2',
-  'irfan.doc': 'Netra@Doc3',
-  'kavitha.doc': 'Netra@Doc4',
-};
-
-const demoPasswords = readDemoPasswords();
-if (import.meta.env.VITE_DEMO_ADMIN_PASSWORD) {
-  demoPasswords['demo.admin'] = import.meta.env.VITE_DEMO_ADMIN_PASSWORD;
-}
-const localDemoPasswords = import.meta.env.VITE_LOCAL_DEMO_PASSWORDS || {};
-function passwordFor(account: DemoAccount): string {
-  return localDemoPasswords[account.role] || demoPasswords[account.username] || DEFAULT_DEMO_PASSWORDS[account.username] || '';
+// Only a loopback demo server can supply passwords. Never persist them in the app.
+type DemoPasswords = { roles?: Partial<Record<Role, string>>; accounts?: Record<string, string> };
+function passwordFor(account: DemoAccount, passwords: DemoPasswords) {
+  return passwords.roles?.[account.role] || passwords.accounts?.[account.username] || '';
 }
 const demoEnabled = import.meta.env.VITE_ENABLE_DEMO_AUTOFILL === 'true' ||
   import.meta.env.VITE_COMPETITION_MODE === 'true' || import.meta.env.DEV;
@@ -88,7 +56,22 @@ export default function Login() {
   const [role, setRole] = useState<LoginRole>(() => params.get('role') === 'admin' ? 'admin' : 'health_worker');
   const firstDemo = demoEnabled ? DEMO_ACCOUNTS.find(a => a.role === role) : undefined;
   const [username, setUsername] = useState(firstDemo?.username ?? '');
-  const [password, setPassword] = useState(firstDemo ? passwordFor(firstDemo) : '');
+  const [passwords, setPasswords] = useState<DemoPasswords>({});
+  const [manualPassword, setManualPassword] = useState<string>();
+  const [demoAccount, setDemoAccount] = useState(firstDemo);
+  const password = manualPassword ?? (demoAccount ? passwordFor(demoAccount, passwords) : '');
+  useEffect(() => {
+    const loopback = ['localhost', '127.0.0.1', '[::1]'];
+    if (!demoEnabled || !loopback.includes(location.hostname) ||
+        !loopback.includes(new URL(BASE, location.href).hostname)) return;
+    const controller = new AbortController();
+    fetch('/__netra/demo-accounts', {signal: controller.signal, cache: 'no-store', headers: {'X-Netra-Demo': '1'}})
+      .then(response => response.ok && response.headers.get('content-type')?.includes('application/json')
+        ? response.json() : {})
+      .then(data => { if (!controller.signal.aborted && data) setPasswords(data); })
+      .catch(() => { /* Manual sign-in stays available. */ });
+    return () => controller.abort();
+  }, []);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -141,7 +124,8 @@ export default function Login() {
                 setError('');
                 const firstForRole = demoEnabled ? DEMO_ACCOUNTS.find(a => a.role === newRole) : undefined;
                 setUsername(firstForRole?.username ?? '');
-                setPassword(firstForRole ? passwordFor(firstForRole) : '');
+                setDemoAccount(firstForRole);
+                setManualPassword(undefined);
               }}
               disabled={busy}
             >
@@ -161,10 +145,10 @@ export default function Login() {
                 value={username}
                 onChange={e => {
                   const acc = availableDemos.find(a => a.username === e.target.value);
-                  const demoPassword = acc && passwordFor(acc);
+                  setDemoAccount(acc);
                   setShowPassword(false);
                   setUsername(acc?.username ?? '');
-                  setPassword(typeof demoPassword === 'string' ? demoPassword : '');
+                  setManualPassword(undefined);
                   setError('');
                 }}
               >
@@ -184,7 +168,7 @@ export default function Login() {
               type="text"
               autoComplete="username"
               value={username}
-              onChange={e => setUsername(e.target.value)}
+              onChange={e => { setUsername(e.target.value); setDemoAccount(undefined); setShowPassword(false); }}
               required
               disabled={busy}
               placeholder="priya.hw"
@@ -198,7 +182,7 @@ export default function Login() {
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="current-password"
                 value={password}
-                onChange={e => setPassword(e.target.value)}
+                onChange={e => setManualPassword(e.target.value)}
                 required
                 disabled={busy}
                 placeholder="••••••••"

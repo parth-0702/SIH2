@@ -7,6 +7,7 @@ from flask import Blueprint, g, jsonify, make_response, request
 
 from auth import role_required
 from config_resolver import resolve_patient_config
+from template_policy import grade_settings
 from db import doc_to_dict, get_db
 from patient_api import patient_entry_summary
 
@@ -131,11 +132,10 @@ def doctor_template_preview():
     if grade not in range(5):
         return _error("grade must be 0-4", 422)
     db = get_db()
-    # Only active + clinically validated templates may prefill the doctor form.
-    # Unvalidated actives (ops mistake) and draft seeds must not look like usable content.
-    template = db.care_templates.find_one({
-        "scope": "grade", "grade": grade, "status": "active", "clinically_validated": True,
-    })
+    template = grade_settings(db, grade)
+    if template and template.get("demo_only"):
+        return jsonify(template=None, clinically_validated=False,
+                       notice="Demo only. Example follow-up intervals have no clinical approval.")
     if template:
         return jsonify({
             "template": doc_to_dict(template),

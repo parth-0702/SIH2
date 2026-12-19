@@ -332,8 +332,8 @@ def seed():
 
     try:
         from seed_templates import seed as seed_care_defaults
-        drafts, promoted = seed_care_defaults(db)
-        print(f"  Care defaults: {drafts} new drafts, {promoted} usable promotions")
+        drafts, corrected = seed_care_defaults(db)
+        print(f"  Care defaults: {drafts} new drafts, {corrected} automatic approvals withdrawn")
     except Exception as exc:  # noqa: BLE001
         print(f"  Care defaults seed skipped: {type(exc).__name__}")
 

@@ -9,6 +9,7 @@ import hashlib
 import json
 
 from config_schema import validate_config
+from template_policy import approved, grade_settings
 from db import get_db
 from exercise_videos import videos_for_activities
 
@@ -42,14 +43,8 @@ def _merge(target, overlay):
             target[key] = copy.deepcopy(value)
 
 
-def _usable(template):
-    return bool(template and template.get("status") == "active" and
-                template.get("clinically_validated") is True and
-                not validate_config(template.get("config")))
-
-
 def resolve_documents(case=None, profile=None, global_template=None, grade_template=None,
-                      profile_template=None, care_plan=None):
+                      profile_template=None, care_plan=None, demo_schedule=None):
     """Resolve fetched documents. Explicit false safety flags veto permissive flags.
 
     Fallback is a default, not a veto: otherwise its locked exercise flag would
@@ -63,15 +58,19 @@ def resolve_documents(case=None, profile=None, global_template=None, grade_templ
     layers = (("global_template", global_template), ("grade_template", grade_template),
               ("profile_template", profile_template))
     for name, template in layers:
-        if not _usable(template):
+        example = name == "grade_template" and demo_schedule is not None and template is None
+        if example:
+            template = demo_schedule
+            name = "demo_schedule"
+        elif not approved(template):
             continue
         # Templates may shape navigation and deny features, but clinical advice
         # is only published after a doctor confirms it in the care plan.
         incoming = {key: value for key, value in template["config"].items()
-                    if key in ("schema_version", "features", "ui")}
+                    if not example and key in ("schema_version", "features", "ui")}
         # Only reminder offsets may flow from a grade template. The date must
         # already exist on a finalized plan for the doctor's current grade.
-        if (name == "grade_template" and case and care_plan
+        if (name in ("grade_template", "demo_schedule") and case and care_plan
                 and case.get("status") in ("Reviewed", "Referred")
                 and care_plan.get("status") not in ("draft", "pending")
                 and care_plan.get("plan", {}).get("follow_up_date")
@@ -167,10 +166,12 @@ def resolve_patient_config(patient_id, case=None, db=None):
     if plan and plan.get("status") in ("draft", "pending"):
         plan = None
     grade = case.get("doctor_grade") if case else None
-    grade_template = database.care_templates.find_one({"scope": "grade", "grade": grade,
-        "status": "active"}) if type(grade) is int and 0 <= grade <= 4 else None
+    grade_template = grade_settings(database, grade)
+    demo_schedule = None
+    if grade_template and grade_template.get("demo_only"):
+        demo_schedule, grade_template = grade_template, None
     global_template = database.care_templates.find_one({"scope": "global", "status": "active"})
     tag = profile.get("treatment_type") if profile else None
     profile_template = database.care_templates.find_one({"scope": "profile", "profile_tag": tag,
         "status": "active"}) if tag and tag != "unspecified" else None
-    return resolve_documents(case, profile, global_template, grade_template, profile_template, plan)
+    return resolve_documents(case, profile, global_template, grade_template, profile_template, plan, demo_schedule)

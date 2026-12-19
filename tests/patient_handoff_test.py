@@ -32,6 +32,7 @@ class PatientHandoffTest(unittest.TestCase):
                                      "SENDGRID_API_KEY": ""}), patch("patient_api.smtplib.SMTP") as transport:
             self.assertEqual(_send_mail("patient@example.test", "demo-token-not-valid", "activation"), "sent")
             smtp = transport.return_value.__enter__.return_value
+            self.assertTrue(smtp.starttls.call_args.kwargs["context"].check_hostname)
             smtp.login.assert_called_once_with("clinic-user", "test-only")
             message = smtp.send_message.call_args.args[0]
             self.assertEqual(message.get_content_type(), "multipart/alternative")

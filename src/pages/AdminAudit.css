@@ -1,0 +1,29 @@
+.admin-ops {width:min(1030px,92%);margin:auto;padding:42px 0 80px;color:#e6f2fa;font-size:14px;overflow-wrap:anywhere}
+.admin-ops :is(header,nav,li,.admin-filters) {display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.admin-ops :is(header,li)>div {flex:1;min-width:140px}
+.admin-ops h1 {font-size:36px;letter-spacing:-1px;margin-top:10px}
+.admin-ops h2 {font-size:24px;letter-spacing:-.5px}
+.admin-ops :is(button,select,input) {font:inherit;padding:10px 14px;min-height:44px;max-width:100%;border:1px solid #395367;border-radius:8px;background:#102334;color:#dfedf6}
+.admin-ops button:is(:hover,[aria-pressed=true]) {background:#bde4f7;color:#0c1d29}
+.admin-ops :is(p,small,time,dt) {color:#aec2d1;font-size:13px}
+.admin-ops small {display:block;margin-top:5px}
+.admin-ops dl {display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:30px 0 12px}
+.admin-ops :is(dl>div,section) {background:#0c1823;border:1px solid #22394b;padding:20px;border-radius:14px}
+.admin-ops dd {font-size:28px;margin:6px 0 0;color:#c0e8fb}
+.admin-ops nav {margin:28px 0 16px}
+.admin-ops p {margin:8px 0 12px}
+.admin-ops [role=alert] {color:#ffbca2}
+.admin-ops [role=status] {color:#a1e8cf}
+.admin-ops input {flex:1;min-width:155px}
+.admin-ops ul {padding:0;margin:18px 0 0}
+.admin-ops li {padding:16px 0;border-top:1px solid #253945;gap:12px 24px}
+.admin-ops a {text-decoration:underline}
+@media(max-width:640px) {
+  .admin-ops {padding-top:18px}
+  .admin-ops header>div {flex-basis:100%}
+  .admin-ops dl {grid-template-columns:repeat(2,1fr);margin-top:16px}
+  .admin-ops :is(dl>div,section) {padding:14px}
+  .admin-ops :is(nav,header) {gap:6px}
+  .admin-ops button {padding:8px 10px;font-size:13px}
+  .admin-ops select {width:100%}
+}
