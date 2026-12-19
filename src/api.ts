@@ -478,6 +478,53 @@ export async function fetchAuthenticatedImageBlob(url: string, signal?: AbortSig
   return URL.createObjectURL(blob);
 }
 
+export interface WalkthroughEvent {
+  t: number;
+  x: number;
+  y: number;
+  kind: 'move' | 'pin' | 'circle';
+  label?: string;
+  r?: number;
+}
+
+export interface WalkthroughRecord {
+  id: string;
+  case_id: string;
+  eye: 'right' | 'left' | 'primary';
+  duration_ms: number;
+  events: WalkthroughEvent[];
+  summary_note: string;
+  doctor_id: number;
+  doctor_name: string;
+  doctor_place: string;
+  has_doctor_photo: boolean;
+  doctor_photo_url: string | null;
+  has_audio: boolean;
+  audio_url: string | null;
+  has_video: boolean;
+  video_url: string | null;
+  video_status: 'processing' | 'ready' | 'failed' | 'fallback';
+  video_error: string | null;
+  lipsync_provider: string | null;
+  lipsync_configured: boolean;
+  published: boolean;
+  updated_at?: string;
+}
+
+export interface DoctorPhotoMeta {
+  has_photo: boolean;
+  lipsync_consent: boolean;
+  lipsync_consent_at: string | null;
+  lipsync_configured: boolean;
+  photo_url: string | null;
+}
+
+export function apiMediaUrl(path: string | null | undefined): string {
+  if (!path) return '';
+  if (/^(https?:|blob:|data:)/i.test(path)) return path;
+  return API_BASE ? `${API_BASE}${path.startsWith('/') ? '' : '/'}${path}` : path;
+}
+
 export const api = {
   login: (username: string, password: string, role: Role) =>
     req<{ token: string; role: Role; name: string; id: number }>("/login", {
@@ -570,6 +617,18 @@ export const api = {
       req<TransferRequestSummary>(`/transfer-requests/${id}/decline`, { method: "POST", body: JSON.stringify(body || {}) }),
     cancelTransfer: (id: string) =>
       req<TransferRequestSummary>(`/transfer-requests/${id}/cancel`, { method: "POST", body: "{}" }),
+    photoMeta: () => req<DoctorPhotoMeta>("/doc/profile/photo/meta"),
+    uploadPhoto: (form: FormData) => reqForm<DoctorPhotoMeta>("/doc/profile/photo", form),
+    deletePhoto: () => req<{ ok: boolean; has_photo: boolean; lipsync_consent: boolean }>("/doc/profile/photo", { method: "DELETE" }),
+    photoUrl: () => `${BASE}/doc/profile/photo`,
+    walkthrough: (caseId: string) =>
+      req<{ walkthrough: WalkthroughRecord | null; lipsync_configured: boolean }>(`/doc/cases/${encodeURIComponent(caseId)}/walkthrough`),
+    saveWalkthrough: (caseId: string, form: FormData) =>
+      reqForm<WalkthroughRecord>(`/doc/cases/${encodeURIComponent(caseId)}/walkthrough`, form),
+    retryWalkthroughLipsync: (caseId: string) =>
+      req<WalkthroughRecord>(`/doc/cases/${encodeURIComponent(caseId)}/walkthrough/retry-lipsync`, { method: "POST", body: "{}" }),
+    deleteWalkthrough: (caseId: string) =>
+      req<{ ok: boolean }>(`/doc/cases/${encodeURIComponent(caseId)}/walkthrough`, { method: "DELETE" }),
   },
 
   simulate: () => req<SimulationResult>("/simulate", { method: "POST" }),

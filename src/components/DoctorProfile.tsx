@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react';
-import { api } from '../api';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { api, fetchAuthenticatedImageBlob, type DoctorPhotoMeta } from '../api';
 import { useAuth } from '../auth-context';
 import { LogoLoader } from './LogoLoader';
+import './walkthrough.css';
 
 export default function DoctorProfile() {
   const { user, updateUser } = useAuth();
@@ -12,6 +13,84 @@ export default function DoctorProfile() {
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  const [photoMeta, setPhotoMeta] = useState<DoctorPhotoMeta | null>(null);
+  const [photoSrc, setPhotoSrc] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const [photoNotice, setPhotoNotice] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api.doc.photoMeta()
+      .then(meta => { if (active) setPhotoMeta(meta); })
+      .catch(() => { /* optional card */ });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!photoMeta?.has_photo) { setPhotoSrc(''); return; }
+    const ctrl = new AbortController();
+    let blobUrl = '';
+    fetchAuthenticatedImageBlob(api.doc.photoUrl(), ctrl.signal)
+      .then(url => { blobUrl = url; setPhotoSrc(url); })
+      .catch(() => { if (!ctrl.signal.aborted) setPhotoSrc(''); });
+    return () => {
+      ctrl.abort();
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+    };
+  }, [photoMeta]);
+
+  const handlePhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoBusy(true); setPhotoError(''); setPhotoNotice('');
+    try {
+      const fd = new FormData();
+      fd.append('photo', file);
+      fd.append('lipsync_consent', 'false');
+      const updated = await api.doc.uploadPhoto(fd);
+      setPhotoMeta(updated);
+      setPhotoNotice('Profile photo updated.');
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : 'Could not upload photo.');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const handleConsentToggle = async (checked: boolean) => {
+    if (!photoMeta?.has_photo) return;
+    setPhotoBusy(true); setPhotoError(''); setPhotoNotice('');
+    try {
+      const fd = new FormData();
+      fd.append('lipsync_consent', String(checked));
+      const updated = await api.doc.uploadPhoto(fd);
+      setPhotoMeta(updated);
+      setPhotoNotice(checked ? 'Lip-sync animation consent enabled.' : 'Lip-sync animation consent turned off.');
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : 'Could not update consent.');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const handlePhotoDelete = async () => {
+    setPhotoBusy(true); setPhotoError(''); setPhotoNotice('');
+    try {
+      await api.doc.deletePhoto();
+      setPhotoMeta(current => current ? { ...current, has_photo: false, lipsync_consent: false, lipsync_consent_at: null, photo_url: null } : null);
+      setPhotoSrc('');
+      setPhotoNotice('Profile photo removed.');
+    } catch (err) {
+      setPhotoError(err instanceof Error ? err.message : 'Could not remove photo.');
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
+
+  const initials = (user?.name || 'DR').replace(/^Dr\.?\s*/i, '').split(/\s+/).slice(0, 2).map(p => p[0]?.toUpperCase() || '').join('') || 'DR';
   const change = (key: keyof typeof form, value: string) => { setSaved(false); setForm(current => ({ ...current, [key]: value })); };
   const locate = () => {
     setError(''); setSaved(false);
@@ -54,6 +133,44 @@ export default function DoctorProfile() {
           <label className="dash-label">Longitude *<input type="number" required min={-180} max={180} step="any" value={form.longitude} onChange={e => change('longitude', e.target.value)} /></label>
         </div>
         <div className="profile-location-action"><button type="button" className="button" onClick={locate}>{locating ? 'Finding location…' : 'Use my current location'}</button><p>Use this only while at your practice. Otherwise, enter the hospital’s coordinates. Changing the city does not update coordinates automatically.</p></div>
+      </fieldset>
+      <fieldset className="intake-panel" disabled={photoBusy}>
+        <legend>Profile photo &amp; walkthrough consent</legend>
+        <div className="wt-photo-card">
+          <div className="wt-avatar-preview">
+            {photoSrc ? <img src={photoSrc} alt="Doctor profile preview" /> : <span style={{ fontSize: 22, fontWeight: 600 }}>{initials}</span>}
+          </div>
+          <div className="wt-photo-controls">
+            <p className="profile-explanation" style={{ margin: 0 }}>
+              Add a clear, front-facing photo (JPEG or PNG) to show in the corner of your recorded retinal walkthroughs.
+            </p>
+            <span className={`wt-status-pill${photoMeta?.lipsync_configured ? ' is-ready' : ''}`}>
+              {photoMeta?.lipsync_configured ? 'D-ID lip-sync configured' : 'D-ID API key pending'}
+            </span>
+            <div className="wt-photo-actions">
+              <input ref={fileInputRef} type="file" accept="image/jpeg,image/png" hidden onChange={e => void handlePhotoUpload(e)} />
+              <button type="button" className="button" onClick={() => fileInputRef.current?.click()}>
+                {photoMeta?.has_photo ? 'Replace photo' : 'Upload photo'}
+              </button>
+              {photoMeta?.has_photo && (
+                <button type="button" className="button" onClick={() => void handlePhotoDelete()}>
+                  Remove photo
+                </button>
+              )}
+            </div>
+            <label className="consent-label" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 13, color: '#243c48' }}>
+              <input
+                type="checkbox"
+                checked={Boolean(photoMeta?.lipsync_consent)}
+                disabled={!photoMeta?.has_photo || photoBusy}
+                onChange={e => void handleConsentToggle(e.target.checked)}
+              />
+              <span>I consent to sending this photo and my recorded explanations to D-ID to create lip-synced videos for my patients.</span>
+            </label>
+            {photoError && <p className="dash-error" role="alert" style={{ margin: 0 }}>{photoError}</p>}
+            {photoNotice && <p className="profile-saved" role="status" style={{ margin: 0 }}>{photoNotice}</p>}
+          </div>
+        </div>
       </fieldset>
       <div className="intake-confirmation">
         {error && <p className="dash-error" role="alert">{error}</p>}

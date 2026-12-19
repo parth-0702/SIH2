@@ -113,6 +113,35 @@ class PatientHandoffTest(unittest.TestCase):
     def tearDown(self):
         set_test_db(None)
 
+    def test_eye_health_walkthrough_follows_review_and_replacement(self):
+        from mongomock.gridfs import enable_gridfs_integration
+        enable_gridfs_integration()
+        self.db.users.insert_one({"id": 3, "role": "patient", "username": "patient",
+                                  "patient_id": "pat-a", "activated_at": "2026-01-01"})
+        headers = {"Authorization": f"Bearer {make_token(3, 'patient')}"}
+        self.db.cases.update_one({"id": "case-a"}, {"$set": {"patient_id": "pat-a"}})
+        path = "/api/doc/cases/case-a/walkthrough"
+        cases = "/api/v1/patient/cases"
+
+        def record(content):
+            response = self.client.post(path, headers=self.doc_headers, data={
+                "audio": (io.BytesIO(content), "voice.wav", "audio/wav"),
+                "timeline": json.dumps({"duration_ms": 2000, "events": []}),
+            })
+            self.assertEqual(response.status_code, 201)
+            return response.json["id"]
+
+        first = record(b"first")
+        self.assertEqual(self.client.get(cases, headers=headers).json["cases"], [])
+        self.db.cases.update_one({"id": "case-a"}, {"$set": {"status": "Reviewed", "doctor_grade": 1}})
+        self.assertTrue(self.client.get(cases, headers=headers).json["cases"][0]["has_walkthrough"])
+        second = record(b"second")
+        media = cases + "/case-a/walkthrough/media?kind=audio&version="
+        self.assertEqual(self.client.get(media + first, headers=headers).status_code, 404)
+        self.assertEqual(self.client.get(media + second, headers=headers).data, b"second")
+        self.client.delete(path, headers=self.doc_headers)
+        self.assertFalse(self.client.get(cases, headers=headers).json["cases"][0]["has_walkthrough"])
+
     def test_patient_login_rejects_non_object_and_disables_caching(self):
         response = self.client.post("/api/v1/patient/login", json=["invalid"])
         self.assertEqual(response.status_code, 400)

@@ -239,6 +239,7 @@ void main() {
             'cases': [
               {
                 'id': 'both-eyes',
+                'has_walkthrough': true,
                 'submitted_at': '2026-12-18',
                 'doctor_grade': 1,
                 'eye_grades': {'left': 0, 'right': 1},
@@ -263,6 +264,7 @@ void main() {
     await tester.pumpWidget(screen());
     await tester.pumpAndSettle();
     expect(find.text('Left eye · Doctor grade 0'), findsOneWidget);
+    expect(find.text('Watch your doctor’s explanation'), findsOneWidget);
     expect(requested, ['right', 'left', null]);
 
     await tester.pumpWidget(screen());

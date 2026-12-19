@@ -435,6 +435,10 @@ def cases():
         return error(str(exc))
     rows = db.cases.find({"patient_id": g.user["patient_id"], "status": {"$in": ["Reviewed", "Referred"]}},
                          {"_id": 0, "image_file_id": 0, "heatmap_file_id": 0, "public_report_access_token": 0}).sort("submitted_at", -1).skip(offset).limit(limit)
+    rows = list(rows)
+    recordings = {item["case_id"] for item in db.walkthroughs.find(
+        {"case_id": {"$in": [row["id"] for row in rows]}, "published": True}, {"case_id": 1}
+    )}
     result = []
     for row in rows:
         plan = db.care_plans.find_one({"case_id": row["id"]}, sort=[("version", -1)])
@@ -448,7 +452,7 @@ def cases():
                        "ai_grade": row.get("ai_grade"), "doctor_grade": row["doctor_grade"],
                        "doctor_note": row.get("doctor_note", ""), "referral_note": row.get("referral_note", ""),
                        "reviewed_at": row.get("reviewed_at"), "care_plan": doc_to_dict(plan) if plan else None,
-                       "plan_changes": changed})
+                       "plan_changes": changed, "has_walkthrough": row["id"] in recordings})
     _audit(db, "read_cases")
     return jsonify({"cases": result})
 

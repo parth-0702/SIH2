@@ -84,6 +84,7 @@ def init_db(database: Optional[Database] = None):
     db.patients.create_index("id", unique=True)
 
     # 2. Cases collection indexes
+    db.walkthroughs.create_index("case_id", unique=True)
     cases = db.cases
     cases.create_index("id", unique=True, name="idx_cases_id_unique")
     cases.create_index(
