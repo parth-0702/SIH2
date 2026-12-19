@@ -30,6 +30,7 @@ class PatientApi {
   final Duration retryDelay;
   final Map<String, Future<Map<String, dynamic>>> _inFlight = {};
   final Map<String, ({DateTime at, Map<String, dynamic> data})> _readCache = {};
+  final Map<String, int> _keyRevision = {};
   static const configuredUrl = String.fromEnvironment('API_BASE_URL');
   static const productionUrl = 'https://netrascreen.onrender.com';
   String get baseUrl {
@@ -120,6 +121,7 @@ class PatientApi {
     _revision++;
     _readCache.clear();
     _inFlight.clear();
+    _keyRevision.clear();
   }
 
   Future<Map<String, dynamic>> request(
@@ -144,19 +146,26 @@ class PatientApi {
     _checkSession(session);
     final revision = _revision;
     final key = '$identity:$path';
+    if (forceRefresh) {
+      _readCache.remove(key);
+      _keyRevision[key] = (_keyRevision[key] ?? 0) + 1;
+    }
+    final keyRevision = _keyRevision[key] ?? 0;
     final cached = _readCache[key];
     if (!forceRefresh &&
         cached != null &&
         DateTime.now().difference(cached.at).inSeconds < 15) {
       return cached.data;
     }
-    final pending = _inFlight[key];
-    if (pending != null) return pending;
+    if (!forceRefresh) {
+      final pending = _inFlight[key];
+      if (pending != null) return pending;
+    }
     final future = _request(method, path, authenticated: authenticated);
     _inFlight[key] = future;
     try {
       final result = await future;
-      if (revision == _revision) {
+      if (revision == _revision && keyRevision == (_keyRevision[key] ?? 0)) {
         _readCache[key] = (at: DateTime.now(), data: result);
       }
       return result;
@@ -301,9 +310,14 @@ class PatientApi {
       );
   Future<void> claim(String linkToken) async =>
       request('POST', '/patient/claim', body: {'token': linkToken});
-  Future<List<Map<String, dynamic>>> cases() async {
-    final rows = ((await request('GET', '/patient/cases'))['cases'] as List)
-        .cast<Map<String, dynamic>>();
+  static const _casesPath = '/patient/cases';
+
+  Future<List<Map<String, dynamic>>> refreshCases() =>
+      cases(forceRefresh: true);
+
+  Future<List<Map<String, dynamic>>> cases({bool forceRefresh = false}) async {
+    final result = await request('GET', _casesPath, forceRefresh: forceRefresh);
+    final rows = (result['cases'] as List).cast<Map<String, dynamic>>();
     final refresh = onCasesRefreshed?.call();
     if (refresh != null) unawaited(refresh.catchError((_) {}));
     return rows;

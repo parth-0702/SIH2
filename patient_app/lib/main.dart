@@ -675,7 +675,11 @@ class _PatientShellState extends State<PatientShell>
           tab = tabs.indexOf(key);
         }),
       ),
-      'eyes': EyePage(api: widget.api, configRepo: repo),
+      'eyes': EyePage(
+        api: widget.api,
+        configRepo: repo,
+        isVisible: tabs[tab] == 'eyes',
+      ),
       'records': RecordsPage(api: widget.api, configRepo: repo),
       'activity': ActivityPage(api: widget.api, configRepo: repo),
       'profile': ProfilePage(
@@ -1126,19 +1130,53 @@ class _HomePageState extends State<HomePage> {
 }
 
 class EyePage extends StatefulWidget {
-  const EyePage({super.key, required this.api, this.configRepo});
+  const EyePage({
+    super.key,
+    required this.api,
+    this.configRepo,
+    this.isVisible = true,
+  });
   final PatientApi api;
   final ConfigRepository? configRepo;
+  final bool isVisible;
   @override
   State<EyePage> createState() => _EyePageState();
 }
 
-class _EyePageState extends State<EyePage> {
+class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
   late Future<List<Map<String, dynamic>>> future;
   @override
   void initState() {
     super.initState();
-    future = widget.api.cases();
+    WidgetsBinding.instance.addObserver(this);
+    future = widget.api.refreshCases();
+  }
+
+  @override
+  void didUpdateWidget(EyePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isVisible && !oldWidget.isVisible) {
+      future = widget.api.refreshCases();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (widget.isVisible && state == AppLifecycleState.resumed) {
+      refreshCases();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void refreshCases() {
+    setState(() {
+      future = widget.api.refreshCases();
+    });
   }
 
   @override
@@ -1155,14 +1193,7 @@ class _EyePageState extends State<EyePage> {
             RetryPanel(
               title: 'Eye health could not be loaded',
               error: snapshot.error,
-              onRetry: () {
-                widget.api.invalidateReads();
-                final next = widget.api.cases();
-                next.ignore();
-                setState(() {
-                  future = next;
-                });
-              },
+              onRetry: refreshCases,
             ),
           ],
         );
@@ -1217,6 +1248,23 @@ class _EyePageState extends State<EyePage> {
                     Text('Doctor notes: ${row['doctor_note']}'),
                   if ('${row['referral_note'] ?? ''}'.isNotEmpty)
                     Text('Referral: ${row['referral_note']}'),
+                  if (row['has_walkthrough'] == true &&
+                      const {'Reviewed', 'Referred'}.contains(row['status']))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: FilledButton.icon(
+                        icon: const Icon(Icons.play_circle_outline),
+                        label: const Text('Watch your doctor’s explanation'),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => PatientWalkthroughPage(
+                              api: widget.api,
+                              caseId: row['id'] as String,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   if (row['care_plan']
                       case final Map<String, dynamic> versioned) ...[
                     const Divider(height: 28),
@@ -1304,20 +1352,6 @@ class _EyePageState extends State<EyePage> {
                       side: side,
                     ),
                   ],
-                  if (row['has_walkthrough'] == true &&
-                      const {'Reviewed', 'Referred'}.contains(row['status']))
-                    FilledButton.icon(
-                      icon: const Icon(Icons.play_circle_outline),
-                      label: const Text('Watch your doctor’s explanation'),
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => PatientWalkthroughPage(
-                            api: widget.api,
-                            caseId: row['id'] as String,
-                          ),
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),

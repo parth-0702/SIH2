@@ -224,57 +224,120 @@ void main() {
     expect(expired, isTrue);
     expect(await api.token, isNull);
   });
-  testWidgets('eye images only reload when the patient retries', (
-    tester,
-  ) async {
-    final requested = <String?>[];
-    final api = PatientApi(
-      client: MockClient((request) async {
-        if (request.url.path.endsWith('/image')) {
-          requested.add(request.url.queryParameters['eye']);
-          return http.Response('', 404);
-        }
-        return http.Response(
+  testWidgets(
+    'returning to Eye Health finds a new walkthrough without reloading existing images',
+    (tester) async {
+      final requested = <String?>[];
+      var hasWalkthrough = false;
+      final api = PatientApi(
+        client: MockClient((request) async {
+          if (request.url.path.endsWith('/image')) {
+            requested.add(request.url.queryParameters['eye']);
+            return http.Response('', 404);
+          }
+          return http.Response(
+            jsonEncode({
+              'cases': [
+                {
+                  'id': 'both-eyes',
+                  'has_walkthrough': hasWalkthrough,
+                  'submitted_at': '2026-12-18',
+                  'doctor_grade': 1,
+                  'eye_grades': {'left': 0, 'right': 1},
+                  'status': 'Reviewed',
+                },
+                {
+                  'id': 'legacy-eye',
+                  'submitted_at': '2026-12-16',
+                  'doctor_grade': 1,
+                  'eye_grades': {},
+                  'status': 'Reviewed',
+                },
+              ],
+            }),
+            200,
+          );
+        }),
+      );
+      await tester.binding.setSurfaceSize(const Size(700, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      Widget screen({bool isVisible = true}) => MaterialApp(
+        home: EyePage(api: api, isVisible: isVisible),
+      );
+      await tester.pumpWidget(screen());
+      await tester.pumpAndSettle();
+      expect(find.text('Left eye · Doctor grade 0'), findsOneWidget);
+      expect(find.text('Watch your doctor’s explanation'), findsNothing);
+      expect(requested, ['right', 'left', null]);
+
+      await tester.pumpWidget(screen());
+      await tester.pumpAndSettle();
+      expect(requested, ['right', 'left', null]);
+
+      await tester.pumpWidget(screen(isVisible: false));
+      hasWalkthrough = true;
+      await tester.pumpWidget(screen());
+      await tester.pumpAndSettle();
+      expect(find.text('Watch your doctor’s explanation'), findsOneWidget);
+      expect(requested, ['right', 'left', null]);
+
+      await tester.tap(find.text('Try again').first);
+      await tester.pumpAndSettle();
+      expect(requested, ['right', 'left', null, 'right']);
+    },
+  );
+  test(
+    'refreshCases bypasses a stale in-flight request and preserves fresh cache',
+    () async {
+      final first = Completer<http.Response>();
+      var call = 0;
+      final api = PatientApi(
+        client: MockClient((_) {
+          call++;
+          if (call == 1) return first.future;
+          return Future.value(
+            http.Response(
+              jsonEncode({
+                'cases': [
+                  {
+                    'id': 'case-1',
+                    'status': 'Reviewed',
+                    'has_walkthrough': true,
+                  },
+                ],
+              }),
+              200,
+            ),
+          );
+        }),
+      );
+
+      final staleRead = api.cases();
+      final freshRows = await api.refreshCases();
+      expect(freshRows.single['has_walkthrough'], isTrue);
+
+      first.complete(
+        http.Response(
           jsonEncode({
             'cases': [
               {
-                'id': 'both-eyes',
-                'has_walkthrough': true,
-                'submitted_at': '2026-12-18',
-                'doctor_grade': 1,
-                'eye_grades': {'left': 0, 'right': 1},
+                'id': 'case-1',
                 'status': 'Reviewed',
-              },
-              {
-                'id': 'legacy-eye',
-                'submitted_at': '2026-12-16',
-                'doctor_grade': 1,
-                'eye_grades': {},
-                'status': 'Reviewed',
+                'has_walkthrough': false,
               },
             ],
           }),
           200,
-        );
-      }),
-    );
-    await tester.binding.setSurfaceSize(const Size(700, 1200));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    Widget screen() => MaterialApp(home: EyePage(api: api));
-    await tester.pumpWidget(screen());
-    await tester.pumpAndSettle();
-    expect(find.text('Left eye · Doctor grade 0'), findsOneWidget);
-    expect(find.text('Watch your doctor’s explanation'), findsOneWidget);
-    expect(requested, ['right', 'left', null]);
+        ),
+      );
+      expect((await staleRead).single['has_walkthrough'], isFalse);
 
-    await tester.pumpWidget(screen());
-    await tester.pumpAndSettle();
-    expect(requested, ['right', 'left', null]);
-
-    await tester.tap(find.text('Try again').first);
-    await tester.pumpAndSettle();
-    expect(requested, ['right', 'left', null, 'right']);
-  });
+      // Subsequent cached read must still see the newer response.
+      final cachedRows = await api.cases();
+      expect(cachedRows.single['has_walkthrough'], isTrue);
+      expect(call, 2);
+    },
+  );
   test(
     'POST is never automatically retried; idempotent entries survive a restart',
     () async {
