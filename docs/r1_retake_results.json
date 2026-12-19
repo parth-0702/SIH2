@@ -1,0 +1,491 @@
+{
+  "benchmark_type": "controlled_synthetic_degradation",
+  "disclaimer": "Measured using real backend OpenCV quality checks on 20 deterministic before/after pairs built from docs/audit-assets/ retinal originals and tests/fixtures/non-fundus.png. This is NOT a prospective clinical or PHC field study.",
+  "generated_at": "2026-12-19T01:24:39.108891+00:00",
+  "total_images": 20,
+  "summary": {
+    "before_gradable": 4,
+    "before_ungradable": 16,
+    "after_gradable": 20,
+    "after_ungradable": 0,
+    "ungradable_reduction_count": 16,
+    "ungradable_reduction_pct": 100.0,
+    "before_issue_counts": {
+      "blur": 10,
+      "not_retinal": 9,
+      "dark": 4,
+      "retinal_field": 6,
+      "overexposed": 2
+    },
+    "after_issue_counts": {}
+  },
+  "records": [
+    {
+      "case_index": 1,
+      "sample_id": "R1-S01",
+      "source_asset": "non_referable-original.png",
+      "scenario": "defocus_blur",
+      "retake_action": "Refocused camera & held steady",
+      "before": {
+        "passed": false,
+        "blur": 0.91,
+        "brightness": 96.83,
+        "circle": 0.504,
+        "issue_codes": [
+          "blur"
+        ]
+      },
+      "after": {
+        "passed": true,
+        "blur": 55.89,
+        "brightness": 109.69,
+        "circle": 0.4737,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 2,
+      "sample_id": "R1-S02",
+      "source_asset": "referable-original.png",
+      "scenario": "defocus_blur",
+      "retake_action": "Refocused camera & held steady",
+      "before": {
+        "passed": false,
+        "blur": 0.74,
+        "brightness": 64.49,
+        "circle": 0.7659,
+        "issue_codes": [
+          "blur",
+          "not_retinal"
+        ]
+      },
+      "after": {
+        "passed": true,
+        "blur": 33.07,
+        "brightness": 68.5,
+        "circle": 0.7426,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 3,
+      "sample_id": "R1-S03",
+      "source_asset": "uncertain-original.png",
+      "scenario": "defocus_blur",
+      "retake_action": "Refocused camera & held steady",
+      "before": {
+        "passed": false,
+        "blur": 0.99,
+        "brightness": 51.98,
+        "circle": 0.8429,
+        "issue_codes": [
+          "blur"
+        ]
+      },
+      "after": {
+        "passed": true,
+        "blur": 13.46,
+        "brightness": 52.35,
+        "circle": 0.8496,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 4,
+      "sample_id": "R1-S04",
+      "source_asset": "difficult-original.png",
+      "scenario": "defocus_blur",
+      "retake_action": "Refocused camera & held steady",
+      "before": {
+        "passed": false,
+        "blur": 0.87,
+        "brightness": 93.39,
+        "circle": 0.7754,
+        "issue_codes": [
+          "blur",
+          "not_retinal"
+        ]
+      },
+      "after": {
+        "passed": true,
+        "blur": 22.51,
+        "brightness": 99.55,
+        "circle": 0.7436,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 5,
+      "sample_id": "R1-S05",
+      "source_asset": "non_referable-original.png",
+      "scenario": "underexposed_dark",
+      "retake_action": "Increased illumination & retook",
+      "before": {
+        "passed": false,
+        "blur": 4.17,
+        "brightness": 25.94,
+        "circle": 0.4723,
+        "issue_codes": [
+          "blur",
+          "dark"
+        ]
+      },
+      "after": {
+        "passed": true,
+        "blur": 55.89,
+        "brightness": 109.69,
+        "circle": 0.4737,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 6,
+      "sample_id": "R1-S06",
+      "source_asset": "referable-original.png",
+      "scenario": "underexposed_dark",
+      "retake_action": "Increased illumination & retook",
+      "before": {
+        "passed": false,
+        "blur": 3.04,
+        "brightness": 16.0,
+        "circle": 0.0122,
+        "issue_codes": [
+          "blur",
+          "dark",
+          "retinal_field",
+          "not_retinal"
+        ]
+      },
+      "after": {
+        "passed": true,
+        "blur": 33.07,
+        "brightness": 68.5,
+        "circle": 0.7426,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 7,
+      "sample_id": "R1-S07",
+      "source_asset": "uncertain-original.png",
+      "scenario": "underexposed_dark",
+      "retake_action": "Increased illumination & retook",
+      "before": {
+        "passed": false,
+        "blur": 2.08,
+        "brightness": 14.49,
+        "circle": 0.0199,
+        "issue_codes": [
+          "blur",
+          "dark",
+          "retinal_field",
+          "not_retinal"
+        ]
+      },
+      "after": {
+        "passed": true,
+        "blur": 13.46,
+        "brightness": 52.35,
+        "circle": 0.8496,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 8,
+      "sample_id": "R1-S08",
+      "source_asset": "difficult-original.png",
+      "scenario": "underexposed_dark",
+      "retake_action": "Increased illumination & retook",
+      "before": {
+        "passed": false,
+        "blur": 2.27,
+        "brightness": 23.44,
+        "circle": 0.7377,
+        "issue_codes": [
+          "blur",
+          "dark"
+        ]
+      },
+      "after": {
+        "passed": true,
+        "blur": 22.51,
+        "brightness": 99.55,
+        "circle": 0.7436,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 9,
+      "sample_id": "R1-S09",
+      "source_asset": "non_referable-original.png",
+      "scenario": "overexposed_glare",
+      "retake_action": "Reduced illumination/glare & retook",
+      "before": {
+        "passed": false,
+        "blur": 393.92,
+        "brightness": 240.76,
+        "circle": 0.4718,
+        "issue_codes": [
+          "overexposed",
+          "not_retinal"
+        ]
+      },
+      "after": {
+        "passed": true,
+        "blur": 55.89,
+        "brightness": 109.69,
+        "circle": 0.4737,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 10,
+      "sample_id": "R1-S10",
+      "source_asset": "referable-original.png",
+      "scenario": "overexposed_glare",
+      "retake_action": "Reduced illumination/glare & retook",
+      "before": {
+        "passed": false,
+        "blur": 209.03,
+        "brightness": 214.0,
+        "circle": 0.744,
+        "issue_codes": [
+          "not_retinal"
+        ]
+      },
+      "after": {
+        "passed": true,
+        "blur": 33.07,
+        "brightness": 68.5,
+        "circle": 0.7426,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 11,
+      "sample_id": "R1-S11",
+      "source_asset": "uncertain-original.png",
+      "scenario": "overexposed_glare",
+      "retake_action": "Reduced illumination/glare & retook",
+      "before": {
+        "passed": false,
+        "blur": 356.06,
+        "brightness": 178.03,
+        "circle": 0.9595,
+        "issue_codes": [
+          "not_retinal"
+        ]
+      },
+      "after": {
+        "passed": true,
+        "blur": 13.46,
+        "brightness": 52.35,
+        "circle": 0.8496,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 12,
+      "sample_id": "R1-S12",
+      "source_asset": "difficult-original.png",
+      "scenario": "overexposed_glare",
+      "retake_action": "Reduced illumination/glare & retook",
+      "before": {
+        "passed": false,
+        "blur": 159.63,
+        "brightness": 236.5,
+        "circle": 0.7447,
+        "issue_codes": [
+          "overexposed",
+          "not_retinal"
+        ]
+      },
+      "after": {
+        "passed": true,
+        "blur": 22.51,
+        "brightness": 99.55,
+        "circle": 0.7436,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 13,
+      "sample_id": "R1-S13",
+      "source_asset": "non_referable-original.png",
+      "scenario": "small_retinal_field",
+      "retake_action": "Re-aligned retina to fill frame",
+      "before": {
+        "passed": false,
+        "blur": 26.14,
+        "brightness": 108.84,
+        "circle": 0.0479,
+        "issue_codes": [
+          "retinal_field"
+        ]
+      },
+      "after": {
+        "passed": true,
+        "blur": 55.89,
+        "brightness": 109.69,
+        "circle": 0.4737,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 14,
+      "sample_id": "R1-S14",
+      "source_asset": "referable-original.png",
+      "scenario": "small_retinal_field",
+      "retake_action": "Re-aligned retina to fill frame",
+      "before": {
+        "passed": false,
+        "blur": 22.93,
+        "brightness": 68.27,
+        "circle": 0.0752,
+        "issue_codes": [
+          "retinal_field"
+        ]
+      },
+      "after": {
+        "passed": true,
+        "blur": 33.07,
+        "brightness": 68.5,
+        "circle": 0.7426,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 15,
+      "sample_id": "R1-S15",
+      "source_asset": "uncertain-original.png",
+      "scenario": "small_retinal_field",
+      "retake_action": "Re-aligned retina to fill frame",
+      "before": {
+        "passed": false,
+        "blur": 9.8,
+        "brightness": 52.35,
+        "circle": 0.0858,
+        "issue_codes": [
+          "blur",
+          "retinal_field"
+        ]
+      },
+      "after": {
+        "passed": true,
+        "blur": 13.46,
+        "brightness": 52.35,
+        "circle": 0.8496,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 16,
+      "sample_id": "R1-S16",
+      "source_asset": "non_referable-original.png",
+      "scenario": "non_fundus_upload",
+      "retake_action": "Replaced with actual retinal photo",
+      "before": {
+        "passed": false,
+        "blur": 0.0,
+        "brightness": 120.0,
+        "circle": 0.0,
+        "issue_codes": [
+          "blur",
+          "retinal_field",
+          "not_retinal"
+        ]
+      },
+      "after": {
+        "passed": true,
+        "blur": 55.89,
+        "brightness": 109.69,
+        "circle": 0.4737,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 17,
+      "sample_id": "R1-S17",
+      "source_asset": "non_referable-original.png",
+      "scenario": "clean_capture",
+      "retake_action": "Passed on first attempt (no retake)",
+      "before": {
+        "passed": true,
+        "blur": 55.89,
+        "brightness": 109.69,
+        "circle": 0.4737,
+        "issue_codes": []
+      },
+      "after": {
+        "passed": true,
+        "blur": 55.89,
+        "brightness": 109.69,
+        "circle": 0.4737,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 18,
+      "sample_id": "R1-S18",
+      "source_asset": "referable-original.png",
+      "scenario": "clean_capture",
+      "retake_action": "Passed on first attempt (no retake)",
+      "before": {
+        "passed": true,
+        "blur": 33.07,
+        "brightness": 68.5,
+        "circle": 0.7426,
+        "issue_codes": []
+      },
+      "after": {
+        "passed": true,
+        "blur": 33.07,
+        "brightness": 68.5,
+        "circle": 0.7426,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 19,
+      "sample_id": "R1-S19",
+      "source_asset": "uncertain-original.png",
+      "scenario": "clean_capture",
+      "retake_action": "Passed on first attempt (no retake)",
+      "before": {
+        "passed": true,
+        "blur": 13.46,
+        "brightness": 52.35,
+        "circle": 0.8496,
+        "issue_codes": []
+      },
+      "after": {
+        "passed": true,
+        "blur": 13.46,
+        "brightness": 52.35,
+        "circle": 0.8496,
+        "issue_codes": []
+      }
+    },
+    {
+      "case_index": 20,
+      "sample_id": "R1-S20",
+      "source_asset": "difficult-original.png",
+      "scenario": "clean_capture",
+      "retake_action": "Passed on first attempt (no retake)",
+      "before": {
+        "passed": true,
+        "blur": 22.51,
+        "brightness": 99.55,
+        "circle": 0.7436,
+        "issue_codes": []
+      },
+      "after": {
+        "passed": true,
+        "blur": 22.51,
+        "brightness": 99.55,
+        "circle": 0.7436,
+        "issue_codes": []
+      }
+    }
+  ]
+}

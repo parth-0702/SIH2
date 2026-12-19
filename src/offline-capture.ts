@@ -80,7 +80,7 @@ export async function enableOfflineCapture(user: User) {
   const shellResponse = await fetch(shell, {cache: 'no-store'});
   if (!shellResponse.ok) throw new Error('Could not download the offline capture screen. Try again.');
   await cache.addAll([...assets.map(path => '/' + path), '/brand/netra-logo-light.svg',
-    '/brand/netra-logo-dark.svg', '/brand/netra-symbol.svg', '/favicon.svg']);
+    '/brand/netra-logo-dark.svg', '/brand/netra-symbol.svg', '/favicon.svg', '/manifest.webmanifest']);
   // Load the actual quality-check module before telling the worker setup is complete.
   const {assessCapture} = await import('./capture-quality');
   if (typeof assessCapture !== 'function') throw new Error('The quality checks could not load.');

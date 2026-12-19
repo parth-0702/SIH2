@@ -20,7 +20,7 @@ self.addEventListener('fetch', event => {
       }
     })());
   } else if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/brand/') ||
-             url.pathname === '/favicon.svg') {
+             url.pathname === '/favicon.svg' || url.pathname === '/manifest.webmanifest') {
     event.respondWith((async () => {
       const cache = await caches.open(cacheName);
       // A module preload and the setup fetch can send different Origin headers.

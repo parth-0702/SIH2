@@ -10,3 +10,13 @@
 .eye-camera { position:relative; overflow:hidden; }
 .eye-camera input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
 .eye-camera:focus-within { outline:2px solid currentColor; outline-offset:3px; }
+.eye-qc-pass { margin:0; padding:8px 12px; border-radius:10px; background:#eaf5ef; border:1px solid #bfe0ce; color:#1c5f42; font-size:13px; font-weight:600; }
+
+/* Offline-safe pseudonymous ID row */
+.r1-pseudo-row { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
+.r1-pseudo-row input { flex:1 1 170px; min-width:0; }
+.r1-pseudo-row .button { flex:0 1 auto; white-space:nowrap; min-height:44px; }
+
+@media (max-width: 480px) {
+  .r1-pseudo-row .button { width:100%; justify-content:center; }
+}
