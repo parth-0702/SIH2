@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { api, type PublicReport, type Eye } from '../api';
+import { api, apiMediaUrl, type PublicReport, type Eye, type WalkthroughRecord } from '../api';
+import { WalkthroughPlayer } from '../components/WalkthroughPlayer';
 import { GRADE_COLORS } from '../dash-utils';
 import { useI18n } from '../i18n/I18nContext';
 import { SCAN_REPORT } from '../i18n/scan-report';
@@ -165,6 +166,31 @@ function ReportContent({ token }: { token: string }) {
           <p className="scan-attention-note">{copy.attentionNote}</p>
         </div>
       </section>
+
+      {walkthrough && (
+        <section className="scan-visual-section" aria-label={hi ? 'डॉक्टर का रेटिना वॉकथ्रू' : 'Doctor walkthrough'}>
+          <div className="scan-section-heading">
+            <span>02</span>
+            <div>
+              <h2>{hi ? 'डॉक्टर का निर्देशित आँख स्वास्थ्य विवरण' : 'Doctor’s eye health walkthrough'}</h2>
+              <p>{hi ? 'नीचे प्ले दबाएँ और डॉक्टर की आवाज़ के साथ चिह्नित बिंदुओं को देखें।' : 'Press play to hear your doctor explain each marked spot on your retinal image.'}</p>
+            </div>
+          </div>
+          <WalkthroughPlayer
+            walkthrough={{
+              ...walkthrough,
+              audio_url: apiMediaUrl(walkthrough.audio_url),
+              video_url: apiMediaUrl(walkthrough.video_url),
+              doctor_photo_url: apiMediaUrl(walkthrough.doctor_photo_url),
+            }}
+            retinaPhotoUrl={
+              api.public.imageUrl(token, 'photo') +
+              (walkthrough.eye !== 'primary' ? `&eye=${walkthrough.eye}` : '')
+            }
+            language={language}
+          />
+        </section>
+      )}
 
       <section className="scan-data-grid">
         <article className="scan-panel">
