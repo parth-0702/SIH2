@@ -1,7 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'api.dart';
+
+String uiWord(BuildContext context, String key) =>
+    patientWords[Localizations.localeOf(context).languageCode]?[key] ??
+    patientWords['en']?[key] ??
+    key;
 
 const patientWords = <String, Map<String, String>>{
   'en': {
@@ -91,6 +96,24 @@ const patientWords = <String, Map<String, String>>{
     'no_entries': 'No entries yet. Missing data is not a normal result.',
     'loading_records': 'Loading records…',
     'no_forms': 'No record forms are available in your current plan.',
+    'watch_explanation': 'Watch your doctor’s explanation',
+    'eye_review_subtitle': 'Your eye check and plan reviewed by your doctor',
+    'eye_loading': 'Loading eye health…',
+    'eye_load_failed': 'Eye health could not be loaded',
+    'walkthrough_title': 'Doctor’s explanation',
+    'walkthrough_retry': 'Could not load explanation. Try again',
+    'walkthrough_play': 'Play explanation',
+    'walkthrough_pause': 'Pause explanation',
+    'playback_speed': 'Speed',
+    'right_eye': 'Right eye',
+    'left_eye': 'Left eye',
+    'retinal_scan': 'Retinal scan',
+    'walkthrough_video_notice':
+        'The corner video uses AI lip-sync with the doctor’s consented photo and recorded voice. The doctor recorded the explanation and placed the markers.',
+    'walkthrough_camera_notice':
+        'Your doctor recorded this video and voice and placed the retinal markers. Tap the video to resize it or use the swap icon to move it.',
+    'walkthrough_audio_notice':
+        'Your doctor recorded the explanation and placed the retinal markers.',
   },
   'hi': {
     'home': 'होम',
@@ -262,6 +285,115 @@ const patientWords = <String, Map<String, String>>{
     'no_entries': 'હજી કોઈ નોંધ નથી. માહિતી ન હોવી સામાન્ય પરિણામ નથી.',
     'loading_records': 'રેકોર્ડ લોડ થઈ રહ્યા છે…',
     'no_forms': 'હાલની યોજનામાં નોંધના ફોર્મ ઉપલબ્ધ નથી.',
+  },
+  'te': {
+    'home': 'హోమ్',
+    'eyes': 'కంటి ఆరోగ్యం',
+    'records': 'రికార్డులు',
+    'activity': 'కార్యకలాపాలు',
+    'profile': 'ప్రొఫైల్',
+    'home_title': 'మీ ఆరోగ్య సంరక్షణ వివరాలు',
+    'home_subtitle': 'డాక్టర్ నిర్ణయాలు, మీ రికార్డులు విడిగా కనిపిస్తాయి.',
+    'eyes_subtitle': 'మీ కంటి పరీక్షపై వైద్యుడి నిర్ణయాన్ని చూడండి',
+    'records_subtitle': 'మీ కొలతలను చూడండి లేదా నమోదు చేయండి',
+    'activity_subtitle': 'కార్యకలాపాలు, అడుగుల రికార్డులు చూడండి',
+    'profile_subtitle': 'భాష, గోప్యత, ఖాతా',
+    'plan_updated': 'మీ సంరక్షణ ప్రణాళిక నవీకరించబడింది',
+    'dismiss': 'మూసివేయండి',
+    'language': 'భాష',
+    'my_records': 'నా రికార్డులు',
+    'profile_title': 'ప్రొఫైల్ మరియు గోప్యత',
+    'display_preferences': 'ప్రదర్శన సెట్టింగ్‌లు',
+    'import_steps': 'ఈరోజు అడుగులను Health Connect నుంచి తీసుకోండి',
+    'steps_explanation':
+        'అడుగులను తీసుకోవడానికి Activity Recognition, Health Connect అనుమతులు ఇవ్వండి. ఈరోజు మొత్తం అడుగుల సంఖ్య మాత్రమే చదువుతాము. మీరు అడుగులను స్వయంగా కూడా నమోదు చేయవచ్చు.',
+    'insufficient_information':
+        'సమాచారం సరిపోదు. నిర్ణయం కోసం మీ వైద్యుడిని అడగండి.',
+    'sign_in': 'సైన్ ఇన్ చేయండి',
+    'activate': 'ఖాతాను సక్రియం చేయండి',
+    'reset_password': 'పాస్‌వర్డ్ మార్చండి',
+    'recover': 'ఖాతాను తిరిగి పొందండి',
+    'email': 'ఇమెయిల్ చిరునామా',
+    'password': 'పాస్‌వర్డ్',
+    'please_wait': 'దయచేసి వేచి ఉండండి…',
+    'send_recovery': 'ఖాతా రికవరీ లింక్ పంపండి',
+    'invitation': 'ఆహ్వానం ఉందా? ఖాతాను సక్రియం చేయండి',
+    'forgot_password': 'పాస్‌వర్డ్ మర్చిపోయారా?',
+    'back_to_sign_in': 'సైన్ ఇన్‌కు తిరిగి వెళ్లండి',
+    'review_boundary':
+        'వైద్యుడు సమీక్ష పూర్తి చేసిన తర్వాతే ఫలితాలు కనిపిస్తాయి.',
+    'activation_token': 'ఇమెయిల్‌లోని యాక్టివేషన్ కోడ్',
+    'reset_token': 'ఇమెయిల్‌లోని రీసెట్ కోడ్',
+    'choose_password': 'పాస్‌వర్డ్ ఎంచుకోండి (కనీసం 12 అక్షరాలు)',
+    'account_activated':
+        'ఖాతా సక్రియమైంది. కొత్త పాస్‌వర్డ్‌తో సైన్ ఇన్ చేయండి.',
+    'password_changed':
+        'పాస్‌వర్డ్ మారింది. కొత్త పాస్‌వర్డ్‌తో సైన్ ఇన్ చేయండి.',
+    'recovery_sent':
+        'మీ ఖాతా ఉంటే, దాన్ని తిరిగి పొందే సూచనలు ఇమెయిల్‌కు వస్తాయి.',
+    'welcome': 'మీ కంటి ఆరోగ్యం, వైద్యుడు ఆమోదించిన సంరక్షణ వివరాలు ఒకేచోట.',
+    'records_notice':
+        'మీ నోట్లు, కొలతలతో పాటు ప్రయోగశాల పరీక్షలు, వైద్యుడి సలహా అవసరం.',
+    'activity_locked':
+        'వ్యాయామానికి వైద్యుడి అనుమతి ఇంకా లేదు. మీకు ఏది సురక్షితమో అడగండి.',
+    'last_sync': 'చివరిసారి సింక్ చేసిన సమయం',
+    'never_synced': 'Health Connect నుంచి ఇంకా సింక్ కాలేదు',
+    'save_entry': 'నమోదును సేవ్ చేయండి',
+    'unit': 'కొలత ప్రమాణం',
+    'context': 'సందర్భం',
+    'meal_type': 'భోజనం రకం',
+    'notes': 'గమనికలు (ఐచ్ఛికం)',
+    'source': 'ప్రయోగశాల లేదా మూలం (తప్పనిసరి)',
+    'text_size': 'అక్షరాల పరిమాణం',
+    'simple_screens': 'సరళమైన స్క్రీన్లు',
+    'sign_out': 'సైన్ అవుట్ చేయండి',
+    'latest_decision': 'వైద్యుడి తాజా నిర్ణయం',
+    'no_review':
+        'మీ ఖాతాకు వైద్యుడు సమీక్షించిన పరీక్ష ఇంకా జత కాలేదు. ఆహ్వానం లేదా కేసు లింక్ కోసం క్లినిక్‌ను అడగండి.',
+    'urgent_notice':
+        'కొత్త లక్షణాలు లేదా అత్యవసర సమస్యలు ఉంటే మీ వైద్య బృందాన్ని సంప్రదించండి. ఈ యాప్ రోగ నిర్ధారణ చేయదు లేదా చికిత్సను మార్చదు.',
+    'manage_reminders': 'గుర్తుచేసే సూచనలను నిర్వహించండి',
+    'doctor_plan': 'వైద్యుడు ఆమోదించిన ప్రణాళిక',
+    'screening_only': 'ఏఐ స్క్రీనింగ్ మాత్రమే',
+    'eye_waiting':
+        'వైద్యుడు సమీక్షించిన ఫలితం కోసం వేచి ఉన్నాం. ఏఐ ఫలితం రోగ నిర్ధారణ కాదు.',
+    'doctor_activities': 'వైద్యుడు ఆమోదించిన కార్యకలాపాలు',
+    'activity_notice':
+        'ఇవి మీ కార్యకలాపాల రికార్డులు. వ్యాయామం సురక్షితమో కాదో అడుగుల సంఖ్యతో నిర్ణయించలేం.',
+    'glucose': 'రక్తంలో చక్కెర',
+    'hba1c': 'రక్తంలో సగటు చక్కెర (HbA1c)',
+    'meal': 'భోజనం',
+    'steps': 'అడుగులు',
+    'add': 'జోడించండి',
+    'correct': 'సరిచేయండి',
+    'delete': 'తొలగించండి',
+    'importing': 'డేటా తీసుకుంటున్నాం…',
+    'step_count': 'నడిచిన అడుగుల సంఖ్య',
+    'foods_portions': 'ఆహార పదార్థాలు, పరిమాణాలను కామాలతో విడదీసి నమోదు చేయండి',
+    'measured_value': 'కొలిచిన విలువ',
+    'no_entries':
+        'ఇంకా నమోదులు లేవు. డేటా లేకపోవడం అంటే ఫలితం సాధారణంగా ఉందని కాదు.',
+    'loading_records': 'రికార్డులు తెరుస్తున్నాం…',
+    'no_forms': 'మీ ప్రస్తుత ప్రణాళికలో నమోదు ఫారమ్‌లు లేవు.',
+    'watch_explanation': 'మీ వైద్యుడి వివరణను చూడండి',
+    'eye_review_subtitle':
+        'మీ వైద్యుడు సమీక్షించిన కంటి పరీక్ష, సంరక్షణ ప్రణాళిక',
+    'eye_loading': 'కంటి ఆరోగ్య వివరాలు తెరుస్తున్నాం…',
+    'eye_load_failed': 'కంటి ఆరోగ్య వివరాలు తెరవలేకపోయాం',
+    'walkthrough_title': 'వైద్యుడి వివరణ',
+    'walkthrough_retry': 'వివరణ తెరవలేకపోయాం. మళ్లీ ప్రయత్నించండి',
+    'walkthrough_play': 'వివరణను ప్లే చేయండి',
+    'walkthrough_pause': 'వివరణను పాజ్ చేయండి',
+    'playback_speed': 'వేగం',
+    'right_eye': 'కుడి కన్ను',
+    'left_eye': 'ఎడమ కన్ను',
+    'retinal_scan': 'రెటీనా స్కాన్',
+    'walkthrough_video_notice':
+        'మూలలోని వీడియోను వైద్యుడి అనుమతితో వారి ఫోటో, రికార్డ్ చేసిన స్వరంతో ఏఐ రూపొందించింది. వైద్యుడే వివరణను రికార్డ్ చేసి గుర్తులు పెట్టారు.',
+    'walkthrough_camera_notice':
+        'మీ వైద్యుడే ఈ వీడియోను, స్వరాన్ని రికార్డ్ చేసి రెటీనాపై గుర్తులు పెట్టారు. వీడియో పరిమాణం మార్చడానికి దాన్ని తాకండి. మరో మూలకు మార్చడానికి బాణాల గుర్తును తాకండి.',
+    'walkthrough_audio_notice':
+        'మీ వైద్యుడే వివరణను రికార్డ్ చేసి రెటీనాపై గుర్తులు పెట్టారు.',
   },
 };
 

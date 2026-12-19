@@ -74,9 +74,10 @@ class ConfigApiTest(unittest.TestCase):
         self.assertEqual(self.client.put("/api/v1/patient/profile", headers=self.patient,
             json={"literacy_support": True}).status_code, 403)
         updated = self.client.put("/api/v1/patient/profile", headers=self.patient,
-            json={"preferred_language": "gu", "text_scale": 1.3, "simplified_mode": True})
+            json={"preferred_language": "te", "text_scale": 1.3, "simplified_mode": True})
         self.assertEqual(updated.status_code, 200, updated.json)
         changed = self.client.get("/api/v1/patient/config", headers=self.patient)
+        self.assertEqual(changed.json["config"]["profile"]["preferred_language"], "te")
         self.assertNotEqual(first.json["config_version"], changed.json["config_version"])
         self.assertEqual(self.client.put("/api/v1/doctor/patients/p-1/profile", headers=self.other,
             json={"treatment_type": "insulin"}).status_code, 404)
@@ -90,6 +91,9 @@ class ConfigApiTest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/v1/health-worker/patients/p-1/summary", headers=self.worker).status_code, 404)
 
     def test_message_catalog_version_and_review_gate(self):
+        telugu = self.client.get("/api/v1/patient/catalog?language=te", headers=self.patient)
+        self.assertEqual(telugu.status_code, 200)
+        self.assertEqual(telugu.json["fallback_language"], "en")
         # Unapproved messages are hidden from patients (insert directly; no admin HTTP).
         self.db.message_catalog.insert_one({
             "language": "hi", "key": "contact_care_team", "version": 1,

@@ -36,12 +36,16 @@ void main() {
   });
 
   test('each supported language translates navigation and falls back to English', () {
-    for (final language in ['en', 'hi', 'gu']) {
+    for (final language in ['en', 'hi', 'gu', 'te']) {
       final repo = ConfigRepository(PatientApi());
       (repo.config['profile'] as Map)['preferred_language'] = language;
       expect(repo.tr('records'), isNotEmpty);
       expect(repo.tr('home_title'), isNotEmpty);
       expect(repo.tr('unknown_key'), 'unknown_key');
+      if (language == 'te') {
+        expect(repo.tr('eyes'), 'కంటి ఆరోగ్యం');
+        expect(repo.tr('watch_explanation'), 'మీ వైద్యుడి వివరణను చూడండి');
+      }
     }
     final repo = ConfigRepository(PatientApi());
     (repo.config['profile'] as Map)['preferred_language'] = 'xx';
