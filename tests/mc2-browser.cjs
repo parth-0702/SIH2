@@ -11,18 +11,23 @@ const lines = createInterface({input:backend.stdout})[Symbol.asyncIterator]();
 let browser;
 (async()=>{
   const {token} = JSON.parse((await lines.next()).value);
-  browser = await chromium.launch({channel:'msedge',headless:true});
+  browser = await chromium.launch({channel:process.env.MC2_BROWSER || 'msedge',headless:true});
   const page = await browser.newPage({viewport:{width:1440,height:1050},reducedMotion:'reduce'});
   page.setDefaultTimeout(12000);
   page.on('pageerror',e=>console.error(e.message));
   await page.addInitScript(t=>localStorage.setItem('netra_jwt',t),token);
-  let chain = Promise.resolve();
+  let chain = Promise.resolve(), failAI, aiCalls = 0;
   await page.route('**/*', async route=>{
     const url = new URL(route.request().url());
     if(url.origin!=='http://127.0.0.1:5189') return route.abort();
     if(url.pathname.startsWith('/api/')){
+      if(url.pathname.endsWith('/generate-ai-draft') && !url.search){
+        aiCalls++;
+        await new Promise(resolve => {failAI=resolve});
+        return route.fulfill({status:503,json:{error:'Simulated timeout'}});
+      }
       chain = chain.then(async()=>{
-        backend.stdin.write(JSON.stringify({url:url.pathname+url.search,auth:route.request().headers().authorization||''})+'\n');
+        backend.stdin.write(JSON.stringify({body:route.request().postDataJSON(),url:url.pathname+url.search,auth:route.request().headers().authorization||''})+'\n');
         const response=JSON.parse((await lines.next()).value);
         if(response.status>=400) console.error(url.pathname,response.status);
         await route.fulfill({...response,body:Buffer.from(response.body,'base64')});
@@ -44,11 +49,69 @@ let browser;
   await dialog.screenshot({path:path.join(out,'reliability.png')});
   await dialog.getByRole('button',{name:'Close'}).click();
   await card.click();
+  const panel = page.locator('dialog.case-detail > .modal-card');
+  await panel.locator('.modal-img').first().evaluate(img=>img.decode());
+  for (const [width,height] of [[1167,832],[360,800],[1440,1050]]) {
+    await page.setViewportSize({width,height});
+    await panel.evaluate(el=>{el.scrollTop=0;});
+    const bounds=await panel.boundingBox();
+    if(!bounds || Math.abs(bounds.x+bounds.width/2-width/2)>2 || Math.abs(bounds.y+bounds.height/2-height/2)>2)
+      throw Error('Case detail is off center at '+width+': '+JSON.stringify(bounds));
+    if(await panel.evaluate(el=>el.scrollWidth>el.clientWidth+1)) throw Error('Case overflows at '+width);
+    const action=await panel.locator('.case-photo-actions a').boundingBox();
+    if(!action || action.height>85) throw Error('Retinal view action stretched at '+width);
+    await page.screenshot({path:path.join(out,'case-detail-'+width+'.png')});
+    console.log('Centered case detail',width,height,'button height',action.height);
+  }
   await page.getByRole('button',{name:'Show Grad-CAM overlay'}).click();
   await page.locator('.gradcam-ready .gradcam-layer').first().waitFor();
+  const aligned = await panel.locator('.gradcam-ready').first().evaluate(stack=>{
+    const photo=stack.querySelector('.gradcam-base'), overlay=stack.querySelector('.gradcam-layer');
+    const a=photo.getBoundingClientRect(), b=overlay.getBoundingClientRect();
+    return Math.abs(a.width*photo.naturalHeight/photo.naturalWidth-a.height)<1 &&
+      ['x','y','width','height'].every(key=>Math.abs(a[key]-b[key])<1) &&
+      getComputedStyle(overlay).objectFit==='fill';
+  });
+  if(!aligned) throw Error('Grad-CAM and photo bounds differ');
   await page.locator('.gradcam-ready').first().scrollIntoViewIfNeeded();
   await page.screenshot({path:path.join(out,'case.png')});
-  console.log('Verified priority queue, reliability chart and Grad-CAM in Edge');
+  if(process.argv.includes('--draft')){
+    await page.getByRole('button',{name:/Review Case/i}).first().click();
+    const generate = page.getByRole('button',{name:'Generate draft',exact:true});
+    await generate.scrollIntoViewIfNeeded();
+    const start = Date.now();
+    await generate.click();
+    const use = page.getByRole('button',{name:'Use this draft'}).first();
+    await use.waitFor({timeout:5000});
+    console.log('Local options visible with AI still pending in',Date.now()-start,'ms');
+    await page.getByText(/AI personalization is running/).waitFor();
+    if(!failAI) throw Error('Missing AI request');
+    failAI();
+    await page.getByText(/No verified AI draft/).waitFor();
+    const answers = page.locator('.clinical-draft-answers').first();
+    await answers.getByText(/retinal model result and doctor grade/i).waitFor();
+    const source = answers.getByRole('link',{name:/ADA Diabetes Plate/}).first();
+    if(!(await source.getAttribute('href')).startsWith('https://diabetesfoodhub.org/')) throw Error('Missing plate reference');
+    const labels = await answers.locator('dt').allTextContents();
+    const values = await answers.locator('dd').evaluateAll(rows=>rows.map(row=>row.firstChild.textContent.trim()));
+    if(labels.length!==5 || values.length!==5 || values.some(v=>!v)) throw Error('Incomplete draft preview');
+    await answers.scrollIntoViewIfNeeded();
+    await page.screenshot({path:path.join(out,'draft-offline.png')});
+    await use.click();
+    await page.getByText(/Applied local guideline template/).waitFor();
+    await page.getByRole('link',{name:/ADA Diabetes Plate/}).first().waitFor();
+    for(const [i,label] of labels.entries()){
+      const field = page.getByLabel(label,{exact:true});
+      await field.waitFor();
+      if(await field.inputValue()!==values[i]) throw Error('Draft mismatch in '+label);
+    }
+    console.log('All five preview answers match their editable fields');
+    await page.getByRole('button',{name:/Use local guidelines without AI/}).click();
+    await use.waitFor();
+    if(aiCalls!==1) throw Error('Local button contacted AI');
+    console.log('Verified draft application after 503 and local-only generation');
+  }
+  console.log('Verified priority queue, reliability chart and Grad-CAM in browser');
 })().catch(e=>{console.error(e.message);process.exitCode=1;}).finally(async()=>{
   if(browser)await browser.close();
   backend.stdin.end();

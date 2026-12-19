@@ -20,11 +20,11 @@ class ProviderFailoverTest(unittest.TestCase):
             "eligible_options": [{"id": "assessment"}, {"id": "activity"}],
         }
 
-    def test_hydrogen_default_omits_sampling_and_does_not_switch_models(self):
+    def test_explicit_hydrogen_omits_sampling_and_does_not_switch_models(self):
         client = MagicMock()
         client.__enter__.return_value = client
         client.models.generate_content.side_effect = TimeoutError()
-        with patch.dict(os.environ, {"GEMINI_API_KEY": "synthetic", "GEMINI_CARE_MODEL": ""}), \
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "synthetic", "GEMINI_CARE_MODEL": "gemini-4-hydrogen"}), \
                 patch("google.genai.Client", return_value=client) as factory:
             with self.assertRaises(TimeoutError):
                 _provider_generate(self.payload)
@@ -34,6 +34,16 @@ class ProviderFailoverTest(unittest.TestCase):
         self.assertEqual(generate.call_args.kwargs["model"], "gemini-4-hydrogen")
         self.assertIsNone(generate.call_args.kwargs["config"].temperature)
         self.assertEqual(generate.call_args.kwargs["config"].thinking_config.thinking_level.value, "MEDIUM")
+
+    def test_default_calls_lite_directly_and_records_actual_target(self):
+        client = MagicMock()
+        client.__enter__.return_value = client
+        client.models.generate_content.return_value.text = '{"options":[],"_provider_model":"incorrect"}'
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "synthetic", "GEMINI_CARE_MODEL": ""}), patch("google.genai.Client", return_value=client):
+            result = _provider_generate(self.payload)
+        client.models.generate_content.assert_called_once()
+        self.assertEqual(client.models.generate_content.call_args.kwargs["model"], "gemini-3.5-flash-lite")
+        self.assertEqual(result["_provider_model"], "gemini-3.5-flash-lite")
 
     def test_sdk_transport_limits_and_retry(self):
         import httpx
@@ -76,7 +86,7 @@ class ProviderFailoverTest(unittest.TestCase):
         client.models.generate_content.side_effect = [failure, MagicMock(text='{"options": []}')]
         with patch.dict(os.environ, {"GEMINI_API_KEY": "synthetic", "GEMINI_CARE_MODEL": "gemini-3.5-flash"}), \
                 patch("google.genai.Client", return_value=client):
-            self.assertEqual(_provider_generate(self.payload), {"options": []})
+            self.assertEqual(_provider_generate(self.payload), {"options": [], "_provider_model": "gemini-3.5-flash-lite"})
         calls = client.models.generate_content.call_args_list
         self.assertEqual([c.kwargs["model"] for c in calls], ["gemini-3.5-flash", "gemini-3.5-flash-lite"])
         self.assertEqual(json.loads(calls[0].kwargs["contents"]), json.loads(calls[1].kwargs["contents"]))
@@ -88,7 +98,7 @@ class ProviderFailoverTest(unittest.TestCase):
         client.__enter__.return_value = client
         client.models.generate_content.side_effect = [failure, MagicMock(text='{"options": []}')]
         with patch.dict(os.environ, {"GEMINI_API_KEY": "synthetic", "GEMINI_CARE_MODEL": "gemini-4-hydrogen"}), patch("google.genai.Client", return_value=client):
-            self.assertEqual(_provider_generate(self.payload), {"options": []})
+            self.assertEqual(_provider_generate(self.payload), {"options": [], "_provider_model": "gemini-3.5-flash-lite"})
         self.assertEqual([call.kwargs["model"] for call in client.models.generate_content.call_args_list],
                          ["gemini-4-hydrogen", "gemini-3.5-flash-lite"])
 

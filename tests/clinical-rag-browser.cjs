@@ -64,7 +64,7 @@ const {spawn} = require('node:child_process');
     await dialog.waitFor();
     assert.equal(await dialog.locator('.clinical-draft-option').count(), 3);
     await dialog.getByText('Retinal strain risk: CRITICAL', {exact: true}).waitFor();
-    await dialog.getByText('Cited evidence', {exact: false}).first().click();
+    await dialog.getByText('All retrieved passages', {exact: false}).first().click();
     await page.screenshot({path: path.join(output, 'desktop-options.png'), fullPage: true});
     await dialog.getByRole('button', {name: 'Use this draft'}).first().click();
     assert.equal(await dialog.count(), 0);

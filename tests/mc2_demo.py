@@ -72,7 +72,13 @@ def main():
         for line in sys.stdin:
             request = json.loads(line)
             assert request["url"].startswith("/api/")
-            result = client.get(request["url"],headers={"Authorization":request["auth"]})
+            auth = {"Authorization": request["auth"]}
+            if request.get("body") is not None:
+                assert request["url"].endswith(("/generate-ai-draft?source=guidelines", "/exercise-options"))
+                with patch("care_rag._provider_generate", side_effect=AssertionError("Local only")):
+                    result = client.post(request["url"], headers=auth, json=request["body"])
+            else:
+                result = client.get(request["url"], headers=auth)
             print(json.dumps(dict(status=result.status_code,contentType=result.content_type,
                                   body=base64.b64encode(result.data).decode())),file=channel,flush=True)
 

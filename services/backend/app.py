@@ -1952,7 +1952,8 @@ def rag_selection_record(db, case, data, care_plan):
         "sources": option["sources"], "field_citations": option["field_citations"],
         "personalization": option.get("personalization", {}),
         "missing_information": option["missing_information"], "safety_audit": draft["safety_audit"],
-        "generation_mode": draft["generation_mode"], "retrieval_engine": draft["retrieval_engine"], "edits": edits}
+        "generation_mode": draft["generation_mode"], "provider_model": draft.get("provider_model"),
+        "retrieval_engine": draft["retrieval_engine"], "edits": edits}
 
 
 @app.route("/api/doc/cases/<case_id>/review", methods=["POST"])

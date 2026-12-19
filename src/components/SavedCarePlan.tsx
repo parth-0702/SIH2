@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { DraftSources, draftOrigin } from './DraftSources';
 import { api, type Case, type SavedCarePlan as PlanRecord } from '../api';
 import { EXERCISE_FACTORS } from '../exercise-context';
 import { formatDate, GRADE_LABELS } from '../dash-utils';
@@ -60,6 +61,7 @@ export function SavedCarePlan({c}: {c: Case}) {
     {selected && <>
       <p className="saved-plan-meta">Saved by {selected.author_name || c.doctor_name || 'Doctor'} · {formatDate(selected.approved_at || selected.created_at)}</p>
       {!latest && <p className="saved-plan-previous" role="note">Viewing an earlier saved version. The latest approved plan remains active for the patient.</p>}
+      {selected.suggestion?.generation_mode && <p>Draft prepared with {draftOrigin(selected.suggestion.generation_mode, selected.suggestion.provider_model)}. The doctor approved the final wording.</p>}
       <dl className="saved-plan-fields">
         <div><dt>Decision</dt><dd>{review?.decision ?? (latest ? c.status : 'Not captured in this older version')}</dd></div>
         <div><dt>Doctor grade</dt><dd>{grade == null ? 'Not captured in this older version' : `Grade ${grade} — ${GRADE_LABELS[grade] ?? ''}`}</dd></div>
@@ -67,13 +69,16 @@ export function SavedCarePlan({c}: {c: Case}) {
         <div><dt>Referral note</dt><dd>{display(referralNote)}</dd></div>
         {PLAN_FIELDS.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{key === 'activity_clearance'
           ? ({none: 'No exercise clearance', limited: 'Limited activity', approved: 'Approved as specified'}[String(selected.plan[key])] ?? 'Not assessed')
-          : display(selected.plan[key])}</dd></div>)}
+          : display(selected.plan[key])}
+          {selected.suggestion && !!selected.plan[key] && <DraftSources field={key} record={selected.suggestion}
+            mode={selected.suggestion.generation_mode} edited={!!selected.suggestion.edits?.[key]} />}
+        </dd></div>)}
       </dl>
       {!review && !latest && <p className="saved-plan-meta">Historical notes and grades were not stored with this older plan; they cannot be reconstructed from the current case.</p>}
       {assessment && <details className="saved-plan-details"><summary>Recorded exercise assessments</summary>
         <dl className="saved-plan-fields">{EXERCISE_FACTORS.map(factor => <div key={factor.key}><dt>{factor.label}</dt><dd>{factor.options.find(([value]) => value === assessment[factor.key])?.[1] ?? 'Not yet assessed'}</dd></div>)}</dl>
       </details>}
-      {selected.suggestion?.sources?.length ? <details className="saved-plan-details"><summary>Guideline sources used for this draft</summary>
+      {selected.suggestion?.sources?.length ? <details className="saved-plan-details"><summary>All retrieved sources, including background material</summary>
         {selected.suggestion.sources.map((source, index) => <div className="saved-plan-source" key={`${source.id}-${index}`}>
           {/^https?:\/\//.test(source.url) ? <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a> : <strong>{source.title}</strong>}
           {source.excerpt && <p>{source.excerpt}</p>}

@@ -9,6 +9,7 @@ import 'pose_session.dart';
 import 'health_steps.dart';
 import 'clinical_text.dart';
 import 'patient_language.dart';
+import 'plan_sources.dart';
 import 'patient_widgets.dart';
 import 'exercise_guide.dart';
 import 'exercise_video_link.dart';
@@ -1272,6 +1273,7 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
                       '${uiWord(context, 'doctor_plan')} • ${versioned['version']}',
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
+                    PlanOrigin(plan: versioned),
                     if ((row['plan_changes'] as List? ?? []).isNotEmpty)
                       Text(
                         'Updated since the previous plan: ${(row['plan_changes'] as List).join(', ')}',
@@ -1318,6 +1320,7 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
                                     patientPlanText(item.key, item.value),
                                     style: const TextStyle(height: 1.4),
                                   ),
+                                PlanSources(plan: versioned, field: item.key),
                                 if (patientPlanText(item.key, item.value) !=
                                     _planValue(item.value))
                                   ExpansionTile(

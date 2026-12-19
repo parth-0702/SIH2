@@ -34,7 +34,13 @@ Use ONLY the supplied retrieved guideline passages, clinical_context, exercise_c
 and eligible_options. Write exactly two distinct patient-specific options. The eligible options
 are schema scaffolds, NOT answers to copy. Return each selected id with a plan containing ONLY
 the following four narrative fields. The server retains every other clinical field. Rewrite nutrition_guidance, activity_restrictions,
-glucose_instructions and precautions in plain language (aim for 40-60 words each).
+glucose_instructions and precautions in plain language. Use two short sentences per field.
+Lead with a concrete discussion point tied to a recorded fact, then name the decision
+or missing detail the clinician must check. Avoid repeating the same summary in each field.
+For nutrition use the recorded food pattern and preferences where safe. For glucose,
+distinguish patient logs from clinician measurements. For precautions identify what
+needs review. For activity describe the unresolved assessment or hold. Never treat an
+unknown factor as stable. Do not repeat the server's restriction paragraph.
 Tailor the decisions and explanations, not just a demographic opening sentence.
 Use recorded age, retinal grade, activity baseline, mobility, falls, foot/heart/kidney status,
 medicines, diet preferences/allergies and measurements when supplied. Do not assume missing facts.
@@ -253,19 +259,25 @@ def _candidates(case, context, missing, passages):
     safety = passages[0]
     plate, movement, food = (by_section[key] for key in ("ada-plate", "who-movement", "icmr-food"))
     variants = [
-        ("Conservative assessment and gradual activity review", "Resolve missing clinical information before considering gradual activity.", [safety, plate]),
-        ("ADA Plate and movement discussion", "Discuss balanced portions and reducing sitting after contraindication assessment.", [plate, movement, safety]),
-        ("Closer clinical and nutrition review", "Review missing measurements and culturally familiar food choices; no intensive targets are inferred.", [food, plate, safety]),
+        ("Review the screening result", "Check the retinal findings and identify gaps in the record.", [safety, plate]),
+        ("Review meals and monitoring", "Discuss usual meals alongside the available glucose records.", [plate, movement, safety]),
+        ("Review activity and daily routine", "Check activity limits and discuss food choices that fit the patient's routine.", [food, plate, safety]),
     ]
     result = []
     for base, (title, emphasis, evidence) in zip(base_options, variants):
         plan = deepcopy(base["plan"])
-        plan["clinical_findings"] = (
-            f"Recorded retinal screening grade: {case.get('ai_grade', 'not recorded')}; "
-            f"doctor grade: {case.get('doctor_grade') if case.get('doctor_grade') is not None else 'not yet confirmed'}. "
-            "Confirm findings independently. "
-            + ("Missing or unverified: " + ", ".join(missing).replace("_", " ") + "." if missing else "Clinical context requires clinician verification.")
-        )
+        screening = _grade(case.get("ai_grade"))
+        if screening is None:
+            screening = _grade(case.get("dr_predicted_grade"))
+        doctor = _grade(case.get("doctor_grade"))
+        # Keep missing data in the separate review checklist, outside patient-facing text.
+        plan["clinical_findings"] = " ".join([
+            f"Retinal screening suggested grade {screening}." if screening is not None else "No screening grade was recorded.",
+            f"The doctor recorded grade {doctor}." if doctor is not None else "The doctor has not confirmed a grade yet.",
+            "The grades differ. Review the images before approval." if audit["grade_disagreement"] else "",
+        ]).strip()
+        # A prompt to choose a date is not a follow-up interval.
+        plan["follow_up_interval"] = ""
         plan["activity_clearance"] = "none"
         plan["approved_activities"] = []
         plan["activity_restrictions"] = audit["contraindications_flagged"][0]
@@ -319,6 +331,13 @@ def _gemini_request_limits(request):
         request.extensions["trace"] = record_stage
 
 
+DEFAULT_CARE_MODEL = "gemini-3.5-flash-lite"
+
+
+def primary_care_model():
+    return os.getenv("GEMINI_CARE_MODEL", "").strip() or DEFAULT_CARE_MODEL
+
+
 def _provider_generate(payload):
     """Only Gemini receives allowlisted context; SDK timeouts bound cold requests."""
     from google import genai
@@ -348,14 +367,14 @@ def _provider_generate(payload):
                         "required": context_keys, "properties": {key: {"type": "string",
                             "minLength": 20, "maxLength": 400} for key in context_keys}}
                 }}}}}
-    primary_model = os.getenv("GEMINI_CARE_MODEL", "").strip() or "gemini-4-hydrogen"
+    primary_model = primary_care_model()
     # The larger model can return a transient 5xx while the reviewed, smaller
     # model remains available. Keep the same evidence and schema on fallback.
     models = [primary_model]
-    if primary_model != "gemini-3.5-flash-lite":
-        models.append("gemini-3.5-flash-lite")
+    if primary_model != DEFAULT_CARE_MODEL:
+        models.append(DEFAULT_CARE_MODEL)
     # Read timeouts apply per network operation, not to the complete draft.
-    timeout_ms = 85_000 if primary_model == "gemini-4-hydrogen" else 50_000 // len(models)
+    timeout_ms = 85_000 if primary_model == "gemini-4-hydrogen" else 25_000
     # Omit redundant template prose. Keep clinical context, safety audit,
     # exercise holds and all retrieved evidence intact.
     compact = {**payload, "eligible_options": [
@@ -386,7 +405,12 @@ def _provider_generate(payload):
                         logger.warning("Gemini connection timed out; retrying connection once")
                 if not response.text:
                     raise ValueError("Provider returned no draft text")
-                return json.loads(response.text)
+                result = json.loads(response.text)
+                if not isinstance(result, dict):
+                    raise ValueError("Expected a draft object")
+                # Record the successful request target, never a model-supplied label.
+                result["_provider_model"] = model
+                return result
             except Exception as exc:
                 transient = (getattr(exc, "code", None) in (429, 500, 502, 503, 504)
                              or isinstance(exc, TimeoutError)
@@ -524,17 +548,39 @@ def _generate_care_plan_options(case, recent_entries, guidelines_only):
     options = _candidates(case, context, missing, passages)
     from exercise_recommendations import exercise_options
     exercise = exercise_options(case)
+    provider_model = None
     if guidelines_only:
         # Keep full excerpts in the evidence viewer, outside bounded patient fields.
+        vitals = context["clinician_recorded_vitals"]
+        pattern = context.get("dietary_pattern")
+        meal = f"a usual {pattern} meal" if pattern in ("vegetarian", "vegan", "mixed") else "a usual meal"
+        allergy_check = ("Check the recorded allergies before discussing food choices."
+                         if context.get("food_allergies") else "Confirm food allergies and preferences first.")
+        glucose = ("Review the recorded glucose results with the patient."
+                   if any(k in vitals for k in ("glucose_mg_dl", "hba1c_percent"))
+                   else "No clinician-recorded glucose or HbA1c result was supplied. Ask what readings are available.")
+        if not context.get("current_medications"):
+            glucose += " Confirm current medicines before deciding how to monitor glucose."
+        else:
+            glucose += " Review the medication list and agree on monitoring with the patient."
+        held = bool(exercise.get("missing_information"))
         for option in options:
             plan = option["plan"]
-            plan["nutrition_guidance"] = "Discuss the ADA Plate Method with the clinician."
+            plan["glucose_instructions"] = glucose
+            plan["nutrition_guidance"] = f"{allergy_check} Use {meal} to discuss the ADA Plate Method."
+            if held:
+                plan["precautions"] = "The activity assessment is incomplete. No exercise has been cleared in this draft."
             plan["activity_restrictions"] = safety_audit(case, missing)["contraindications_flagged"][0]
             if option["id"] == "activity":
-                plan["nutrition_guidance"] += " Review food preferences and access to culturally familiar foods."
-                plan["activity_restrictions"] += " Discuss baseline movement and sitting time before considering changes."
+                plan["nutrition_guidance"] += " Ask which foods are affordable and available at home."
+                plan["activity_restrictions"] += " Review daily movement, sitting time and any limits on mobility."
             elif option["id"] == "nutrition":
-                plan["nutrition_guidance"] += " Review current portions and meal patterns with the care team."
+                plan["nutrition_guidance"] += " Ask which portions or meal times vary during the week."
+                plan["glucose_instructions"] += " Ask how available readings relate to meal times."
+            if "specialist_review_needed" in (context.get("renal_status"), (context.get("exercise_context") or {}).get("renal_status")):
+                plan["nutrition_guidance"] += " Kidney review is pending. Defer individual nutrition targets to the reviewing clinician."
+                option["field_citations"]["nutrition_guidance"].extend(
+                    p["id"] for p in passages if p["section_id"] == "kdigo-ckd")
             validate_retinal_activity(case, plan)
         mode = "guideline_only"
         notice = "Local guideline template. No AI personalization. Check all fields and citations before approval."
@@ -549,6 +595,7 @@ def _generate_care_plan_options(case, recent_entries, guidelines_only):
             for attempt in range(2):
                 try:
                     generated = _provider_generate(payload)
+                    provider_model = generated.pop("_provider_model", None)
                     options = _validate_generated(generated, options, context)
                     break
                 except Exception as exc:
@@ -595,7 +642,7 @@ def _generate_care_plan_options(case, recent_entries, guidelines_only):
         "exercise_recommendations": exercise,
         "exercise_suggestions": exercise_suggestions,
         "collection_version": version, "review_due": REVIEW_DUE, "draft_only": True,
-        "generation_mode": mode, "retrieval_engine": passages[0]["retrieval_engine"],
+        "generation_mode": mode, "provider_model": provider_model, "retrieval_engine": passages[0]["retrieval_engine"],
         "notice": notice, "policy": {"id": POLICY_ID, "title": "Netra-Screen conservative Grade 2–4 safety policy",
             "kind": "local_policy", "text": STRAIN_RESTRICTION},
         "input_fingerprint": input_fingerprint(case, recent_entries)}

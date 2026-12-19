@@ -1,0 +1,136 @@
+/* A top-layer dialog keeps dashboard transforms and sidebars out of the layout. */
+html:has(dialog.case-detail[open]) { overflow: hidden; }
+dialog.case-detail {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: clamp(10px, 3vmin, 32px);
+  color: inherit;
+  background: transparent;
+  overflow: hidden;
+}
+dialog.case-detail[open] { display: grid; place-items: center; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+dialog.case-detail::backdrop { background: rgb(20 43 52 / 48%); backdrop-filter: blur(5px); }
+dialog.case-detail > .modal-card {
+  width: min(100%, 1060px);
+  max-width: 100%;
+  max-height: min(100%, 92dvh);
+  box-sizing: border-box;
+  margin: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 100px;
+  overflow-wrap: anywhere;
+  border-radius: 20px;
+  box-shadow: 0 22px 72px rgb(12 36 45 / 25%);
+  --panel-space: clamp(16px, 2.4vw, 28px);
+}
+.case-detail .modal-card > .modal-header {
+  align-items: center;
+  padding: 16px var(--panel-space);
+  background: inherit;
+  z-index: 6;
+  border-bottom: 1px solid #94aba644;
+}
+@media (min-height: 670px) and (min-width: 720px) {
+  .case-detail .modal-card > .modal-header { position: sticky; top: 0; }
+}
+.case-detail .modal-header > div { min-width: 0; }
+.case-detail .modal-header .modal-close { width: 40px; height: 40px; font-size: 19px; }
+.case-detail .modal-card > .dash-alert { margin: 16px var(--panel-space) 0; }
+.case-detail .modal-card > section { margin: 12px var(--panel-space) 0; }
+.case-detail .modal-card .image-choice-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.case-detail .modal-card > .modal-body {
+  display: grid;
+  grid-template-columns: minmax(0, .94fr) minmax(0, 1.06fr);
+  align-items: start;
+  padding: var(--panel-space);
+  gap: var(--panel-space);
+}
+.case-detail .modal-body .modal-images {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.case-detail .case-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.case-detail .case-photo-grid .modal-img-wrap {
+  width: 100%;
+  max-width: min(100%, max(290px, 45dvh));
+  justify-self: center;
+  text-align: center;
+}
+.case-detail .case-photo-grid .modal-img,
+.case-detail .case-photo-grid .gradcam-stack {
+  width: 100%;
+  object-fit: contain;
+  border-radius: 12px;
+}
+.case-detail .case-photo-grid .modal-img-wrap > .loading-image > .modal-img,
+.case-detail .case-photo-grid .gradcam-stack .gradcam-base {
+  position: static;
+  aspect-ratio: auto;
+  height: auto;
+  border: 0;
+}
+/* The model resizes the complete photo to a square. Map its overlay back
+   into the same natural bounds as the retinal photo, without letterboxing. */
+.case-detail .case-photo-grid .gradcam-stack { aspect-ratio: auto; }
+.case-detail .case-photo-grid .gradcam-stack[aria-busy="true"] { min-height: 180px; }
+.case-detail .case-photo-grid .gradcam-stack > .loading-image { position: relative; height: auto; }
+.case-detail .case-photo-grid .gradcam-stack .gradcam-layer { object-fit: fill; border: 0; }
+.case-detail .case-photo-grid .gradcam-caption strong { color: inherit; }
+.case-detail .case-photo-grid .gradcam-key { flex-wrap: wrap; }
+.case-detail .case-photo-grid p { font-size: 13px; line-height: 1.45; padding: 8px 0 0; margin: 0; }
+.case-detail .case-photo-actions {
+  display: grid;
+  gap: 8px;
+  width: min(100%, max(290px, 45dvh));
+  justify-self: center;
+}
+.case-detail .case-photo-actions .button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 12px;
+  min-height: 44px;
+  height: auto;
+  width: 100%;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.4;
+}
+.case-detail .modal-result .modal-dl dt { flex-shrink: 1; }
+.case-detail .modal-result .modal-dl dd { max-width: 68%; min-width: 0; }
+@media (min-width: 841px) and (min-height: 760px) {
+  .case-detail .modal-images:not(:has(.modal-img-wrap:nth-child(2))) {
+    position: sticky;
+    top: 106px;
+  }
+}
+@media (max-width: 840px) {
+  .case-detail .modal-card > .modal-body { grid-template-columns: minmax(0, 1fr); }
+  .case-detail .modal-card .modal-actions .button { flex: 1 1 100%; white-space: normal; }
+  .case-detail .case-photo-grid .modal-img-wrap { max-width: 340px; }
+  .case-detail .case-photo-actions { width: min(100%, 340px); }
+}
+@media (max-width: 719px) {
+  dialog.case-detail > .modal-card { max-height: 100%; border-radius: 14px; }
+  .case-detail .modal-card > .modal-header { position: relative; flex-direction: column; align-items: start; padding-right: 60px; gap: 8px; }
+  .case-detail .modal-header .modal-header-right { justify-content: start; }
+  .case-detail .modal-header .modal-close { position: absolute; top: 12px; right: 12px; }
+  .case-detail .modal-dl > div { flex-wrap: wrap; gap: 4px 10px; }
+  .case-detail .modal-result .modal-dl dd { max-width: 100%; text-align: left; }
+}
