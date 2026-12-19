@@ -322,12 +322,11 @@ class WalkthroughApiTest(unittest.TestCase):
             )
         self.assertEqual(video_bytes, b"mp4-output")
         self.assertEqual(talk_id, "tlk_natural")
-        self.assertEqual(captured.get("driver_url"), "bank://natural/")
-        cfg = captured.get("config", {})
-        self.assertTrue(cfg.get("fluent"))
-        self.assertTrue(cfg.get("stitch"))
-        self.assertTrue(cfg.get("sharpen"))
-        self.assertTrue(cfg.get("auto_match"))
+        self.assertEqual(captured, {
+            "source_url": "https://d-id.example/images",
+            "script": {"type": "audio", "audio_url": "https://d-id.example/audios"},
+            "config": {"pad_audio": 0.0},
+        })
 
     def test_did_error_sanitizes_key_and_recovers_stale_processing(self) -> None:
         err = walkthrough_api.urllib.error.HTTPError(

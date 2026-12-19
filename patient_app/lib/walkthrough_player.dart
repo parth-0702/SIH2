@@ -124,7 +124,7 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
       audio.addListener(_tick);
       setState(() => _walkthrough = wt);
       if (wt['has_doctor_photo'] == true) unawaited(_loadPhoto(audio));
-      unawaited(_loadVideo(audio, wt, () => media('video'), 30));
+      unawaited(_loadVideo(audio, wt, () => media('video'), 100));
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     }
@@ -143,8 +143,9 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
     VideoPlayerController audio,
     Map<String, dynamic> wt,
     VideoPlayerController Function() create,
-    int attempts,
-  ) async {
+    int attempts, {
+    int mediaAttempts = 2,
+  }) async {
     if (wt['video_status'] == 'processing' && attempts > 0) {
       _poll = Timer(const Duration(seconds: 6), () async {
         try {
@@ -157,11 +158,14 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
           }
           await _loadVideo(audio, updated, create, attempts - 1);
         } on ApiException {
-          // Keep playing the original voice when the server is unavailable.
+          if (mounted && _audio == audio) {
+            await _loadVideo(audio, wt, create, attempts - 1);
+          }
         }
       });
       return;
     }
+    if (_walkthrough != wt) setState(() => _walkthrough = wt);
     if (wt['has_video'] != true) return;
     final video = create();
     _video = video;
@@ -174,6 +178,19 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
       _syncVideo();
     } catch (_) {
       _dropVideo(video);
+      if (mounted && _audio == audio && mediaAttempts > 1) {
+        _poll = Timer(const Duration(seconds: 6), () {
+          unawaited(
+            _loadVideo(
+              audio,
+              wt,
+              create,
+              attempts,
+              mediaAttempts: mediaAttempts - 1,
+            ),
+          );
+        });
+      }
     }
   }
 
@@ -206,7 +223,7 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
       if (video.value.playbackSpeed != _speed) {
         await video.setPlaybackSpeed(_speed);
       }
-      if ((video.value.position - value.position).inMilliseconds.abs() > 120) {
+      if ((video.value.position - value.position).inMilliseconds.abs() > 300) {
         await video.seekTo(value.position);
       }
       final play = value.isPlaying && !value.isBuffering;
@@ -395,9 +412,15 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
                   ),
                 ),
                 child: Text(
-                  hasVideo
-                      ? (isCameraVideo ? 'Doctor video' : 'Lip-sync ready')
-                      : 'Voice + spots',
+                  uiWord(context, switch (wt['video_status']) {
+                    _ when hasVideo =>
+                      isCameraVideo
+                          ? 'walkthrough_doctor_video'
+                          : 'walkthrough_lipsync_ready',
+                    'processing' => 'walkthrough_video_preparing',
+                    'failed' || 'ready' => 'walkthrough_video_unavailable',
+                    _ => 'walkthrough_voice_only',
+                  }),
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
