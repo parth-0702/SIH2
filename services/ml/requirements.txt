@@ -1,5 +1,6 @@
-torch>=2.0.0
-torchvision>=0.15.0
+# Matched pair for the TorchScript export contract in train_structures.py.
+torch==2.14.0
+torchvision==0.29.0
 pillow>=9.0.0
 fastapi>=0.100.0
 uvicorn>=0.20.0

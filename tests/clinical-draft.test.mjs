@@ -1,7 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clinicalDraftFields } from '../src/clinical-draft.ts';
+import { applyClinicalDraft, clinicalDraftFields } from '../src/clinical-draft.ts';
 import { initialExerciseAssessment, toggleExercise } from '../src/exercise-context.ts';
+
+test('a new draft preserves doctor orders and resets activity clearance', () => {
+  const orders = {follow_up_date:'2027-01-04', follow_up_interval:'doctor interval',
+    prescription:'doctor order', medication_schedule:'doctor schedule', referral_instructions:'doctor referral'};
+  const result = applyClinicalDraft({...orders, activity_clearance:'approved', step_goal:'123'},
+    {clinical_findings:'Recorded findings', activity_clearance:'none', referral_instructions:'template'});
+  for (const [key, value] of Object.entries(orders)) assert.equal(result[key], value);
+  assert.equal(result.activity_clearance, 'none');
+  assert.equal(result.step_goal, '');
+  assert.equal(result.clinical_findings, 'Recorded findings');
+});
 
 test('applying a draft clears old targets and never puts citation objects in patient fields', () => {
   const result = clinicalDraftFields({clinical_findings: 'Review independently',

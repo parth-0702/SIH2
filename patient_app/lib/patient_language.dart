@@ -69,3 +69,20 @@ String patientPlanText(String key, dynamic value) {
   }
   return text;
 }
+
+// Show decisions together, keeping every other approved field in its original order.
+Iterable<MapEntry<String, dynamic>> orderedPlanItems(
+  Map<String, dynamic> plan,
+) sync* {
+  const priority = [
+    'precautions',
+    'nutrition_guidance',
+    'activity_clearance',
+    'approved_activities',
+    'activity_restrictions',
+  ];
+  for (final key in priority) {
+    if (plan.containsKey(key)) yield MapEntry(key, plan[key]);
+  }
+  yield* plan.entries.where((entry) => !priority.contains(entry.key));
+}

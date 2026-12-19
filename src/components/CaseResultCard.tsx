@@ -3,7 +3,8 @@ import { labels, sides } from './EyeCapture';
 import { LoadingImage, type LoadingImageStatus } from './LoadingImage';
 import { LogoLoader } from './LogoLoader';
 import { Link } from 'react-router-dom';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import './case-detail.css';
 import { api, type Case } from '../api';
 import { GRADE_COLORS, formatDate, urgencyBadge, confLabel } from '../dash-utils';
 import { useI18n } from '../i18n/I18nContext';
@@ -169,10 +170,18 @@ export default function CaseResultCard({
   };
 
   const sideLabel = (side: 'right' | 'left') => (isHw ? (side === 'right' ? t.rightEyeLabel : t.leftEyeLabel) : labels[side]);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
 
   return (
-    <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal-card" role="dialog" aria-modal="true" aria-label={isHw ? t.caseDetailAria : 'Case detail'}>
+    <dialog ref={dialog} className="case-detail" aria-label={isHw ? t.caseDetailAria : 'Case detail'}
+      onCancel={e => { e.preventDefault(); if (!showWalkthrough) onClose(); }}
+      onClick={e => { if (e.target === e.currentTarget && !showWalkthrough) onClose(); }}>
+      <div className="modal-card">
         <div className="modal-header">
           <div>
             <h2 className="modal-title">{c.patient_name}</h2>
@@ -240,6 +249,7 @@ export default function CaseResultCard({
               <p>{isHw ? t.simulatedNoPhoto : 'SIMULATED routing case. No photo was acquired and no image quality checks were run.'}</p>
             ) : (
               <>
+                <div className="case-photo-grid">
                 <div className="modal-img-wrap">
                   <LoadingImage key={photoUrl} src={photoUrl} alt={isHw ? t.originalForInference : 'Retinal photo selected for model inference'} className="modal-img" />
                   <p>{c.image_enhanced
@@ -288,8 +298,11 @@ export default function CaseResultCard({
                     )}
                   </div>
                 )}
-                {role === 'doctor' && <Link className="button primary" to={`/doctor/cases/${c.id}/retina${eye ? '?eye=' + eye : ''}`}>Open full-page retinal view ↗</Link>}
-                {role === 'doctor' && <button className="button" onClick={() => setShowHeatmap(!showHeatmap)}>{showHeatmap ? 'Hide' : 'Show'} {hasRealModelOutput ? 'Grad-CAM overlay' : 'legacy illustration'}</button>}
+                </div>
+                {role === 'doctor' && <div className="case-photo-actions">
+                  <Link className="button primary" to={`/doctor/cases/${c.id}/retina${eye ? '?eye=' + eye : ''}`}>Open full-page retinal view ↗</Link>
+                  <button type="button" className="button" aria-pressed={showHeatmap} onClick={() => setShowHeatmap(previous => !previous)}>{showHeatmap ? 'Hide' : 'Show'} {hasRealModelOutput ? 'Grad-CAM overlay' : 'legacy illustration'}</button>
+                </div>}
               </>
             )}
           </div>
@@ -559,6 +572,6 @@ export default function CaseResultCard({
           onSaved={() => setHasWalkthrough(true)}
         />
       )}
-    </div>
+    </dialog>
   );
 }

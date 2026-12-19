@@ -31,7 +31,7 @@ export function ExerciseRecommendations({caseId, grade, assessment, selected, di
     <div className="exercise-heading"><div><strong>Exercise candidates for this patient</strong>
       <p>Age: {data?.age ?? 'not recorded'} · Safety grade: {data?.effective_grade ?? 'not recorded'}</p></div>
       <span className="exercise-review-badge">Doctor assessment required</span></div>
-    <p>Complete the clinical factors before selecting an activity. The doctor sets final clearance separately.</p>
+
     <details className="exercise-factors">
       <summary>Assess clinical factors · {data?.missing_information.length ?? 0} missing</summary>
       <div className="care-suggest-row">
@@ -55,8 +55,8 @@ export function ExerciseRecommendations({caseId, grade, assessment, selected, di
     {!loading && !error && data && <>
       {data.hold_reasons.map(reason => <p className="exercise-hold" key={reason}>{reason}</p>)}
       {data.warnings.map(warning => <p className="exercise-warning" key={warning}>{warning}</p>)}
-      {data.missing_information.length > 0 && <p className="exercise-warning">No activity is cleared while required assessments are missing.</p>}
-      {!data.options.some(option => option.selectable) && <p>No activities are selectable yet. Open “Assess clinical factors” above.</p>}
+
+      {data.missing_information.length > 0 && <p>No activities are selectable yet. Open “Assess clinical factors” above.</p>}
       <div className="exercise-candidate-grid">{data.options.filter(option => option.selectable).map(option => <article key={option.id} className={`exercise-candidate ${option.status}`}>
         <label className="care-plan-approval">
           <input type="checkbox" aria-label={`Select ${option.title}`} checked={chosen.has(option.name.toLowerCase())}

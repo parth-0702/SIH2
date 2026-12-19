@@ -431,6 +431,30 @@ def me():
                     "patient_id": g.user["patient_id"]})
 
 
+def patient_plan_view(plan):
+    """Publish approved text and its references without exposing draft edits or assessment notes."""
+    if not plan:
+        return None
+    visible = {key: plan[key] for key in ("case_id", "version", "plan", "author_id",
+                                         "created_at", "approved_at") if key in plan}
+    suggestion = plan.get("suggestion") or {}
+    mode = suggestion.get("generation_mode")
+    if mode not in ("guideline_only", "gemini_patient_specific"):
+        return doc_to_dict(visible)
+    references = {p["id"]: {k: p.get(k) for k in ("title", "section", "version_date", "url")}
+                  for p in suggestion.get("sources", []) if p.get("id") and p.get("title")}
+    fields = {}
+    for key in ("clinical_findings", "nutrition_guidance", "glucose_instructions",
+                "precautions", "activity_restrictions"):
+        if not plan["plan"].get(key):
+            continue
+        ids = suggestion.get("field_citations", {}).get(key, [])
+        fields[key] = {"edited": key in suggestion.get("edits", {}),
+                       "references": [references[i] for i in dict.fromkeys(ids) if i in references]}
+    visible["draft_sources"] = {"mode": mode, "fields": fields}
+    return doc_to_dict(visible)
+
+
 @bp.get("/patient/cases")
 @role_required("patient")
 def cases():
@@ -457,7 +481,7 @@ def cases():
                        "primary_eye": row.get("primary_eye"), "eye_grades": row.get("eye_grades"),
                        "ai_grade": row.get("ai_grade"), "doctor_grade": row["doctor_grade"],
                        "doctor_note": row.get("doctor_note", ""), "referral_note": row.get("referral_note", ""),
-                       "reviewed_at": row.get("reviewed_at"), "care_plan": doc_to_dict(plan) if plan else None,
+                       "reviewed_at": row.get("reviewed_at"), "care_plan": patient_plan_view(plan),
                        "plan_changes": changed, "has_walkthrough": row["id"] in recordings})
     _audit(db, "read_cases")
     return jsonify({"cases": result})

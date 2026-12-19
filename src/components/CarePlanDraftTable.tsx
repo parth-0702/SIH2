@@ -115,6 +115,12 @@ export function CarePlanDraftTable({
     return map;
   }, [option.sources]);
 
+  const local = draft.generation_mode === 'guideline_only';
+  const statusLabel = (row: DraftRow) => {
+    if (row.status !== 'AI draft') return row.status;
+    if (row.key === 'clinical_findings') return 'Recorded findings';
+    return local || !option.personalization || !row.citationIds.length ? 'Template' : 'AI draft';
+  };
   const rows = useMemo(
     () => buildDraftRows(option.plan, option.field_citations ?? {}, draft.policy?.text),
     [option.plan, option.field_citations, draft.policy?.text],
@@ -164,7 +170,7 @@ export function CarePlanDraftTable({
         </div>
         <div>
           <span className="micro">Plan status</span>
-          <strong>AI draft · {option.safety_status}</strong>
+          <strong>{local ? 'Local template' : 'AI draft'} · {option.safety_status}</strong>
         </div>
         <div>
           <span className="micro">Clinician input</span>
@@ -237,7 +243,7 @@ export function CarePlanDraftTable({
                       <RecommendationCell text={row.display} forceExpand={expandAll} />
                     </td>
                     <td>
-                      <span className={statusBadgeClass(row.status)}>{row.status}</span>
+                      <span className={statusBadgeClass(row.status)}>{statusLabel(row)}</span>
                     </td>
                     <td>{citationMarkers(row, sourceIndex, evidenceTableId)}</td>
                   </tr>
@@ -264,7 +270,7 @@ export function CarePlanDraftTable({
             <header>
               <span className="micro">{row.groupLabel}</span>
               <strong>{row.label}</strong>
-              <span className={statusBadgeClass(row.status)}>{row.status}</span>
+              <span className={statusBadgeClass(row.status)}>{statusLabel(row)}</span>
             </header>
             <RecommendationCell text={row.display} forceExpand={expandAll} />
             <footer>{citationMarkers(row, sourceIndex, evidenceTableId)}</footer>

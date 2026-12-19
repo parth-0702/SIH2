@@ -42,7 +42,8 @@ export interface SavedCarePlan {
   created_at: string; approved_at?: string; exercise_assessment?: ExerciseAssessment;
   review_snapshot?: {doctor_grade?: number; doctor_note?: string; referral_note?: string; decision?: string; reviewed_at?: string};
   suggestion?: {option_id?: string; collection_version?: string;
-    sources?: Array<{id: string; title: string; url: string; excerpt?: string}>;
+    generation_mode?: string; provider_model?: string | null; field_citations?: Record<string, string[]>;
+    sources?: Array<{id: string; title: string; url: string; excerpt?: string; section?: string; version_date?: string}>;
     edits?: Record<string, {suggested: unknown; approved: unknown}>} | null;
 }
 export interface ExerciseRecommendations {
@@ -92,7 +93,7 @@ export interface AiDraftResponse {
     retinal_strain_risk_level: 'LOW' | 'MODERATE' | 'CRITICAL' | 'UNKNOWN';
     effective_grade: number | null; grade_disagreement: boolean; notice: string;
   };
-  collection_version: string; review_due: string; generation_mode: string;
+  collection_version: string; review_due: string; generation_mode: string; provider_model?: string | null;
   retrieval_engine: string; notice: string;
   policy: {id: string; title: string; kind: string; text: string};
   exercise_recommendations: ExerciseRecommendations;
@@ -591,12 +592,12 @@ export const api = {
       }>;
     }) => req<Case>(`/doc/cases/${id}/review`, { method: "POST", body: JSON.stringify(body) }),
     carePlanOptions: (id: string) => req<{options: Array<{id: string; title: string; plan: Record<string, unknown>; sources: Array<{id: string; title: string; url: string; version_date: string}>; available_context: Record<string, unknown>; missing_information: string[]; safety_status: string}>; collection_version: string; review_due: string}>(`/doc/cases/${id}/care-plan-options`),
-    generateAiDraft: (id: string, context: {doctor_grade?: number; doctor_note?: string; exercise_context?: ExerciseAssessment; care_context?: PatientCareContext} = {}, guidelinesOnly = false) => req<AiDraftResponse>(
+    generateAiDraft: (id: string, context: {doctor_grade?: number; doctor_note?: string; exercise_context?: ExerciseAssessment; care_context?: PatientCareContext} = {}, guidelinesOnly = false, signal?: AbortSignal) => req<AiDraftResponse>(
       `/doc/cases/${encodeURIComponent(id)}/generate-ai-draft${guidelinesOnly ? '?source=guidelines' : ''}`, {
         method: 'POST',
         body: JSON.stringify(context),
         // RAG + exercise policy can exceed the default 35s client timeout.
-        signal: AbortSignal.timeout(120_000),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(guidelinesOnly ? 12_000 : 120_000)]) : AbortSignal.timeout(120_000),
       }),
     exerciseOptions: (id: string, context: {doctor_grade?: number; exercise_context: ExerciseAssessment}) => req<ExerciseRecommendations>(
       `/doc/cases/${encodeURIComponent(id)}/exercise-options`, {method: 'POST', body: JSON.stringify(context)}),

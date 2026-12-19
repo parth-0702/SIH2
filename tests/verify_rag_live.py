@@ -8,6 +8,7 @@ import ssl
 
 from live_personalization_check import PROFILES, generate_care_plan_options
 from rag_indexer import build_index, load_passages
+from care_rag import primary_care_model
 
 
 def main():
@@ -17,8 +18,7 @@ def main():
     trace.addHandler(logging.StreamHandler(sys.stdout))
     if not os.getenv("GEMINI_API_KEY"):
         raise SystemExit("Missing backend GEMINI_API_KEY")
-    if os.getenv("GEMINI_CARE_MODEL", "gemini-4-hydrogen").strip() != "gemini-4-hydrogen":
-        raise SystemExit("Expected GEMINI_CARE_MODEL=gemini-4-hydrogen")
+    print("Configured primary", primary_care_model())
     _, store, _, version = build_index()
     if store.count() != len(load_passages()):
         raise SystemExit("Incomplete vector collection")
@@ -49,7 +49,9 @@ def main():
             sections = {source["section_id"] for source in option["sources"]}
             if ("kdigo-ckd" in sections) != (name == "kidney_review"):
                 raise SystemExit("Unexpected kidney evidence selection")
-        print(name, "gemini-4-hydrogen", draft["retrieval_engine"], len(draft["options"]), "drafts",
+        if not draft.get("provider_model"):
+            raise SystemExit("Missing provider model attribution")
+        print(name, draft["provider_model"], draft["retrieval_engine"], len(draft["options"]), "drafts",
               f"in {time.monotonic() - started:.1f}s")
     return 0
 

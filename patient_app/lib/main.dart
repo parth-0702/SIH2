@@ -10,6 +10,7 @@ import 'pose_session.dart';
 import 'health_steps.dart';
 import 'clinical_text.dart';
 import 'patient_language.dart';
+import 'plan_sources.dart';
 import 'patient_widgets.dart';
 import 'exercise_guide.dart';
 import 'exercise_video_link.dart';
@@ -1283,6 +1284,7 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
                       '${uiWord(context, 'doctor_plan')} • ${versioned['version']}',
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
+                    const Text('Approved by your doctor'),
                     if ((row['plan_changes'] as List? ?? []).isNotEmpty)
                       Text(
                         'Updated since the previous plan: ${(row['plan_changes'] as List).join(', ')}',
@@ -1292,7 +1294,7 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
                         ),
                       ),
                     for (final item
-                        in (versioned['plan'] as Map<String, dynamic>).entries)
+                        in orderedPlanItems(versioned['plan'] as Map<String, dynamic>))
                       if (_showPlanItem(item))
                         Padding(
                           padding: const EdgeInsets.only(top: 10),
@@ -1329,6 +1331,7 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
                                     patientPlanText(item.key, item.value),
                                     style: const TextStyle(height: 1.4),
                                   ),
+
                                 if (patientPlanText(item.key, item.value) !=
                                     _planValue(item.value))
                                   ExpansionTile(
@@ -1348,6 +1351,7 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
                             ),
                           ),
                         ),
+                    PlanSources(plan: versioned),
                   ],
                   const SizedBox(height: 16),
                   for (final side in _reviewedEyes(row['eye_grades'])) ...[

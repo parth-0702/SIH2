@@ -10,6 +10,20 @@ On 101 held-out IDRiD photographs, exact-grade accuracy was **41/101 (40.59%)**.
 
 ## Quick Start
 
+### Windows team demo
+
+Install Git, Node.js 24, uv and MongoDB Community Server. Start the local MongoDB service on port 27017. In PowerShell, from the cloned repository, run
+
+```powershell
+.\Team-Demo.cmd
+```
+
+The first run downloads Python 3.12 and dependencies, seeds **netrascreen_team_demo** on loopback, prints new demo logins and starts the web app, API and CPU model. Open http://127.0.0.1:5174. Use synthetic records only. Stop with Ctrl+C. Run `.\Team-Demo.cmd setup` after dependency changes or an interrupted install.
+
+The checkpoint and calibration profile ship with Git. No training datasets, private environment files or Gemini key are needed. Choose **Use local guidelines without AI** for local-only drafting. **Generate draft** opens cited templates first and requests personalization separately when configured. The launcher ignores Python dotenv files. Only set GEMINI_API_KEY in the current shell if you intend to enable external generation. Do not commit keys.
+
+The optional Android project uses Flutter 3.47.4 in CI. See [patient setup](patient_app/README.md). For separate development environments use the manual steps below.
+
 For a local Windows demo use PowerShell, Node.js 24, Python 3.12 or 3.14 with compatible PyTorch wheels, and a running MongoDB server. Keep the same terminal for the environment variables below. Use only demonstration data.
 
 ### 1. Install frontend dependencies (once)
@@ -63,7 +77,7 @@ Run this from the project root after setup.
 npm start
 ```
 
-Open http://127.0.0.1:5174 and keep the terminal open. Press Ctrl+C to stop all three services. If any service exits, the others stop too.
+Open the **Netra-Screen web URL** printed by the launcher and keep the terminal open. `npm start` and `npm run dev` prefer ports 5174, 5001 and 5002. When any are busy, the launcher selects free ports and connects the services automatically. Press Ctrl+C to stop all three services. If any service exits, the others stop too.
 
 ### Optional separate terminals
 
@@ -82,7 +96,7 @@ Backend runs at **http://127.0.0.1:5001**
 
 #### Frontend (Terminal 3)
 ```powershell
-npm run dev
+npm run web
 ```
 Frontend runs at **http://127.0.0.1:5174**
 
