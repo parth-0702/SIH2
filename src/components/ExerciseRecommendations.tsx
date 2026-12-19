@@ -34,7 +34,13 @@ export function ExerciseRecommendations({caseId, grade, assessment, selected, di
     <p>Complete the clinical factors before selecting an activity. The doctor sets final clearance separately.</p>
     <details className="exercise-factors">
       <summary>Assess clinical factors · {data?.missing_information.length ?? 0} missing</summary>
-      <p>Changing a factor clears exercise selections and clearance for reassessment.</p>
+      <div className="care-suggest-row">
+        <p>Changing a factor clears selections for reassessment.</p>
+        <button type="button" className="button" disabled={disabled}
+          onClick={() => onAssessment(Object.fromEntries(EXERCISE_FACTORS.map(f => [f.key, f.options[0][0]])))}>
+          Mark all routine checks stable
+        </button>
+      </div>
       <div className="exercise-factor-grid">{EXERCISE_FACTORS.map(factor => <label className="dash-label" key={factor.key}>
         <span>{factor.label}</span>
         <select aria-label={factor.label} disabled={disabled} value={assessment[factor.key] ?? 'unknown'}

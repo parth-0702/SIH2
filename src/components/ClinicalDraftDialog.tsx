@@ -51,12 +51,12 @@ export function ClinicalDraftDialog({draft, onApply, onClose}: {
                 </div>
                 <p className="clinical-draft-preview"><strong>Nutrition:</strong> {String(option.plan.nutrition_guidance ?? '')}</p>
                 <p className="clinical-draft-preview"><strong>Activity:</strong> {String(option.plan.activity_restrictions ?? '')}</p>
-                <details>
+                {option.personalization && <details>
                   <summary>Why this fits the recorded patient details</summary>
                   <dl>{Object.entries(option.personalization ?? {}).map(([key, reason]) => <div key={key}>
                     <dt><strong>{key.replaceAll('_', ' ')}</strong></dt><dd>{reason}</dd>
                   </div>)}</dl>
-                </details>
+                </details>}
                 <details>
                   <summary>Inspect complete draft</summary>
                   <CarePlanDraftTable option={option} draft={draft} evidenceTableId={evidenceId} />

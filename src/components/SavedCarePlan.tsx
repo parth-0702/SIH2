@@ -73,7 +73,6 @@ export function SavedCarePlan({c}: {c: Case}) {
       {assessment && <details className="saved-plan-details"><summary>Recorded exercise assessments</summary>
         <dl className="saved-plan-fields">{EXERCISE_FACTORS.map(factor => <div key={factor.key}><dt>{factor.label}</dt><dd>{factor.options.find(([value]) => value === assessment[factor.key])?.[1] ?? 'Not yet assessed'}</dd></div>)}</dl>
       </details>}
-      {selected.plan.config != null && <details className="saved-plan-details"><summary>Patient app settings saved with this plan</summary><pre>{JSON.stringify(selected.plan.config, null, 2)}</pre></details>}
       {selected.suggestion?.sources?.length ? <details className="saved-plan-details"><summary>Guideline sources used for this draft</summary>
         {selected.suggestion.sources.map((source, index) => <div className="saved-plan-source" key={`${source.id}-${index}`}>
           {/^https?:\/\//.test(source.url) ? <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a> : <strong>{source.title}</strong>}

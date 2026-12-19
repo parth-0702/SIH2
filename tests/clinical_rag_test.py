@@ -51,6 +51,19 @@ class ClinicalRagTest(unittest.TestCase):
         self.doctor = self.headers(1, "doctor")
         self.url = "/api/doc/cases/c1/generate-ai-draft"
 
+    def test_local_guidelines_never_call_provider(self):
+        url = self.url + "?source=guidelines"
+        self.assertEqual(self.client.post(url, json={}, headers=self.headers(2, "doctor")).status_code, 404)
+        result = self.client.post(url, json={}, headers=self.doctor)
+        self.assertEqual(result.status_code, 200, result.json)
+        self.assertEqual(result.json["generation_mode"], "guideline_only")
+        self.assertTrue(result.json["draft_only"])
+        self.assertEqual(len({o["plan"]["nutrition_guidance"] for o in result.json["options"]}), 3)
+        for option in result.json["options"]:
+            self.assertTrue(option["sources"])
+            self.assertEqual(option["plan"]["activity_clearance"], "none")
+        self.provider_mock.assert_not_called()
+
     def tearDown(self):
         set_test_db(None)
         self.env.stop()

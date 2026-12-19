@@ -381,7 +381,7 @@ def reset():
     return jsonify({"ok": True})
 
 
-@bp.post("/doctor/cases/<case_id>/retry-invitation")
+@bp.route("/doctor/cases/<case_id>/retry-invitation", methods=["GET", "POST"])
 @role_required("doctor")
 def retry_invitation(case_id):
     db = get_db()
@@ -400,9 +400,15 @@ def retry_invitation(case_id):
     patient_id = invitation["patient_id"]
     token_scope = {"patient_id": patient_id, "kind": kind, "used_at": None,
                    **({"case_id": case_id} if kind == "claim" else {})}
-    if invitation["status"] == "sent" and db.patient_tokens.find_one({
+    active = invitation["status"] == "sent" and db.patient_tokens.find_one({
         **token_scope, "expires_at": {"$gt": now()},
-    }):
+    }, {"expires_at": 1})
+    if request.method != "POST":
+        # Return expiry only. Never expose tokens or send email on GET/HEAD.
+        expiry = active["expires_at"].replace(tzinfo=UTC).isoformat() if active else None
+        return jsonify({"status": invitation["status"], "expires_at": expiry,
+                        "can_retry": not active}), 200, {"Cache-Control": "no-store"}
+    if active:
         return error("The existing invitation is still valid. Ask the patient to check their inbox or spam folder.", 409)
     db.patient_tokens.update_many(token_scope, {"$set": {"used_at": now()}})
     raw = _token(db, patient_id, kind, case_id if kind == "claim" else None)
