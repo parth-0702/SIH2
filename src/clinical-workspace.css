@@ -494,9 +494,23 @@
 .clinical-workspace .clinical-draft-option-wide {
   width: 100%;
 }
-.clinical-workspace .clinical-draft-option-wide .clinical-draft-preview {
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-  line-clamp: 2; overflow: hidden; margin: 8px 0 0;
+.clinical-workspace .clinical-draft-answers { margin: 14px 0; }
+.clinical-workspace .clinical-draft-answers > div {
+  display: grid; grid-template-columns: minmax(140px, 22%) minmax(0, 1fr);
+  gap: 12px; padding: 12px 0; border-top: 1px solid #d9e5e3;
+}
+.clinical-workspace .clinical-draft-answers dt { font-weight: 650; }
+.clinical-workspace .clinical-draft-answers dd {
+  margin: 0; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.draft-sources {
+  margin: 7px 0 10px; padding-left: 10px; border-left: 3px solid #81b5af;
+  font-size: .85rem; line-height: 1.5; color: #385558; white-space: normal; overflow-wrap: anywhere;
+}
+.draft-sources a { color: #09645f; text-decoration: underline; text-underline-offset: 2px; }
+.draft-sources > div { margin-top: 4px; }
+@media (max-width: 680px) {
+  .clinical-workspace .clinical-draft-answers > div { grid-template-columns: 1fr; gap: 4px; }
 }
 .clinical-workspace .clinical-draft-option-intro {
   display: flex;

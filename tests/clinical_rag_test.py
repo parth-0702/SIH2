@@ -64,6 +64,19 @@ class ClinicalRagTest(unittest.TestCase):
             self.assertEqual(option["plan"]["activity_clearance"], "none")
         self.provider_mock.assert_not_called()
 
+    def test_unassessed_young_adult_local_draft(self):
+        draft = generate_care_plan_options({**self.case, "patient_age": 20, "ai_grade": 3}, [], guidelines_only=True)
+        self.assertEqual(len(draft["exercise_recommendations"]["missing_information"]), 9)
+        for option in draft["options"]:
+            plan = option["plan"]
+            self.assertIn("grade 3", plan["clinical_findings"])
+            self.assertIn("not confirmed", plan["clinical_findings"])
+            self.assertIn("incomplete", plan["precautions"])
+            self.assertIn("No clinician-recorded", plan["glucose_instructions"])
+            self.assertEqual(plan["activity_clearance"], "none")
+            self.assertEqual(plan["approved_activities"], [])
+            self.assertFalse(plan["follow_up_interval"] or plan["prescription"])
+
     def tearDown(self):
         set_test_db(None)
         self.env.stop()
@@ -360,6 +373,18 @@ class ClinicalRagTest(unittest.TestCase):
         self.assertTrue(saved["suggestion"]["sources"])
         patient_cases = self.client.get("/api/v1/patient/cases", headers=self.headers(4, "patient")).json["cases"]
         self.assertEqual(patient_cases[0]["care_plan"]["plan"]["nutrition_guidance"], plan["nutrition_guidance"])
+        public = patient_cases[0]["care_plan"]
+        self.assertNotIn("suggestion", public)
+        self.assertNotIn(draft["draft_id"], str(public))
+        self.assertNotIn("exercise_assessment", public)
+        self.assertEqual(public["draft_sources"]["mode"], "gemini_patient_specific")
+        nutrition = public["draft_sources"]["fields"]["nutrition_guidance"]
+        self.assertTrue(nutrition["edited"])
+        self.assertTrue(nutrition["references"])
+        self.assertNotIn("excerpt", nutrition["references"][0])
+        ids = saved["suggestion"]["field_citations"]["nutrition_guidance"]
+        self.assertEqual({ref["title"] for ref in nutrition["references"]},
+                         {s["title"] for s in saved["suggestion"]["sources"] if s["id"] in ids})
         self.assertEqual(self.approve(draft).status_code, 400)
 
     def test_approval_cannot_be_skipped_forged_or_reused(self):

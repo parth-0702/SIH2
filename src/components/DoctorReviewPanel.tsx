@@ -6,7 +6,8 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, type Case, type AiDraftResponse, type AiDraftOption, type PatientCareContext } from '../api';
 import { GRADE_LABELS } from '../dash-utils';
 import { LogoLoader } from './LogoLoader';
-import { clinicalDraftFields } from '../clinical-draft';
+import { applyClinicalDraft, clinicalDraftFields, DRAFT_SECTIONS } from '../clinical-draft';
+import { DraftSources } from './DraftSources';
 import { ClinicalDraftDialog } from './ClinicalDraftDialog';
 import { ExerciseRecommendations } from './ExerciseRecommendations';
 import { ExerciseSuggestionsTable } from './ExerciseSuggestionsTable';
@@ -104,9 +105,11 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
   const [literacyTouched, setLiteracyTouched] = useState(false);
   const [suggestions, setSuggestions] = useState<AiDraftResponse | null>(null);
   const [generating, setGenerating] = useState(false);
-  const [loadingLocal, setLoadingLocal] = useState(false);
+  const [preview, setPreview] = useState<AiDraftResponse | null>(null);
+  const [aiPreview, setAiPreview] = useState<AiDraftResponse | null>(null);
+  const [aiStatus, setAiStatus] = useState('');
   const [draftError, setDraftError] = useState('');
-  const [showDrafts, setShowDrafts] = useState(false);
+
   const [selectedDraftId, setSelectedDraftId] = useState('');
   const [draftStale, setDraftStale] = useState(false);
   const [selectedOption, setSelectedOption] = useState('');
@@ -145,42 +148,67 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     setExerciseDecisions(current => ({...current, [exerciseId]: next}));
     setApproved(false);
   };
-  const draftRequest = useRef(0);
+  const draftRequest = useRef<AbortController | null>(null);
 
+  const closePreview = () => {
+    draftRequest.current?.abort();
+    setPreview(null);
+    setAiPreview(null);
+    setAiStatus('');
+  };
   useEffect(() => {
-    return () => { draftRequest.current++; };
+    closePreview();
+    setGenerating(false);
+    return () => draftRequest.current?.abort();
   }, [c.id]);
 
   const generateDraft = async (guidelinesOnly = false) => {
     if (!validateMeasurements()) return;
-    const requestId = ++draftRequest.current;
-    setLoadingLocal(guidelinesOnly); setGenerating(true); setDraftError('');
+    closePreview();
+    const controller = new AbortController();
+    draftRequest.current = controller;
+    const {signal} = controller;
+    const context = {
+      ...(doctorGrade === '' ? {} : {doctor_grade: doctorGrade}), doctor_note: note.trim(),
+      exercise_context: exerciseAssessment, care_context: careContext,
+    };
+    setGenerating(true);
+    setDraftError('');
     try {
-      const value = await api.doc.generateAiDraft(c.id, {
-        ...(doctorGrade === '' ? {} : {doctor_grade: doctorGrade}), doctor_note: note.trim(), exercise_context: exerciseAssessment,
-        care_context: careContext,
-      }, guidelinesOnly);
-      if (requestId !== draftRequest.current) return;
-      setSuggestions(value);
-      setExerciseDecisions({});
-      setShowDrafts(true);
+      // Fetch local evidence first, even on a single-worker backend.
+      const local = await api.doc.generateAiDraft(c.id, context, true, signal);
+      if (signal.aborted) return;
+      setPreview(local);
     } catch (err) {
-      if (requestId === draftRequest.current) setDraftError(err instanceof Error ? err.message : 'Draft generation failed. Retry or enter the plan manually.');
+      if (!signal.aborted) setDraftError(err instanceof Error ? err.message : 'Could not load guideline evidence.');
+      return;
     } finally {
-      if (requestId === draftRequest.current) setGenerating(false);
+      if (!signal.aborted) setGenerating(false);
+    }
+    if (guidelinesOnly || signal.aborted) return;
+    setAiStatus('AI personalization is running. You can use the local options now.');
+    try {
+      const ai = await api.doc.generateAiDraft(c.id, context, false, signal);
+      if (signal.aborted) return;
+      setAiPreview(ai);
+      setAiStatus('Personalized AI options are ready.');
+    } catch {
+      if (!signal.aborted) setAiStatus('No verified AI draft is available. These local options remain available for review.');
     }
   };
 
   const applyDraft = (option: AiDraftOption) => {
-    if (!suggestions) return;
+    if (!preview) return;
+    setSuggestions(preview);
+    setExerciseDecisions({});
     const fields = clinicalDraftFields(option.plan);
-    setPlan(current => ({...current, ...fields}));
+    setPlan(current => applyClinicalDraft(current, option.plan));
     setTouched(current => new Set([...current, ...Object.keys(fields), 'config']));
     setTemplateFields(new Set());
-    setSelectedOption(option.id); setSelectedDraftId(suggestions.draft_id);
+    setSelectedOption(option.id); setSelectedDraftId(preview.draft_id);
     setCarePlanFieldsOpen(true);
     setAdditionalPlanOpen(true);
-    setApproved(false); setDraftStale(false); setShowDrafts(false);
+    setApproved(false); setDraftStale(false); closePreview();
   };
 
   useEffect(() => {
@@ -307,14 +335,19 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     }
   };
 
+  const appliedOption = suggestions?.options.find(option => option.id === selectedOption);
   const renderPlanField = (key: keyof typeof plan, label: string) => (
+    <div key={key}>
     <label className="dash-label" key={key}>{label} {templateFields.has(key) && <small>Template suggestion</small>}
       {(['follow_up_date', 'follow_up_interval', 'step_goal'] as string[]).includes(key)
         ? <input aria-label={label} type={key === 'step_goal' ? 'number' : key === 'follow_up_date' ? 'date' : 'text'} value={plan[key]}
             onChange={e => { setApproved(false); setTouched(x => new Set(x).add(key)); setTemplateFields(x => { const next = new Set(x); next.delete(key); return next; }); setPlan(p => ({ ...p, [key]: e.target.value })); }} />
-        : <textarea aria-label={label} rows={3} value={plan[key]}
+        : <textarea aria-label={label} rows={Math.max(3, Math.min(10, Math.ceil(plan[key].length / 65) + 1))} value={plan[key]}
             onChange={e => { setApproved(false); setTouched(x => new Set(x).add(key)); setTemplateFields(x => { const next = new Set(x); next.delete(key); return next; }); setPlan(p => ({ ...p, [key]: e.target.value })); }} />}
     </label>
+    {appliedOption && suggestions && !draftStale && <DraftSources field={key} record={appliedOption}
+      mode={suggestions.generation_mode} edited={plan[key] !== appliedOption.plan[key]} />}
+    </div>
   );
 
   return (
@@ -495,14 +528,13 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
             <legend>Care plan for this patient</legend>
             <div className="care-options" aria-label="Care-plan draft options">
               <strong>Need a starting point?</strong>
-              <p>Get a patient-specific draft with cited evidence, then check and edit it. You can also write the plan yourself.</p>
+              <p>Open cited local drafts immediately. Generate draft also requests AI personalization in the background.</p>
               <button type="button" className="button primary" disabled={generating || busy} onClick={() => generateDraft()}>
-                {generating && !loadingLocal ? 'Generating draft…' : 'Generate draft'}
+                {generating ? 'Loading guidelines...' : 'Generate draft'}
               </button>
-              <button type="button" className="button" disabled={(generating && loadingLocal) || busy} onClick={() => generateDraft(true)}>
-                {generating && !loadingLocal ? 'Switch to local guidelines now' : 'Use local guidelines without AI'}
+              <button type="button" className="button" disabled={generating || busy} onClick={() => generateDraft(true)}>
+                Use local guidelines without AI
               </button>
-              {generating && <p role="status">{loadingLocal ? 'Loading cited guidelines…' : 'Checking evidence and preparing options. AI requests can take up to two minutes.'}</p>}
               {draftError && <p className="dash-error" role="alert">{draftError}</p>}
               {selectedOption && <p role="status">Applied {suggestions?.generation_mode === 'guideline_only' ? 'local guideline template' : 'AI draft'}: {suggestions?.options.find(option => option.id === selectedOption)?.title}. Review all populated fields before approval.</p>}
               {selectedOption && draftStale && <p className="dash-error">Patient details, grade or clinical assessment changed. Generate and apply a new draft.</p>}
@@ -510,16 +542,12 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
             </div>
             <details className="review-collapsible" open={carePlanFieldsOpen}
               onToggle={e => setCarePlanFieldsOpen((e.target as HTMLDetailsElement).open)}>
-              <summary>Edit care-plan sections <small>Optional · findings, diet, glucose, precautions</small></summary>
-              {([
-                ['clinical_findings', 'Clinical findings'], ['nutrition_guidance', 'Nutrition guidance'],
-                ['glucose_instructions', 'Glucose monitoring instructions'], ['precautions', 'Precautions'],
-                ['activity_restrictions', 'Activity restrictions'],
-              ] as const).map(([key, label]) => renderPlanField(key, label))}
+              <summary>Edit care-plan sections <small>{selectedOption ? 'Review the five draft answers before approval' : 'Choose a draft or enter your own answers'}</small></summary>
+              {DRAFT_SECTIONS.map(([key, label]) => renderPlanField(key, label))}
             </details>
             <details className="review-collapsible" open={additionalPlanOpen}
               onToggle={e => setAdditionalPlanOpen((e.target as HTMLDetailsElement).open)}>
-              <summary>Follow-up, referral and medicines <small>Fill in what applies</small></summary>
+              <summary>Follow-up, referral and medicines <small>The doctor sets dates and medication instructions</small></summary>
               {([
                 ['follow_up_date', 'Follow-up date'], ['follow_up_interval', 'Follow-up interval'],
                 ['referral_instructions', 'Referral instructions'], ['prescription', 'Entered prescription'],
@@ -564,7 +592,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
               {renderPlanField('step_goal', 'Patient-specific step goal')}
             </details>
             {/* Only render when draft dialog is closed — native <dialog> was intercepting Override clicks. */}
-            {!showDrafts && suggestions?.exercise_suggestions ? (
+            {!preview && suggestions?.exercise_suggestions ? (
               <details className="review-collapsible">
                 <summary>Review exercise policy suggestions <small>Optional, includes exclusions and overrides</small></summary>
                 <p className="review-helper">These decisions are recorded for review. Only activities selected in the patient-specific list above can reach the patient.</p>
@@ -775,11 +803,17 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
           </div>
         </form>
       </div>
-      {showDrafts && suggestions && (
+      {preview && (
         <ClinicalDraftDialog
-          draft={suggestions}
+          draft={preview}
+          aiStatus={aiStatus}
+          onViewAI={aiPreview ? () => {
+            setPreview(aiPreview);
+            setAiPreview(null);
+            setAiStatus('');
+          } : undefined}
           onApply={applyDraft}
-          onClose={() => setShowDrafts(false)}
+          onClose={closePreview}
         />
       )}
     </div>
