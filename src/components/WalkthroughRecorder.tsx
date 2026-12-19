@@ -19,15 +19,20 @@ interface WalkthroughRecorderProps {
   onSaved?: (walkthrough: WalkthroughRecord) => void;
 }
 
+type GestureTool = 'pointer' | 'pin' | 'circle';
+
 const MAX_RECORDING_MS = 180_000;
-const POINTER_SAMPLE_MS = 70;
+const POINTER_SAMPLE_MS = 55;
+const POINTER_MIN_DIST = 0.004;
+const MAX_MOVE_EVENTS = 2150;
+const MAX_TOTAL_EVENTS = 2390;
 
 function formatMs(ms: number): string {
   const sec = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 }
 
-function chooseMimeType(): string {
+function chooseAudioMimeType(): string {
   if (typeof MediaRecorder === 'undefined') return '';
   const candidates = [
     'audio/webm;codecs=opus',
@@ -38,13 +43,87 @@ function chooseMimeType(): string {
   return candidates.find(type => MediaRecorder.isTypeSupported(type)) ?? '';
 }
 
-// Browser WebM streams often lack a seek index. Encode those recordings as
-// mono PCM so Android can jump straight to a marker even in a long explanation.
-async function seekableRecording(recording: Blob): Promise<Blob> {
-  const rate = 16000;
-  const decoder = new OfflineAudioContext(1, 1, rate);
-  const decoded = await decoder.decodeAudioData(await recording.arrayBuffer());
-  const samples = decoded.getChannelData(0);
+function chooseVideoMimeType(): string {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates = [
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4;codecs=avc1,mp4a.40.2',
+    'video/mp4',
+    'video/webm;codecs=vp8,opus',
+    'video/webm;codecs=vp9,opus',
+    'video/webm',
+  ];
+  return candidates.find(type => MediaRecorder.isTypeSupported(type)) ?? '';
+}
+
+function normalizeMime(raw: string, fallback: string): string {
+  const clean = (raw || fallback).split(';', 1)[0].trim().toLowerCase();
+  return clean || fallback;
+}
+
+/**
+ * Decode recorded audio, downmix all channels to mono, apply an 80 Hz rumble
+ * high-pass filter + gentle speech compressor + safe peak normalization, and
+ * encode a seekable 16 kHz 16-bit PCM WAV so playback seeking, gesture timing,
+ * and D-ID lip-sync all align to the exact audio duration.
+ */
+async function enhanceAndEncodeWav(recording: Blob): Promise<{ blob: Blob; durationMs: number }> {
+  const targetRate = 16000;
+  const arrayBuffer = await recording.arrayBuffer();
+  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const decodeCtx = new AudioCtx();
+  let decoded: AudioBuffer;
+  try {
+    decoded = await decodeCtx.decodeAudioData(arrayBuffer);
+  } finally {
+    void decodeCtx.close().catch(() => {});
+  }
+
+  const frameCount = Math.max(1, Math.ceil(decoded.duration * targetRate));
+  const offline = new OfflineAudioContext(1, frameCount, targetRate);
+
+  // Downmix all input channels cleanly to mono before filtering.
+  const monoBuffer = offline.createBuffer(1, decoded.length, decoded.sampleRate);
+  const out = monoBuffer.getChannelData(0);
+  const chCount = decoded.numberOfChannels;
+  for (let ch = 0; ch < chCount; ch++) {
+    const data = decoded.getChannelData(ch);
+    for (let i = 0; i < decoded.length; i++) {
+      out[i] += data[i] / chCount;
+    }
+  }
+
+  const src = offline.createBufferSource();
+  src.buffer = monoBuffer;
+
+  const hp = offline.createBiquadFilter();
+  hp.type = 'highpass';
+  hp.frequency.value = 80;
+  hp.Q.value = 0.707;
+
+  const comp = offline.createDynamicsCompressor();
+  comp.threshold.value = -24;
+  comp.knee.value = 18;
+  comp.ratio.value = 3.5;
+  comp.attack.value = 0.005;
+  comp.release.value = 0.12;
+
+  src.connect(hp);
+  hp.connect(comp);
+  comp.connect(offline.destination);
+  src.start(0);
+
+  const rendered = await offline.startRendering();
+  const samples = rendered.getChannelData(0);
+
+  // Measure peak for safe normalization (-1 dBFS target, max +15 dB boost).
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const a = Math.abs(samples[i]);
+    if (a > peak) peak = a;
+  }
+  const gain = peak > 0.01 ? Math.min(6, 0.89 / peak) : 1;
+
   const bytes = new ArrayBuffer(44 + samples.length * 2);
   const view = new DataView(bytes);
   const header = new Uint8Array(bytes);
@@ -55,16 +134,25 @@ async function seekableRecording(recording: Blob): Promise<Blob> {
   view.setUint32(16, 16, true);
   view.setUint16(20, 1, true);
   view.setUint16(22, 1, true);
-  view.setUint32(24, rate, true);
-  view.setUint32(28, rate * 2, true);
+  view.setUint32(24, targetRate, true);
+  view.setUint32(28, targetRate * 2, true);
   view.setUint16(32, 2, true);
   view.setUint16(34, 16, true);
   header.set(encoder.encode('data'), 36);
   view.setUint32(40, samples.length * 2, true);
+
   for (let i = 0; i < samples.length; i++) {
-    view.setInt16(44 + 2 * i, Math.max(-1, Math.min(1, samples[i])) * 32767, true);
+    let v = samples[i] * gain;
+    if (Math.abs(v) > 0.95) {
+      v = Math.sign(v) * (0.95 + 0.05 * Math.tanh((Math.abs(v) - 0.95) / 0.05));
+    }
+    view.setInt16(44 + 2 * i, Math.max(-1, Math.min(1, v)) * 32767, true);
   }
-  return new Blob([bytes], { type: 'audio/wav' });
+
+  return {
+    blob: new Blob([bytes], { type: 'audio/wav' }),
+    durationMs: Math.round((samples.length / targetRate) * 1000),
+  };
 }
 
 export function WalkthroughRecorder({
@@ -91,15 +179,26 @@ export function WalkthroughRecorder({
   const [lipsyncConfigured, setLipsyncConfigured] = useState(false);
 
   const [mode, setMode] = useState<'record' | 'preview' | 'saved'>('record');
+  const [useCamera, setUseCamera] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [processingAudio, setProcessingAudio] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [level, setLevel] = useState(0);
+  const [clipping, setClipping] = useState(false);
+  const [quietWarning, setQuietWarning] = useState(false);
+
+  const [tool, setTool] = useState<GestureTool>('pointer');
   const [events, setEvents] = useState<WalkthroughEvent[]>([]);
   const [livePointer, setLivePointer] = useState<{ x: number; y: number } | null>(null);
+  const [draftCircle, setDraftCircle] = useState<{ x: number; y: number; r: number } | null>(null);
   const [pinLabel, setPinLabel] = useState('');
   const [summaryNote, setSummaryNote] = useState('');
+
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
+  const [videoBlob, setVideoBlob] = useState<Blob | null>(null);
   const [localAudioUrl, setLocalAudioUrl] = useState('');
+  const [localVideoUrl, setLocalVideoUrl] = useState('');
   const [retinaBlobUrl, setRetinaBlobUrl] = useState('');
   const [doctorPhotoBlobUrl, setDoctorPhotoBlobUrl] = useState('');
 
@@ -107,22 +206,53 @@ export function WalkthroughRecorder({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const liveVideoRef = useRef<HTMLVideoElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const recStartRef = useRef<number>(0);
+  const pauseStartedRef = useRef<number | null>(null);
+  const pausedTotalRef = useRef<number>(0);
   const lastSampleRef = useRef<number>(0);
+  const lastSamplePosRef = useRef<{ x: number; y: number } | null>(null);
+  const pointerDownPosRef = useRef<{ x: number; y: number; clientX: number; clientY: number } | null>(null);
+  const draggedRef = useRef(false);
   const timerRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const meterRafRef = useRef<number>(0);
+  const smoothLevelRef = useRef(0);
+  const quietFramesRef = useRef(0);
+  const clipUntilRef = useRef(0);
+  const isPausedRef = useRef(false);
   const localAudioUrlRef = useRef('');
+  const localVideoUrlRef = useRef('');
+  const isCameraCaptureRef = useRef(false);
+  const mountedRef = useRef(true);
 
   const retinaApiUrl = useMemo(() => {
     const base = api.doc.imageUrl(caseRecord.id, 'photo');
     return eye !== 'primary' ? `${base}&eye=${eye}` : base;
   }, [caseRecord.id, eye]);
+
+  const currentRecordingMs = useCallback(() => {
+    const now = performance.now();
+    const activePause = pauseStartedRef.current != null ? now - pauseStartedRef.current : 0;
+    return Math.max(0, Math.min(MAX_RECORDING_MS, Math.round(now - recStartRef.current - pausedTotalRef.current - activePause)));
+  }, []);
+
+  const revokeLocalMedia = useCallback(() => {
+    if (localAudioUrlRef.current) {
+      URL.revokeObjectURL(localAudioUrlRef.current);
+      localAudioUrlRef.current = '';
+      setLocalAudioUrl('');
+    }
+    if (localVideoUrlRef.current) {
+      URL.revokeObjectURL(localVideoUrlRef.current);
+      localVideoUrlRef.current = '';
+      setLocalVideoUrl('');
+    }
+  }, []);
 
   const stopTracksAndMeter = useCallback(() => {
     if (timerRef.current != null) {
@@ -133,24 +263,42 @@ export function WalkthroughRecorder({
       cancelAnimationFrame(meterRafRef.current);
       meterRafRef.current = 0;
     }
+    if (liveVideoRef.current) {
+      liveVideoRef.current.srcObject = null;
+    }
     streamRef.current?.getTracks().forEach(track => track.stop());
     streamRef.current = null;
     if (audioCtxRef.current) {
       void audioCtxRef.current.close().catch(() => {});
       audioCtxRef.current = null;
     }
+    smoothLevelRef.current = 0;
+    quietFramesRef.current = 0;
+    clipUntilRef.current = 0;
     setLevel(0);
+    setClipping(false);
+    setQuietWarning(false);
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         try { mediaRecorderRef.current.stop(); } catch { /* ignore */ }
       }
       stopTracksAndMeter();
-      if (localAudioUrlRef.current) URL.revokeObjectURL(localAudioUrlRef.current);
+      revokeLocalMedia();
     };
-  }, [stopTracksAndMeter]);
+  }, [stopTracksAndMeter, revokeLocalMedia]);
+
+  // Attach live camera stream to corner preview element whenever active
+  useEffect(() => {
+    if (recording && useCamera && liveVideoRef.current && streamRef.current) {
+      liveVideoRef.current.srcObject = streamRef.current;
+      void liveVideoRef.current.play().catch(() => {});
+    }
+  }, [recording, useCamera]);
 
   // Load existing walkthrough + doctor photo status
   useEffect(() => {
@@ -228,6 +376,11 @@ export function WalkthroughRecorder({
   }, [existing, caseRecord.id, onSaved]);
 
   const stopRecording = useCallback(() => {
+    isPausedRef.current = false;
+    pauseStartedRef.current = null;
+    setPaused(false);
+    setDraftCircle(null);
+    pointerDownPosRef.current = null;
     const rec = mediaRecorderRef.current;
     if (rec && rec.state !== 'inactive') {
       rec.stop();
@@ -236,76 +389,221 @@ export function WalkthroughRecorder({
     stopTracksAndMeter();
   }, [stopTracksAndMeter]);
 
+  const togglePause = useCallback(() => {
+    const rec = mediaRecorderRef.current;
+    if (!rec || !recording) return;
+    if (rec.state === 'recording' && typeof rec.pause === 'function') {
+      rec.pause();
+      isPausedRef.current = true;
+      pauseStartedRef.current = performance.now();
+      setPaused(true);
+    } else if (rec.state === 'paused' && typeof rec.resume === 'function') {
+      rec.resume();
+      if (pauseStartedRef.current != null) {
+        pausedTotalRef.current += performance.now() - pauseStartedRef.current;
+        pauseStartedRef.current = null;
+      }
+      isPausedRef.current = false;
+      setPaused(false);
+    }
+  }, [recording]);
+
+  const removeLastMark = useCallback(() => {
+    setEvents(prev => {
+      for (let i = prev.length - 1; i >= 0; i--) {
+        if (prev[i].kind === 'pin' || prev[i].kind === 'circle') {
+          const copy = prev.slice();
+          copy.splice(i, 1);
+          return copy;
+        }
+      }
+      return prev;
+    });
+  }, []);
+
+  // Keyboard shortcuts while recording: 1=Pointer, 2=Pin, 3=Circle, Z=Undo, Space=Pause/Resume
+  useEffect(() => {
+    if (!recording) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inField = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      if (inField) return;
+      if (e.key === '1') setTool('pointer');
+      else if (e.key === '2') setTool('pin');
+      else if (e.key === '3') setTool('circle');
+      else if (e.key === 'z' || e.key === 'Z') { e.preventDefault(); removeLastMark(); }
+      else if (e.key === ' ') { e.preventDefault(); togglePause(); }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [recording, removeLastMark, togglePause]);
+
   const startRecording = async () => {
     setError('');
     setNotice('');
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setError('Audio recording is not supported in this browser. Try Chrome, Edge, or Safari.');
+      setError('Recording is not supported in this browser. Try Chrome, Edge, or Safari.');
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
+      const audioConstraints: MediaTrackConstraints = {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1,
+        sampleRate: { ideal: 48000 },
+      };
+      const constraints: MediaStreamConstraints = useCamera
+        ? {
+            audio: audioConstraints,
+            video: {
+              facingMode: 'user',
+              width: { ideal: 480 },
+              height: { ideal: 480 },
+              frameRate: { ideal: 24, max: 30 },
+            },
+          }
+        : { audio: audioConstraints };
 
-      // Subtle input level meter using Web Audio API
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      streamRef.current = stream;
+      const hasVideoTrack = stream.getVideoTracks().length > 0;
+      isCameraCaptureRef.current = hasVideoTrack;
+
+      if (hasVideoTrack && liveVideoRef.current) {
+        liveVideoRef.current.srcObject = stream;
+        void liveVideoRef.current.play().catch(() => {});
+      }
+
+      // RMS + peak time-domain voice meter with clipping and quiet-mic detection
       try {
         const ctx = new AudioContext();
         audioCtxRef.current = ctx;
         const source = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();
-        analyser.fftSize = 256;
+        analyser.fftSize = 512;
         source.connect(analyser);
-        const bins = new Uint8Array(analyser.frequencyBinCount);
+        const samples = new Uint8Array(analyser.fftSize);
         const updateMeter = () => {
-          analyser.getByteFrequencyData(bins);
-          let sum = 0;
-          for (let i = 0; i < bins.length; i++) sum += bins[i];
-          setLevel(Math.min(100, Math.round((sum / bins.length / 128) * 100)));
+          analyser.getByteTimeDomainData(samples);
+          let sumSq = 0;
+          let peak = 0;
+          for (let i = 0; i < samples.length; i++) {
+            const v = (samples[i] - 128) / 128;
+            sumSq += v * v;
+            const a = Math.abs(v);
+            if (a > peak) peak = a;
+          }
+          const rms = Math.sqrt(sumSq / samples.length);
+          const rawLevel = Math.min(100, Math.round(rms * 280));
+          smoothLevelRef.current = Math.max(rawLevel, smoothLevelRef.current * 0.82);
+          setLevel(Math.round(smoothLevelRef.current));
+
+          const nowMs = performance.now();
+          if (peak >= 0.96 && !isPausedRef.current) {
+            clipUntilRef.current = nowMs + 700;
+            setClipping(true);
+          } else if (nowMs > clipUntilRef.current) {
+            setClipping(false);
+          }
+
+          if (!isPausedRef.current && rms < 0.012) {
+            quietFramesRef.current += 1;
+            if (quietFramesRef.current === 180) setQuietWarning(true);
+          } else if (rms >= 0.025) {
+            quietFramesRef.current = 0;
+            setQuietWarning(false);
+          }
           meterRafRef.current = requestAnimationFrame(updateMeter);
         };
         meterRafRef.current = requestAnimationFrame(updateMeter);
       } catch {
-        // Level meter is decorative; continue recording even if AudioContext fails
+        // Continue recording even if AudioContext meter fails
       }
 
-      const mimeType = chooseMimeType();
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      const mimeType = hasVideoTrack ? chooseVideoMimeType() : chooseAudioMimeType();
+      const recOptions: MediaRecorderOptions = hasVideoTrack
+        ? {
+            ...(mimeType ? { mimeType } : {}),
+            videoBitsPerSecond: 420_000,
+            audioBitsPerSecond: 128_000,
+          }
+        : {
+            ...(mimeType ? { mimeType } : {}),
+            audioBitsPerSecond: 128_000,
+          };
+
+      const recorder = new MediaRecorder(stream, recOptions);
       mediaRecorderRef.current = recorder;
       chunksRef.current = [];
       setEvents([]);
       setLivePointer(null);
+      setDraftCircle(null);
       setElapsedMs(0);
       setAudioBlob(null);
-      if (localAudioUrlRef.current) {
-        URL.revokeObjectURL(localAudioUrlRef.current);
-        localAudioUrlRef.current = '';
-        setLocalAudioUrl('');
-      }
+      setVideoBlob(null);
+      revokeLocalMedia();
 
+      pausedTotalRef.current = 0;
+      pauseStartedRef.current = null;
+      isPausedRef.current = false;
+      setPaused(false);
       recStartRef.current = performance.now();
       lastSampleRef.current = 0;
+      lastSamplePosRef.current = null;
 
+      recorder.onstart = () => {
+        // Anchor gesture timestamps to actual MediaRecorder start to prevent latency drift.
+        recStartRef.current = performance.now();
+      };
       recorder.ondataavailable = ev => {
         if (ev.data.size > 0) chunksRef.current.push(ev.data);
       };
       recorder.onstop = () => {
-        const finalDuration = Math.min(MAX_RECORDING_MS, Math.round(performance.now() - recStartRef.current));
-        setElapsedMs(finalDuration);
-        const resolvedMime = recorder.mimeType || mimeType || 'audio/webm';
-        const blob = new Blob(chunksRef.current, { type: resolvedMime });
-        if (blob.size > 0) {
-          const url = URL.createObjectURL(blob);
-          localAudioUrlRef.current = url;
-          setAudioBlob(blob);
-          setLocalAudioUrl(url);
-          setMode('preview');
+        const measuredDuration = currentRecordingMs();
+        const fallbackMime = hasVideoTrack ? 'video/webm' : 'audio/webm';
+        const resolvedMime = normalizeMime(recorder.mimeType || mimeType, fallbackMime);
+        const rawBlob = new Blob(chunksRef.current, { type: resolvedMime });
+        if (rawBlob.size === 0) return;
+
+        if (hasVideoTrack) {
+          const vUrl = URL.createObjectURL(rawBlob);
+          localVideoUrlRef.current = vUrl;
+          setVideoBlob(rawBlob);
+          setLocalVideoUrl(vUrl);
         }
+
+        // Enhance audio right away so preview is seekable and exact duration matches WAV.
+        setProcessingAudio(true);
+        void enhanceAndEncodeWav(rawBlob)
+          .then(({ blob: wavBlob, durationMs }) => {
+            if (!mountedRef.current) return;
+            const aUrl = URL.createObjectURL(wavBlob);
+            localAudioUrlRef.current = aUrl;
+            setAudioBlob(wavBlob);
+            setLocalAudioUrl(aUrl);
+            setElapsedMs(durationMs || measuredDuration);
+            setMode('preview');
+          })
+          .catch(() => {
+            if (!mountedRef.current) return;
+            const aUrl = URL.createObjectURL(rawBlob);
+            localAudioUrlRef.current = aUrl;
+            setAudioBlob(rawBlob);
+            setLocalAudioUrl(aUrl);
+            setElapsedMs(measuredDuration);
+            setMode('preview');
+          })
+          .finally(() => {
+            if (mountedRef.current) setProcessingAudio(false);
+          });
       };
 
       recorder.start(250);
       setRecording(true);
       timerRef.current = window.setInterval(() => {
-        const ms = Math.round(performance.now() - recStartRef.current);
+        if (isPausedRef.current) return;
+        const ms = currentRecordingMs();
         setElapsedMs(ms);
         if (ms >= MAX_RECORDING_MS) {
           stopRecording();
@@ -314,7 +612,11 @@ export function WalkthroughRecorder({
       }, 200);
     } catch {
       stopTracksAndMeter();
-      setError('Microphone permission is required to record a walkthrough.');
+      setError(
+        useCamera
+          ? 'Camera and microphone permissions are required for Camera + Voice mode. You can switch to Voice only.'
+          : 'Microphone permission is required to record a walkthrough.',
+      );
     }
   };
 
@@ -329,45 +631,115 @@ export function WalkthroughRecorder({
     };
   };
 
+  const recordMoveSample = (coords: { x: number; y: number }, force = false) => {
+    if (!recording || isPausedRef.current) return;
+    const now = performance.now();
+    if (!force && now - lastSampleRef.current < POINTER_SAMPLE_MS) return;
+    const prev = lastSamplePosRef.current;
+    if (!force && prev && Math.hypot(coords.x - prev.x, coords.y - prev.y) < POINTER_MIN_DIST) {
+      return;
+    }
+    lastSampleRef.current = now;
+    lastSamplePosRef.current = coords;
+    const t = currentRecordingMs();
+    setEvents(list => {
+      if (list.length >= MAX_MOVE_EVENTS) return list;
+      return [...list, { t, x: coords.x, y: coords.y, kind: 'move' }];
+    });
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!recording || isPausedRef.current) return;
+    const coords = getNormalizedCoords(e.clientX, e.clientY);
+    if (!coords) return;
+    pointerDownPosRef.current = { ...coords, clientX: e.clientX, clientY: e.clientY };
+    draggedRef.current = false;
+    setLivePointer(coords);
+    if (tool === 'circle') {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      setDraftCircle({ x: coords.x, y: coords.y, r: 0.04 });
+    }
+  };
+
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const coords = getNormalizedCoords(e.clientX, e.clientY);
     if (!coords) return;
     setLivePointer(coords);
-    if (!recording) return;
-    const now = performance.now();
-    if (now - lastSampleRef.current < POINTER_SAMPLE_MS) return;
-    lastSampleRef.current = now;
-    const t = Math.max(0, Math.round(now - recStartRef.current));
-    setEvents(prev => (prev.length >= 1150 ? prev : [...prev, { t, x: coords.x, y: coords.y, kind: 'move' }]));
+    if (pointerDownPosRef.current) {
+      const distPx = Math.hypot(e.clientX - pointerDownPosRef.current.clientX, e.clientY - pointerDownPosRef.current.clientY);
+      if (distPx > 10) draggedRef.current = true;
+    }
+    if (!recording || isPausedRef.current) return;
+
+    if (tool === 'circle' && pointerDownPosRef.current) {
+      const origin = pointerDownPosRef.current;
+      const r = Math.max(0.025, Math.min(0.35, Math.hypot(coords.x - origin.x, coords.y - origin.y)));
+      setDraftCircle({ x: origin.x, y: origin.y, r });
+      return;
+    }
+    recordMoveSample(coords);
   };
 
-  const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!recording) return;
-    const coords = getNormalizedCoords(e.clientX, e.clientY);
-    if (!coords) return;
-    const t = Math.max(0, Math.round(performance.now() - recStartRef.current));
-    const trimmed = pinLabel.trim();
-    setEvents(prev => {
-      if (prev.length >= 1190) return prev;
-      const pinCount = prev.filter(ev => ev.kind === 'pin').length + 1;
-      return [...prev, { t, x: coords.x, y: coords.y, kind: 'pin', label: trimmed || `Spot ${pinCount}` }];
-    });
-    setPinLabel('');
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!recording || isPausedRef.current) {
+      pointerDownPosRef.current = null;
+      setDraftCircle(null);
+      return;
+    }
+    const down = pointerDownPosRef.current;
+    pointerDownPosRef.current = null;
+    if (tool === 'circle' && down) {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+      const coords = getNormalizedCoords(e.clientX, e.clientY) ?? down;
+      const r = Math.max(0.04, Math.min(0.35, Math.hypot(coords.x - down.x, coords.y - down.y)));
+      const t = currentRecordingMs();
+      const trimmed = pinLabel.trim();
+      setEvents(prev => {
+        if (prev.length >= MAX_TOTAL_EVENTS) return prev;
+        const count = prev.filter(ev => ev.kind === 'circle').length + 1;
+        return [...prev, { t, x: down.x, y: down.y, r, kind: 'circle', label: trimmed || `Area ${count}` }];
+      });
+      setDraftCircle(null);
+      setPinLabel('');
+      return;
+    }
+
+    // Drop a numbered pin on clean click/tap (avoid accidental pin after a touch drag)
+    if ((tool === 'pointer' || tool === 'pin') && down && !draggedRef.current) {
+      const t = currentRecordingMs();
+      const trimmed = pinLabel.trim();
+      setEvents(prev => {
+        if (prev.length >= MAX_TOTAL_EVENTS) return prev;
+        const pinCount = prev.filter(ev => ev.kind === 'pin').length + 1;
+        return [...prev, { t, x: down.x, y: down.y, kind: 'pin', label: trimmed || `Spot ${pinCount}` }];
+      });
+      recordMoveSample(down, true);
+      setPinLabel('');
+    }
   };
 
+  const marks = useMemo(() => events.filter(ev => ev.kind === 'pin' || ev.kind === 'circle'), [events]);
   const pins = useMemo(() => events.filter(ev => ev.kind === 'pin'), [events]);
+  const circles = useMemo(() => events.filter(ev => ev.kind === 'circle'), [events]);
 
-  const removeLastPin = () => {
-    setEvents(prev => {
-      for (let i = prev.length - 1; i >= 0; i--) {
-        if (prev[i].kind === 'pin') {
-          const copy = prev.slice();
-          copy.splice(i, 1);
-          return copy;
-        }
+  // Recent fading pointer trail while recording
+  const liveTrailPath = useMemo(() => {
+    if (!recording) return '';
+    const recent = events.filter(ev => ev.kind === 'move' && elapsedMs - ev.t <= 1400).slice(-28);
+    if (recent.length < 2) return '';
+    return recent.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x * 100} ${pt.y * 100}`).join(' ');
+  }, [recording, events, elapsedMs]);
+
+  const checkWalkthroughStatus = async () => {
+    try {
+      const res = await api.doc.walkthrough(caseRecord.id);
+      if (res.walkthrough) {
+        setExisting(res.walkthrough);
+        onSaved?.(res.walkthrough);
       }
-      return prev;
-    });
+    } catch {
+      // Keep polling quietly
+    }
   };
 
   const saveWalkthrough = async () => {
@@ -377,8 +749,16 @@ export function WalkthroughRecorder({
     setNotice('');
     try {
       const form = new FormData();
-      const recording = await seekableRecording(audioBlob);
-      form.append('audio', recording, 'walkthrough.wav');
+      const isWav = audioBlob.type.includes('wav');
+      const finalBlob = isWav
+        ? audioBlob
+        : (await enhanceAndEncodeWav(audioBlob).catch(() => ({ blob: audioBlob, durationMs: elapsedMs }))).blob;
+      const audioName = finalBlob.type.includes('wav') ? 'walkthrough.wav' : 'walkthrough.webm';
+      form.append('audio', finalBlob, audioName);
+      if (videoBlob) {
+        const vExt = videoBlob.type.includes('mp4') ? 'mp4' : 'webm';
+        form.append('video', videoBlob, `walkthrough_cam.${vExt}`);
+      }
       form.append(
         'timeline',
         JSON.stringify({
@@ -393,9 +773,11 @@ export function WalkthroughRecorder({
       setExisting(saved);
       setMode('saved');
       setNotice(
-        saved.video_status === 'processing'
-          ? 'Saved for Eye Health after review. The lip-sync video is processing.'
-          : 'Saved. Patients can play the explanation in Eye Health after review.',
+        saved.lipsync_provider === 'camera' && saved.video_status === 'ready'
+          ? 'Saved with your real talking video! Patients can play it in Eye Health after review.'
+          : saved.video_status === 'processing'
+            ? 'Saved for Eye Health after review. D-ID lip-sync video is processing.'
+            : 'Saved. Patients can play the explanation in Eye Health after review.',
       );
       onSaved?.(saved);
     } catch (err) {
@@ -432,11 +814,8 @@ export function WalkthroughRecorder({
       setMode('record');
       setEvents([]);
       setAudioBlob(null);
-      if (localAudioUrlRef.current) {
-        URL.revokeObjectURL(localAudioUrlRef.current);
-        localAudioUrlRef.current = '';
-        setLocalAudioUrl('');
-      }
+      setVideoBlob(null);
+      revokeLocalMedia();
       setNotice('Walkthrough removed.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not delete walkthrough.');
@@ -459,21 +838,21 @@ export function WalkthroughRecorder({
     doctor_photo_url: photoMeta?.photo_url ?? null,
     has_audio: Boolean(localAudioUrl),
     audio_url: null,
-    has_video: false,
+    has_video: Boolean(localVideoUrl),
     video_url: null,
-    video_status: 'fallback',
+    video_status: localVideoUrl ? 'ready' : 'fallback',
     video_error: null,
-    lipsync_provider: null,
+    lipsync_provider: localVideoUrl ? 'camera' : null,
     lipsync_configured: lipsyncConfigured,
     published: false,
-  }), [caseRecord, eye, elapsedMs, events, summaryNote, photoMeta, localAudioUrl, lipsyncConfigured]);
+  }), [caseRecord, eye, elapsedMs, events, summaryNote, photoMeta, localAudioUrl, localVideoUrl, lipsyncConfigured]);
 
   const lipsyncReadyToTrigger = lipsyncConfigured && Boolean(photoMeta?.has_photo) && Boolean(photoMeta?.lipsync_consent);
 
   return (
     <div
       className="modal-overlay wt-overlay"
-      onClick={e => { if (e.target === e.currentTarget && !recording && !busy) onClose(); }}
+      onClick={e => { if (e.target === e.currentTarget && !recording && !busy && !processingAudio) onClose(); }}
     >
       <div className="wt-dialog" role="dialog" aria-modal="true" aria-label="Doctor retinal walkthrough">
         <div className="wt-header">
@@ -481,13 +860,13 @@ export function WalkthroughRecorder({
             <span className="wt-eyebrow">ASYNC PATIENT EXPLANATION</span>
             <h2>Retinal walkthrough — {caseRecord.patient_name}</h2>
             <p>
-              Record your voice while pointing at spots on the retinal photo. Patients watch anytime with no live appointment needed.
+              Record your voice (and optionally your camera) while pointing, pinning, or circling areas on the retinal photo.
             </p>
           </div>
           <button
             type="button"
             className="modal-close"
-            disabled={recording || busy}
+            disabled={recording || busy || processingAudio}
             onClick={onClose}
             aria-label="Close walkthrough dialog"
           >
@@ -495,17 +874,19 @@ export function WalkthroughRecorder({
           </button>
         </div>
 
-        {/* Lip-sync readiness notice */}
+        {/* Mode & lip-sync readiness notice */}
         {!loading && (
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-            <span className={`wt-status-pill${lipsyncReadyToTrigger ? ' is-ready' : ''}`}>
-              {lipsyncReadyToTrigger
-                ? 'D-ID lip-sync ready (photo + consent + API key)'
-                : !photoMeta?.has_photo
-                  ? 'Audio + pointer mode (add profile photo in My profile for corner lip-sync)'
-                  : !photoMeta?.lipsync_consent
-                    ? 'Audio + photo mode (enable animation consent in My profile for lip-sync)'
-                    : 'Audio + photo mode (D_ID_API_KEY pending on server)'}
+            <span className={`wt-status-pill${useCamera || lipsyncReadyToTrigger ? ' is-ready' : ''}`}>
+              {useCamera
+                ? 'Camera + Voice (real talking doctor, instant lip-sync)'
+                : lipsyncReadyToTrigger
+                  ? 'D-ID AI lip-sync ready (photo + consent + API key)'
+                  : !photoMeta?.has_photo
+                    ? 'Voice + gestures (use Camera mode for instant real talking video)'
+                    : !photoMeta?.lipsync_consent
+                      ? 'Voice + photo (enable Camera mode or D-ID consent in My profile)'
+                      : 'Voice + photo (use Camera mode for real video, or set D_ID_API_KEY)'}
             </span>
             {availableEyes.length > 1 && mode === 'record' && !recording && (
               <div className="wt-toolbar-group" role="group" aria-label="Select eye">
@@ -533,6 +914,10 @@ export function WalkthroughRecorder({
 
         {loading ? (
           <p style={{ margin: '18px 0', color: '#607582', fontSize: 13 }}>Loading walkthrough…</p>
+        ) : processingAudio ? (
+          <p style={{ margin: '18px 0', color: '#26746f', fontSize: 13, fontWeight: 500 }}>
+            Enhancing voice clarity and aligning gesture timeline…
+          </p>
         ) : mode === 'saved' && existing ? (
           <div style={{ display: 'grid', gap: 14 }}>
             <WalkthroughPlayer
@@ -551,7 +936,9 @@ export function WalkthroughRecorder({
               title="Published patient walkthrough"
             />
             {existing.video_status === 'processing' && (
-              <p className="wt-disclosure">D-ID is generating the corner video. The voice and markers are available in Eye Health once the review is complete.</p>
+              <p className="wt-disclosure">
+                D-ID is generating the corner lip-sync video from your photo and voice. The explanation is already playable in Eye Health after review.
+              </p>
             )}
             {existing.video_error && (
               <p className="dash-error" role="alert" style={{ margin: 0 }}>{existing.video_error}</p>
@@ -565,6 +952,8 @@ export function WalkthroughRecorder({
                   onClick={() => {
                     setEvents([]);
                     setAudioBlob(null);
+                    setVideoBlob(null);
+                    revokeLocalMedia();
                     setElapsedMs(0);
                     setNotice('');
                     setMode('record');
@@ -572,7 +961,12 @@ export function WalkthroughRecorder({
                 >
                   Re-record walkthrough
                 </button>
-                {lipsyncReadyToTrigger && (existing.video_status === 'failed' || existing.video_status === 'fallback') && (
+                {existing.video_status === 'processing' && (
+                  <button type="button" className="button" disabled={busy} onClick={() => void checkWalkthroughStatus()}>
+                    Check status
+                  </button>
+                )}
+                {lipsyncReadyToTrigger && existing.lipsync_provider !== 'camera' && (existing.video_status === 'failed' || existing.video_status === 'fallback') && (
                   <button type="button" className="button" disabled={busy} onClick={() => void retryLipsync()}>
                     {busy ? 'Starting…' : 'Generate lip-sync video'}
                   </button>
@@ -595,6 +989,7 @@ export function WalkthroughRecorder({
               retinaPhotoUrl={retinaApiUrl}
               authenticated
               localAudioUrl={localAudioUrl}
+              localVideoUrl={localVideoUrl || undefined}
               localDoctorPhotoUrl={doctorPhotoBlobUrl || undefined}
               title="Preview before publishing"
             />
@@ -617,7 +1012,14 @@ export function WalkthroughRecorder({
                   type="button"
                   className="button"
                   disabled={busy}
-                  onClick={() => { setMode('record'); setEvents([]); setElapsedMs(0); }}
+                  onClick={() => {
+                    setMode('record');
+                    setEvents([]);
+                    setElapsedMs(0);
+                    setAudioBlob(null);
+                    setVideoBlob(null);
+                    revokeLocalMedia();
+                  }}
                 >
                   Re-record
                 </button>
@@ -631,12 +1033,62 @@ export function WalkthroughRecorder({
           </div>
         ) : (
           <div style={{ display: 'grid', gap: 12 }}>
+            {/* Capture source & gesture tool bar */}
+            <div className="wt-toolbar" style={{ padding: '8px 12px' }}>
+              <div className="wt-toolbar-group" role="group" aria-label="Capture mode">
+                <button
+                  type="button"
+                  className={!useCamera ? 'button primary' : 'button'}
+                  disabled={recording}
+                  onClick={() => setUseCamera(false)}
+                >
+                  Voice only
+                </button>
+                <button
+                  type="button"
+                  className={useCamera ? 'button primary' : 'button'}
+                  disabled={recording}
+                  onClick={() => setUseCamera(true)}
+                >
+                  Camera + Voice
+                </button>
+              </div>
+
+              <div className="wt-toolbar-group" role="group" aria-label="Gesture tool">
+                <button
+                  type="button"
+                  className={tool === 'pointer' ? 'wt-tool-btn is-active' : 'wt-tool-btn'}
+                  onClick={() => setTool('pointer')}
+                  title="Move pointer freely; click to pin (shortcut: 1)"
+                >
+                  Pointer
+                </button>
+                <button
+                  type="button"
+                  className={tool === 'pin' ? 'wt-tool-btn is-active' : 'wt-tool-btn'}
+                  onClick={() => setTool('pin')}
+                  title="Click to drop numbered marker (shortcut: 2)"
+                >
+                  Pin
+                </button>
+                <button
+                  type="button"
+                  className={tool === 'circle' ? 'wt-tool-btn is-active' : 'wt-tool-btn'}
+                  onClick={() => setTool('circle')}
+                  title="Click and drag to highlight a retinal area (shortcut: 3)"
+                >
+                  Circle
+                </button>
+              </div>
+            </div>
+
             <div
               ref={stageRef}
-              className={`wt-stage-wrap${recording ? ' is-recording' : ''}`}
+              className={`wt-stage-wrap${recording && !paused ? ' is-recording' : ''}${tool === 'circle' ? ' is-circle-tool' : ''}`}
+              onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
-              onPointerLeave={() => setLivePointer(null)}
-              onClick={handleStageClick}
+              onPointerUp={handlePointerUp}
+              onPointerLeave={() => { setLivePointer(null); }}
             >
               {retinaBlobUrl ? (
                 <img src={retinaBlobUrl} alt="Retinal photograph" className="wt-stage-img" />
@@ -644,6 +1096,48 @@ export function WalkthroughRecorder({
                 <div className="wt-stage-placeholder">Loading retinal photograph…</div>
               )}
 
+              {/* Live fading motion trail */}
+              {liveTrailPath && (
+                <svg className="wt-trail-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  <path d={liveTrailPath} fill="none" stroke="rgba(255,255,255,0.72)" strokeWidth="0.9" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              )}
+
+              {/* Drawn circle highlights */}
+              {circles.map((c, idx) => {
+                const rPct = (c.r ?? 0.08) * 100;
+                return (
+                  <div
+                    key={`c-${c.t}-${idx}`}
+                    className="wt-circle-mark"
+                    style={{
+                      left: `${c.x * 100}%`,
+                      top: `${c.y * 100}%`,
+                      width: `${rPct * 2}%`,
+                      aspectRatio: '1',
+                      pointerEvents: 'none',
+                    }}
+                  >
+                    {c.label && <span className="wt-pin-tooltip">{c.label}</span>}
+                  </div>
+                );
+              })}
+
+              {/* In-progress circle drag */}
+              {draftCircle && (
+                <div
+                  className="wt-circle-mark is-draft"
+                  style={{
+                    left: `${draftCircle.x * 100}%`,
+                    top: `${draftCircle.y * 100}%`,
+                    width: `${draftCircle.r * 200}%`,
+                    aspectRatio: '1',
+                    pointerEvents: 'none',
+                  }}
+                />
+              )}
+
+              {/* Numbered pins */}
               {pins.map((pin, idx) => (
                 <div
                   key={`${pin.t}-${idx}`}
@@ -655,7 +1149,7 @@ export function WalkthroughRecorder({
                 </div>
               ))}
 
-              {recording && livePointer && (
+              {recording && !paused && livePointer && (
                 <div
                   className="wt-pointer"
                   style={{ left: `${livePointer.x * 100}%`, top: `${livePointer.y * 100}%` }}
@@ -665,14 +1159,23 @@ export function WalkthroughRecorder({
                 </div>
               )}
 
-              {/* Preview of corner doctor tile */}
-              <div className={`wt-corner-pip${recording ? ' is-speaking' : ''}`}>
+              {/* Live camera feed or profile photo preview in corner bubble */}
+              <div className={`wt-corner-pip${recording && !paused ? ' is-speaking' : ''}`}>
                 <div className="wt-pip-media">
-                  {doctorPhotoBlobUrl ? (
+                  {recording && useCamera ? (
+                    <video
+                      ref={liveVideoRef}
+                      muted
+                      playsInline
+                      autoPlay
+                      style={{ transform: 'scaleX(-1)' }}
+                    />
+                  ) : doctorPhotoBlobUrl ? (
                     <img src={doctorPhotoBlobUrl} alt="Doctor profile preview" />
                   ) : (
-                    <span>DR</span>
+                    <span>{useCamera ? 'CAM' : 'DR'}</span>
                   )}
+                  {recording && useCamera && <span className="wt-pip-badge">Live</span>}
                 </div>
                 <div className="wt-pip-caption">{caseRecord.doctor_name || 'You'}</div>
               </div>
@@ -682,18 +1185,34 @@ export function WalkthroughRecorder({
               <div className="wt-toolbar-group">
                 {!recording ? (
                   <button type="button" className="button primary" onClick={() => void startRecording()}>
-                    Start recording
+                    {useCamera ? 'Start camera & voice' : 'Start recording'}
                   </button>
                 ) : (
-                  <button type="button" className="button primary" style={{ background: '#a12a2a', borderColor: '#8d2424' }} onClick={stopRecording}>
-                    Stop & preview
-                  </button>
+                  <>
+                    <button type="button" className="button" onClick={togglePause}>
+                      {paused ? 'Resume' : 'Pause'}
+                    </button>
+                    <button
+                      type="button"
+                      className="button primary"
+                      style={{ background: '#a12a2a', borderColor: '#8d2424' }}
+                      onClick={stopRecording}
+                    >
+                      Stop &amp; preview
+                    </button>
+                  </>
                 )}
-                {recording && <span className="wt-rec-dot" aria-label="Recording" />}
+                {recording && (
+                  <span className={`wt-rec-dot${paused ? ' is-paused' : ''}`} aria-label={paused ? 'Paused' : 'Recording'} />
+                )}
                 <span className="wt-timer">{formatMs(elapsedMs)} / 3:00</span>
-                <div className="wt-level-meter" title="Microphone level">
+                <div className={`wt-level-meter${clipping ? ' is-clipping' : ''}`} title="Microphone level (RMS)">
                   <i style={{ width: `${level}%` }} />
                 </div>
+                {clipping && <span className="wt-mic-warn is-clip">Too loud</span>}
+                {!clipping && quietWarning && recording && !paused && (
+                  <span className="wt-mic-warn">Quiet mic?</span>
+                )}
               </div>
 
               <div className="wt-toolbar-group">
@@ -702,20 +1221,21 @@ export function WalkthroughRecorder({
                   maxLength={60}
                   value={pinLabel}
                   onChange={e => setPinLabel(e.target.value)}
-                  placeholder="Next click label (optional)"
-                  aria-label="Label for next clicked pin"
-                  style={{ minHeight: 36, padding: '4px 10px', borderRadius: 8, border: '1px solid #cddede', fontSize: 12, width: 190 }}
+                  placeholder={tool === 'circle' ? 'Label for next circle' : 'Next pin label (optional)'}
+                  aria-label="Label for next marker or circle"
+                  style={{ minHeight: 36, padding: '4px 10px', borderRadius: 8, border: '1px solid #cddede', fontSize: 12, width: 185 }}
                 />
-                {pins.length > 0 && (
-                  <button type="button" className="button" onClick={removeLastPin}>
-                    Undo pin ({pins.length})
+                {marks.length > 0 && (
+                  <button type="button" className="button" onClick={removeLastMark}>
+                    Undo ({marks.length})
                   </button>
                 )}
               </div>
             </div>
 
             <p className="wt-disclosure">
-              Move your mouse/finger over the retinal photograph while speaking to guide the patient. Click to drop a numbered marker on a specific area.
+              Move over the photo to guide the patient. Click to drop a numbered pin, or switch to <strong>Circle</strong> (key <code>3</code>) and drag to highlight an area. Shortcuts: <code>1</code> Pointer · <code>2</code> Pin · <code>3</code> Circle · <code>Z</code> Undo · <code>Space</code> Pause.
+              Voice is automatically filtered (80 Hz high-pass) and level-normalized for clear playback.
             </p>
           </div>
         )}
