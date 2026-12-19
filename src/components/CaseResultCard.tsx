@@ -108,6 +108,28 @@ export default function CaseResultCard({
     setGradcamBaseStatus('loading');
     setGradcamOverlayStatus('loading');
   }, [c.id, photoUrl, heatmapUrl]);
+  const [linkState, setLinkState] = useState<'checking' | 'expired' | 'active' | 'unknown'>('checking');
+  const [refreshLink, setRefreshLink] = useState(0);
+  useEffect(() => {
+    setInvitationStatus(c.invitation_status);
+    setRetryError('');
+  }, [c.id, c.invitation_status]);
+  useEffect(() => {
+    if (role !== 'doctor' || c.status === 'Pending' || invitationStatus !== 'sent') return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    setLinkState('checking');
+    api.doc.invitationInfo(c.id).then(info => {
+      if (cancelled) return;
+      setInvitationStatus(info.status);
+      setLinkState(info.can_retry ? 'expired' : 'active');
+      if (info.expires_at) {
+        const delay = Date.parse(info.expires_at) - Date.now();
+        timer = setTimeout(() => setRefreshLink(n => n + 1), Math.min(86400000, Math.max(60000, delay + 1000)));
+      }
+    }).catch(() => { if (!cancelled) setLinkState('unknown'); });
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [c.id, c.status, role, invitationStatus, refreshLink]);
   useEffect(() => {
     if (role !== 'doctor' || record.simulated) return;
     let active = true;
@@ -116,7 +138,6 @@ export default function CaseResultCard({
       .catch(() => {});
     return () => { active = false; };
   }, [role, record.id, record.simulated, record.status]);
-  useEffect(() => setInvitationStatus(c.invitation_status), [c.invitation_status]);
   useEffect(() => {
     setEmailDraft(c.patient_email || '');
     setEmailConsentDraft(Boolean(c.email_consent || c.patient_email_consent));
@@ -184,7 +205,7 @@ export default function CaseResultCard({
 
         <p className="dash-alert">
           {hasRealModelOutput
-            ? (isHw ? t.realModelNotice(c.model_version ?? '—') : `AI SCREENING OUTPUT · ${c.model_version ?? 'Model version unavailable'} · Requires doctor review; not a diagnosis.`)
+            ? (isHw ? t.realModelNotice('') : 'AI Screening Aid — Requires doctor review; not a diagnosis.')
             : (isHw ? t.legacyModelNotice : 'LEGACY PLACEHOLDER OUTPUT. These values are not clinical predictions.')}
         </p>
 
@@ -254,14 +275,10 @@ export default function CaseResultCard({
                           ))}
                         </div>
                         <p className="gradcam-caption">
-                          <strong>{isHw ? t.gradcamCaptionTitle : 'Predicted-grade attention'}</strong> · {hasTieredGradcam
-                            ? (isHw ? t.gradcamCaptionTiered : 'Colours show relative influence; not disease severity or lesion boundaries.')
-                            : (isHw ? t.gradcamCaptionLegacy : 'Outline shows strongest influence; not disease severity or lesion boundaries.')}
+                          <strong>{isHw ? t.gradcamCaptionTitle : 'AI attention map'}</strong> · {hasTieredGradcam
+                            ? (isHw ? t.gradcamCaptionTiered : 'Shows relative model influence, not disease boundaries.')
+                            : (isHw ? t.gradcamCaptionLegacy : 'Shows strongest model influence, not disease boundaries.')}
                         </p>
-                        <div className="gradcam-review-guide">
-                          <strong>{isHw ? t.gradcamGuideTitle : 'Validation guide'}</strong>
-                          <span>{isHw ? t.gradcamGuideText : 'Check that attention stays inside the retina and overlaps clinically plausible visible findings. Compare the prediction with the original image and doctor assessment.'}</span>
-                        </div>
                       </>
                     ) : (
                       <>
@@ -291,11 +308,6 @@ export default function CaseResultCard({
                 <span className="result-conf">{hasRealModelOutput ? 'Model score' : 'Dummy confidence'}: {confLabel(c.ai_confidence)}</span>
               )}
               <ScoreDetails score={c} />
-              <span className="result-conf">
-                {c.lesion_aware_grading
-                  ? (isHw ? t.lesionAwareActive(c.lesion_model_version ?? '') : `Lesion-aware grading: active (${c.lesion_model_version})`)
-                  : (isHw ? t.lesionAwareInactive : 'Lesion-aware grading: not active; Grad-CAM does not calculate the grade')}
-              </span>
             </div>
 
             {c.doctor_grade !== undefined && c.doctor_grade !== null && (
@@ -376,7 +388,13 @@ export default function CaseResultCard({
                 </div>
               )}
               {c.diabetes_duration ? <div><dt>{isHw ? t.diabetesDuration : 'Diabetes Duration'}</dt><dd>{isHw ? t.yearsShort(c.diabetes_duration) : `${c.diabetes_duration} yrs`}</dd></div> : null}
-              <div><dt>{isHw ? t.assignedDoctor : 'Assigned Doctor'}</dt><dd>{c.doctor_name} ({c.doctor_place})</dd></div>
+              <div>
+                <dt>{isHw ? t.assignedDoctor : 'Assigned Doctor'}</dt>
+                <dd>
+                  {c.doctor_name} ({c.doctor_place}
+                  {c.routing_distance_km != null ? ` · ${c.routing_distance_km.toFixed(1)} km` : ''})
+                </dd>
+              </div>
               {c.forwarded_at && (
                 <div className="modal-forwarded-note">
                   <dt>{isHw ? t.forwardedField : 'Forwarded'}</dt>
@@ -399,8 +417,6 @@ export default function CaseResultCard({
                   </dd>
                 </div>
               )}
-              {c.routing_note && <div className="modal-routing"><dt>{isHw ? t.routingField : 'Routing'}</dt><dd>{c.routing_note}</dd></div>}
-              {c.routing_distance_km != null && <div><dt>{isHw ? t.distanceField : 'Assignment distance'}</dt><dd>{isHw ? t.distanceValue(c.routing_distance_km.toFixed(1)) : `${c.routing_distance_km.toFixed(1)} km from patient coordinates`}</dd></div>}
             </dl>
 
             {role === 'doctor' && c.status === 'Pending' && c.open_transfer_request?.status === 'pending' && (
@@ -478,12 +494,15 @@ export default function CaseResultCard({
                   : invitationStatus === 'delivery_not_configured' ? 'Email delivery needs to be configured. Contact your Netra-Screen administrator.'
                   : invitationStatus === 'failed' ? 'Mail delivery failed. Retry when the provider is available.'
                   : 'No invitation status recorded.'}</p>
-                {(invitationStatus === 'failed' || invitationStatus === 'delivery_not_configured' || invitationStatus === 'sent') &&
+                {invitationStatus === 'sent' && linkState === 'active' && <p>The link is still valid. Ask the patient to check their inbox or spam folder.</p>}
+                {invitationStatus === 'sent' && linkState === 'unknown' &&
+                  <button type="button" className="button" onClick={() => setRefreshLink(n => n + 1)}>Check invitation status again</button>}
+                {(invitationStatus === 'failed' || invitationStatus === 'delivery_not_configured' || (invitationStatus === 'sent' && linkState === 'expired')) &&
                   <button className="button" type="button" disabled={retryBusy} onClick={async () => {
                     setRetryBusy(true); setRetryError('');
                     try { const result = await api.doc.retryInvitation(c.id); setInvitationStatus(result.delivery_status as Case['invitation_status']); }
                     catch (err) { setRetryError(err instanceof Error ? err.message : 'Retry failed'); }
-                    finally { setRetryBusy(false); }
+                    finally { setLinkState('checking'); setRefreshLink(n => n + 1); setRetryBusy(false); }
                   }}>{retryBusy ? 'Sending…' : invitationStatus === 'sent' ? 'Replace expired invitation' : 'Retry invitation'}</button>}
                 {retryError && <p role="alert">{retryError}</p>}
               </div>

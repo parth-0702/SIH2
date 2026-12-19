@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "concurrently --kill-others --names ML,API,Web --prefix-colors magenta,cyan,green \"npm run ml\" \"npm run backend\" \"npm run dev\"",
-    "dev": "vite --host 0.0.0.0",
+    "start": "npm run dev",
+    "dev": "concurrently --kill-others --names ML,API,Web --prefix-colors magenta,cyan,green \"npm run ml\" \"npm run backend\" \"npm run web\"",
+    "web": "vite --host 0.0.0.0",
     "backend": "if exist services\\backend\\.rag\\.venv\\ready.flag (services\\backend\\.rag\\.venv\\Scripts\\python.exe services/backend/app.py) else (services\\backend\\.venv\\Scripts\\python.exe services/backend/app.py)",
     "setup:rag": "Setup-RAG.cmd",
     "verify:rag": "services\\backend\\.rag\\.venv\\Scripts\\python.exe -B tests/verify_rag_live.py",

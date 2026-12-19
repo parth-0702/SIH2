@@ -81,6 +81,17 @@ class ProviderFailoverTest(unittest.TestCase):
         self.assertEqual([c.kwargs["model"] for c in calls], ["gemini-3.5-flash", "gemini-3.5-flash-lite"])
         self.assertEqual(json.loads(calls[0].kwargs["contents"]), json.loads(calls[1].kwargs["contents"]))
 
+    def test_hydrogen_503_retries_with_lite(self):
+        failure = RuntimeError("unavailable")
+        failure.code = 503
+        client = MagicMock()
+        client.__enter__.return_value = client
+        client.models.generate_content.side_effect = [failure, MagicMock(text='{"options": []}')]
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "synthetic", "GEMINI_CARE_MODEL": "gemini-4-hydrogen"}), patch("google.genai.Client", return_value=client):
+            self.assertEqual(_provider_generate(self.payload), {"options": []})
+        self.assertEqual([call.kwargs["model"] for call in client.models.generate_content.call_args_list],
+                         ["gemini-4-hydrogen", "gemini-3.5-flash-lite"])
+
     def test_nontransient_failure_does_not_change_model(self):
         failure = RuntimeError("invalid request")
         failure.code = 400

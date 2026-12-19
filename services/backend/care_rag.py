@@ -352,7 +352,7 @@ def _provider_generate(payload):
     # The larger model can return a transient 5xx while the reviewed, smaller
     # model remains available. Keep the same evidence and schema on fallback.
     models = [primary_model]
-    if primary_model not in ("gemini-4-hydrogen", "gemini-3.5-flash-lite"):
+    if primary_model != "gemini-3.5-flash-lite":
         models.append("gemini-3.5-flash-lite")
     # Read timeouts apply per network operation, not to the complete draft.
     timeout_ms = 85_000 if primary_model == "gemini-4-hydrogen" else 50_000 // len(models)
@@ -391,6 +391,10 @@ def _provider_generate(payload):
                 transient = (getattr(exc, "code", None) in (429, 500, 502, 503, 504)
                              or isinstance(exc, TimeoutError)
                              or type(exc).__name__ in ("ReadTimeout", "ConnectTimeout"))
+                # Changing models cannot repair a failed connection. Do not replay
+                # an ambiguous read timeout on the long-running primary.
+                if model == "gemini-4-hydrogen" and getattr(exc, "code", None) is None:
+                    raise
                 if index == len(models) - 1 or not transient:
                     raise
                 logger.warning("Clinical draft provider %s failed (%s, status %s); trying fallback model",
@@ -505,22 +509,38 @@ def _validate_generated(generated, candidates, context=None, _filter_options=Tru
     return selected
 
 
-def generate_care_plan_options(case, recent_entries):
+def generate_care_plan_options(case, recent_entries, *, guidelines_only=False):
     token = _draft_deadline.set(time.monotonic() + 110)
     try:
-        return _generate_care_plan_options(case, recent_entries)
+        return _generate_care_plan_options(case, recent_entries, guidelines_only)
     finally:
         _draft_deadline.reset(token)
 
 
-def _generate_care_plan_options(case, recent_entries):
+def _generate_care_plan_options(case, recent_entries, guidelines_only):
     context, missing = clinical_context(case, recent_entries)
     grade = effective_grade(case)
     passages = retrieve_clinical_context(grade, ["walking"], context=context)
     options = _candidates(case, context, missing, passages)
     from exercise_recommendations import exercise_options
     exercise = exercise_options(case)
-    if os.getenv("GEMINI_API_KEY", "").strip():
+    if guidelines_only:
+        # Keep full excerpts in the evidence viewer, outside bounded patient fields.
+        for option in options:
+            plan = option["plan"]
+            plan["nutrition_guidance"] = "Discuss the ADA Plate Method with the clinician."
+            plan["activity_restrictions"] = safety_audit(case, missing)["contraindications_flagged"][0]
+            if option["id"] == "activity":
+                plan["nutrition_guidance"] += " Review food preferences and access to culturally familiar foods."
+                plan["activity_restrictions"] += " Discuss baseline movement and sitting time before considering changes."
+            elif option["id"] == "nutrition":
+                plan["nutrition_guidance"] += " Review current portions and meal patterns with the care team."
+            validate_retinal_activity(case, plan)
+        mode = "guideline_only"
+        notice = "Local guideline template. No AI personalization. Check all fields and citations before approval."
+    elif os.getenv("GEMINI_API_KEY", "").strip():
+        mode = "gemini_patient_specific"
+        notice = "Patient-specific AI draft using recorded details and cited guidelines. Missing information is not inferred. Doctor review and approval are required."
         payload = {"clinical_context": context, "safety_audit": safety_audit(case, missing),
             "retrieved_passages": passages,
             "exercise_candidates": exercise,
@@ -541,9 +561,12 @@ def _generate_care_plan_options(case, recent_entries):
                         payload["validation_feedback"] = str(exc) + ". Regenerate every option and follow the response schema and all safety constraints."
         except Exception as exc:
             status = getattr(exc, "code", None)
+            if isinstance(exc, TimeoutError) or type(exc).__name__ in ("ReadTimeout", "ConnectTimeout", "ConnectError"):
+                raise PatientDraftUnavailable(
+                    "Could not reach the AI service in time. Use local guidelines or retry the AI draft."
+                ) from exc
             logger.warning("Personalized provider output rejected (%s, status %s)", type(exc).__name__, status)
-            if status in (429, 500, 502, 503, 504) or isinstance(exc, TimeoutError) \
-                    or type(exc).__name__ in ("ReadTimeout", "ConnectTimeout"):
+            if status in (429, 500, 502, 503, 504):
                 raise PatientDraftUnavailable(
                     "AI draft service is temporarily unavailable. Retry shortly or enter a doctor-authored plan."
                 ) from exc
@@ -572,8 +595,8 @@ def _generate_care_plan_options(case, recent_entries):
         "exercise_recommendations": exercise,
         "exercise_suggestions": exercise_suggestions,
         "collection_version": version, "review_due": REVIEW_DUE, "draft_only": True,
-        "generation_mode": "gemini_patient_specific", "retrieval_engine": passages[0]["retrieval_engine"],
-        "notice": "Patient-specific AI draft using recorded details and cited guidelines. Missing information is not inferred. Doctor review and approval are required.", "policy": {"id": POLICY_ID, "title": "Netra-Screen conservative Grade 2–4 safety policy",
+        "generation_mode": mode, "retrieval_engine": passages[0]["retrieval_engine"],
+        "notice": notice, "policy": {"id": POLICY_ID, "title": "Netra-Screen conservative Grade 2–4 safety policy",
             "kind": "local_policy", "text": STRAIN_RESTRICTION},
         "input_fingerprint": input_fingerprint(case, recent_entries)}
 

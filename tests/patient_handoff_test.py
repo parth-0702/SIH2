@@ -83,8 +83,14 @@ class PatientHandoffTest(unittest.TestCase):
         route = "/api/v1/doctor/cases/case-a/retry-invitation"
         with patch("patient_api._send_mail", return_value="sent") as mail:
             self.assertEqual(self.review().json["invitation_status"], "sent")
+            self.assertEqual(self.client.get(route).status_code, 401)
+            check = self.client.get(route, headers=self.doc_headers)
+            self.assertFalse(check.json["can_retry"])
+            self.assertTrue(check.json["expires_at"])
             self.assertEqual(self.client.post(route, headers=self.doc_headers).status_code, 409)
             self.db.patient_tokens.delete_many({"kind": "activation"})
+            self.assertTrue(self.client.get(route, headers=self.doc_headers).json["can_retry"])
+            self.assertEqual(mail.call_count, 1)
             self.assertEqual(self.client.post(route, headers=self.doc_headers).json["delivery_status"], "sent")
             self.assertNotEqual(mail.call_args_list[0].args[1], mail.call_args_list[1].args[1])
 

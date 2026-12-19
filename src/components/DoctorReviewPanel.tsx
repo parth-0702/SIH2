@@ -83,6 +83,9 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
   const [additionalPlanOpen, setAdditionalPlanOpen] = useState(() =>
     ['follow_up_date', 'follow_up_interval', 'referral_instructions', 'prescription', 'medication_schedule']
       .some(key => Boolean(String((c.care_plan?.plan as Record<string, unknown> | undefined)?.[key] ?? '').trim())));
+  const [carePlanFieldsOpen, setCarePlanFieldsOpen] = useState(() =>
+    ['clinical_findings', 'nutrition_guidance', 'glucose_instructions', 'precautions', 'activity_restrictions']
+      .some(key => Boolean(String((c.care_plan?.plan as Record<string, unknown> | undefined)?.[key] ?? '').trim())));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [touched, setTouched] = useState<Set<string>>(new Set());
@@ -101,6 +104,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
   const [literacyTouched, setLiteracyTouched] = useState(false);
   const [suggestions, setSuggestions] = useState<AiDraftResponse | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [loadingLocal, setLoadingLocal] = useState(false);
   const [draftError, setDraftError] = useState('');
   const [showDrafts, setShowDrafts] = useState(false);
   const [selectedDraftId, setSelectedDraftId] = useState('');
@@ -147,15 +151,15 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     return () => { draftRequest.current++; };
   }, [c.id]);
 
-  const generateDraft = async () => {
+  const generateDraft = async (guidelinesOnly = false) => {
     if (!validateMeasurements()) return;
     const requestId = ++draftRequest.current;
-    setGenerating(true); setDraftError('');
+    setLoadingLocal(guidelinesOnly); setGenerating(true); setDraftError('');
     try {
       const value = await api.doc.generateAiDraft(c.id, {
         ...(doctorGrade === '' ? {} : {doctor_grade: doctorGrade}), doctor_note: note.trim(), exercise_context: exerciseAssessment,
         care_context: careContext,
-      });
+      }, guidelinesOnly);
       if (requestId !== draftRequest.current) return;
       setSuggestions(value);
       setExerciseDecisions({});
@@ -174,6 +178,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     setTouched(current => new Set([...current, ...Object.keys(fields), 'config']));
     setTemplateFields(new Set());
     setSelectedOption(option.id); setSelectedDraftId(suggestions.draft_id);
+    setCarePlanFieldsOpen(true);
     setAdditionalPlanOpen(true);
     setApproved(false); setDraftStale(false); setShowDrafts(false);
   };
@@ -325,11 +330,8 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
         </div>
 
         <form className="review-form" onSubmit={handleSubmit} >
+          <p className="review-helper">Quick steps: <strong>1.</strong> Confirm grade &amp; action → <strong>2.</strong> Generate or edit care plan (optional) → <strong>3.</strong> Set activity safety &amp; save.</p>
           <h3 className="review-step-title"><span>1</span> Confirm the assessment</h3>
-          <details className="review-note">
-            <summary>Screening model details</summary>
-            <p>{c.model_mode === 'trained' ? 'AI screening result' : 'Placeholder result'} · {c.primary_eye && c.primary_eye + ' eye · '}Model score: {((c.ai_confidence ?? 0) * 100).toFixed(1)}%. This result does not replace your assessment.</p>
-          </details>
           {!captured.length && <ScoreDetails score={c} />}
           {c.missing_eye_reason && <p>Only one eye captured. {c.missing_eye_reason}</p>}
           {c.laterality_override && <p>Operator’s label check — {c.laterality_override}</p>}
@@ -338,7 +340,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
               <div className="eye-slot" key={side ?? 'legacy'}>
                 {side && <>
                   <strong>{labels[side]} · AI grade {c.eyes?.[side]?.ai_grade}</strong>
-                  <ScoreDetails score={c.eyes?.[side]} />
+                  <ScoreDetails score={c.eyes?.[side]} compact />
                   <LoadingImage src={api.doc.imageUrl(c.id, 'photo') + '&eye=' + side} alt={labels[side]} />
                 </>}
                 <label className="dash-label">
@@ -377,13 +379,76 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
                 <option value="unknown">Not recorded</option><option value="vegetarian">Vegetarian</option><option value="vegan">Vegan</option><option value="mixed">Mixed diet</option>
               </select>
             </label>
-            {(['food_allergies', 'food_preferences', 'current_medications'] as const).map(key => <label className="dash-label" key={key}>
-              {{food_allergies: 'Food allergies (comma separated; leave blank if unknown)', food_preferences: 'Preferred or avoided foods (comma separated)', current_medications: 'Current medicines (comma separated)'}[key]}
-              <input maxLength={1000} value={careLists[key]} onChange={e => {
-                setCareLists(current => ({...current, [key]: e.target.value}));
-                updateCareContext({...careContext, [key]: e.target.value.split(',').map(v => v.trim()).filter(Boolean)});
-              }} />
-            </label>)}
+            {(['food_allergies', 'food_preferences', 'current_medications'] as const).map(key => {
+              const items = careContext[key] ?? [];
+              const addItems = (raw: string) => {
+                const incoming = raw.split(',').map(v => v.trim()).filter(Boolean);
+                if (!incoming.length) return;
+                const next = [...items, ...incoming.filter(v => !items.some(x => x.toLowerCase() === v.toLowerCase()))].slice(0, 20);
+                updateCareContext({...careContext, [key]: next});
+              };
+              const suggestionsForKey = {
+                food_allergies: ['Peanuts', 'Dairy', 'Gluten', 'Shellfish'],
+                food_preferences: ['Millets', 'Green leafy vegetables', 'Avoid sugary drinks', 'Low salt'],
+                current_medications: ['Metformin', 'Insulin', 'Glimepiride', 'Statins'],
+              }[key];
+              const label = {
+                food_allergies: 'Food allergies (press Enter or comma to add)',
+                food_preferences: 'Preferred or avoided foods (press Enter or comma to add)',
+                current_medications: 'Current medicines (press Enter or comma to add)',
+              }[key];
+              return (
+                <div className="dash-label" key={key}>
+                  <span>{label}</span>
+                  {items.length > 0 && (
+                    <div className="care-chip-list">
+                      {items.map(item => (
+                        <span className="care-chip" key={item}>
+                          {item}
+                          <button type="button" aria-label={`Remove ${item}`} onClick={() => {
+                            updateCareContext({...careContext, [key]: items.filter(x => x !== item)});
+                          }}>×</button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <input
+                    maxLength={200}
+                    placeholder="Type and press Enter…"
+                    value={careLists[key]}
+                    onChange={e => {
+                      const val = e.target.value;
+                      if (val.includes(',')) {
+                        const parts = val.split(',');
+                        const tail = parts.pop() ?? '';
+                        addItems(parts.join(','));
+                        setCareLists(current => ({...current, [key]: tail}));
+                      } else {
+                        setCareLists(current => ({...current, [key]: val}));
+                      }
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addItems(careLists[key]);
+                        setCareLists(current => ({...current, [key]: ''}));
+                      }
+                    }}
+                    onBlur={() => {
+                      if (careLists[key].trim()) {
+                        addItems(careLists[key]);
+                        setCareLists(current => ({...current, [key]: ''}));
+                      }
+                    }}
+                  />
+                  <div className="care-suggest-row">
+                    {suggestionsForKey.filter(s => !items.some(x => x.toLowerCase() === s.toLowerCase())).map(s => (
+                      <button key={s} type="button" className="care-suggest-btn" onClick={() => addItems(s)}>+ {s}</button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
             {Object.entries(measurementFields).map(([key, {label}]) => {
               const fieldError = measurementErrors.find(entry => entry.key === key)?.message;
               return <label className="dash-label" key={key}>{label} — clinician recorded
@@ -431,20 +496,27 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
             <div className="care-options" aria-label="Care-plan draft options">
               <strong>Need a starting point?</strong>
               <p>Get a patient-specific draft with cited evidence, then check and edit it. You can also write the plan yourself.</p>
-              <button type="button" className="button primary" disabled={generating || busy} onClick={generateDraft}>
-                {generating ? 'Generating draft…' : 'Generate draft'}
+              <button type="button" className="button primary" disabled={generating || busy} onClick={() => generateDraft()}>
+                {generating && !loadingLocal ? 'Generating draft…' : 'Generate draft'}
               </button>
-              {generating && <p role="status">Checking clinical evidence and preparing draft options. The AI provider may take up to a minute.</p>}
+              <button type="button" className="button" disabled={(generating && loadingLocal) || busy} onClick={() => generateDraft(true)}>
+                {generating && !loadingLocal ? 'Switch to local guidelines now' : 'Use local guidelines without AI'}
+              </button>
+              {generating && <p role="status">{loadingLocal ? 'Loading cited guidelines…' : 'Checking evidence and preparing options. AI requests can take up to two minutes.'}</p>}
               {draftError && <p className="dash-error" role="alert">{draftError}</p>}
-              {selectedOption && <p role="status">Applied: {suggestions?.options.find(option => option.id === selectedOption)?.title}. Review all populated fields before approval.</p>}
+              {selectedOption && <p role="status">Applied {suggestions?.generation_mode === 'guideline_only' ? 'local guideline template' : 'AI draft'}: {suggestions?.options.find(option => option.id === selectedOption)?.title}. Review all populated fields before approval.</p>}
               {selectedOption && draftStale && <p className="dash-error">Patient details, grade or clinical assessment changed. Generate and apply a new draft.</p>}
               {selectedOption && <button type="button" className="button" onClick={() => {setSelectedOption(''); setSelectedDraftId(''); setApproved(false);}}>Continue as a doctor-authored plan</button>}
             </div>
-            {([
-              ['clinical_findings', 'Clinical findings'], ['nutrition_guidance', 'Nutrition guidance'],
-              ['glucose_instructions', 'Glucose monitoring instructions'], ['precautions', 'Precautions'],
-              ['activity_restrictions', 'Activity restrictions'],
-            ] as const).map(([key, label]) => renderPlanField(key, label))}
+            <details className="review-collapsible" open={carePlanFieldsOpen}
+              onToggle={e => setCarePlanFieldsOpen((e.target as HTMLDetailsElement).open)}>
+              <summary>Edit care-plan sections <small>Optional · findings, diet, glucose, precautions</small></summary>
+              {([
+                ['clinical_findings', 'Clinical findings'], ['nutrition_guidance', 'Nutrition guidance'],
+                ['glucose_instructions', 'Glucose monitoring instructions'], ['precautions', 'Precautions'],
+                ['activity_restrictions', 'Activity restrictions'],
+              ] as const).map(([key, label]) => renderPlanField(key, label))}
+            </details>
             <details className="review-collapsible" open={additionalPlanOpen}
               onToggle={e => setAdditionalPlanOpen((e.target as HTMLDetailsElement).open)}>
               <summary>Follow-up, referral and medicines <small>Fill in what applies</small></summary>
@@ -459,7 +531,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
           <h3 className="review-step-title"><span>3</span> Decide whether activity is safe</h3>
           <fieldset className="action-fieldset" id="review-activity-section">
             <legend>Exercise clearance</legend>
-            <p className="review-helper">No activity is approved by the draft. Assess the patient, select an eligible activity, then set clearance.</p>
+            <p className="review-helper">Assess clinical factors, select an eligible activity, then set clearance.</p>
             {exerciseSelectionNotice && <p className="exercise-warning" role="status">{exerciseSelectionNotice}</p>}
             <ExerciseRecommendations caseId={c.id} grade={doctorGrade}
               assessment={exerciseAssessment} selected={plan.approved_activities} disabled={generating || busy}
@@ -522,8 +594,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
             onChange={e => { setLiteracyTouched(true); setLiteracySupport(e.target.checked); }} /> Show icon-led summaries in the patient app</label>
 
           <fieldset className="action-fieldset care-plan-config-fieldset" disabled={configJsonMode}>
-            <legend>Patient app settings for this care plan</legend>
-            <p className="queue-subtitle">These controls map to the care-plan config schema. Schema version is kept automatically.</p>
+            <legend>Patient app features &amp; reminders</legend>
             <div className="admin-check-grid">
               {FEATURE_KEYS.map(feature => (
                 <label key={feature} className="admin-check">
