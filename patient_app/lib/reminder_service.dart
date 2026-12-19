@@ -29,9 +29,11 @@ class ReminderService {
     if (!scheduled.isAfter(tz.TZDateTime.now(tz.local))) {
       throw StateError('Choose a future reminder time.');
     }
-    final title = {'hi': 'Netra-Screen अनुस्मारक', 'gu': 'Netra-Screen રિમાઇન્ડર'}[language] ?? 'Netra-Screen reminder';
+    final title = {'hi': 'Netra-Screen अनुस्मारक', 'gu': 'Netra-Screen રિમાઇન્ડર',
+      'te': 'Netra-Screen గుర్తు చేయింపు'}[language] ?? 'Netra-Screen reminder';
     final body = {'hi': 'अपना देखभाल अनुस्मारक देखने के लिए Netra-Screen खोलें।',
-      'gu': 'સંભાળનું રિમાઇન્ડર જોવા Netra-Screen ખોલો.'}[language] ??
+      'gu': 'સંભાળનું રિમાઇન્ડર જોવા Netra-Screen ખોલો.',
+      'te': 'మీ సంరక్షణ సూచనను చూడటానికి Netra-Screen తెరవండి.'}[language] ??
       'Open Netra-Screen to review your care reminder.';
     await plugin.zonedSchedule(id: id, title: title,
       body: body,

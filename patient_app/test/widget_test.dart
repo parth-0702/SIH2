@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:patient_app/main.dart';
 import 'package:patient_app/api.dart';
@@ -6,6 +7,27 @@ import 'package:patient_app/config_repository.dart';
 import 'package:patient_app/health_steps.dart';
 
 void main() {
+  testWidgets('selecting Telugu changes the app locale and the sign-in screen', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 780));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    FlutterSecureStorage.setMockInitialValues({});
+    await tester.pumpWidget(NetraPatientApp(api: PatientApi()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('English'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('తెలుగు').last);
+    await tester.pumpAndSettle();
+    final email = find.text('ఇమెయిల్ చిరునామా');
+    expect(email, findsOneWidget);
+    expect(Localizations.localeOf(tester.element(email)).languageCode, 'te');
+    expect(
+      await const FlutterSecureStorage().read(key: 'patient_ui_language'),
+      'te',
+    );
+  });
+
   testWidgets('Care card keeps doctor-review boundary visible', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: CardBlock(
       child: Text('Results appear only after a doctor completes the review.')))));

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'api.dart';
+import 'config_repository.dart';
 
 class PatientWalkthroughPage extends StatefulWidget {
   const PatientWalkthroughPage({
@@ -282,14 +283,14 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Doctor’s explanation')),
+      appBar: AppBar(title: Text(uiWord(context, 'walkthrough_title'))),
       body: SafeArea(
         child: _failed
             ? Center(
                 child: TextButton.icon(
                   onPressed: _load,
                   icon: const Icon(Icons.refresh),
-                  label: const Text('Could not load explanation. Try again'),
+                  label: Text(uiWord(context, 'walkthrough_retry')),
                 ),
               )
             : _walkthrough == null
@@ -340,10 +341,10 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
                     SizedBox(height: 2),
                     Text(
                       wt['eye'] == 'right'
-                          ? 'Right eye'
+                          ? uiWord(context, 'right_eye')
                           : wt['eye'] == 'left'
-                          ? 'Left eye'
-                          : 'Retinal scan',
+                          ? uiWord(context, 'left_eye')
+                          : uiWord(context, 'retinal_scan'),
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -551,7 +552,10 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
                 icon: Icon(
                   _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                 ),
-                tooltip: _playing ? 'Pause explanation' : 'Play explanation',
+                tooltip: uiWord(
+                  context,
+                  _playing ? 'walkthrough_pause' : 'walkthrough_play',
+                ),
               ),
               Text(
                 _formatMs(_currentMs),
@@ -608,7 +612,7 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
             value: _speed,
             items: [
               for (final speed in [0.75, 1.0, 1.25, 1.5, 2.0])
-                DropdownMenuItem(value: speed, child: Text('Speed  $speed×')),
+                DropdownMenuItem(value: speed, child: Text("${uiWord(context, 'playback_speed')} $speed×")),
             ],
             onChanged: (speed) async {
               if (speed == null) return;
@@ -635,9 +639,10 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
 
           const SizedBox(height: 8),
           Text(
-            hasVideo
-                ? 'Corner lip-sync clip is AI-generated from $doctorName\'s consented profile photo and recorded voice. The doctor recorded the explanation and placed the markers. Tap the video to move it.'
-                : 'Recorded explanation and manual retinal markers by $doctorName. Tap the doctor photo to switch corners.',
+            uiWord(
+              context,
+              hasVideo ? 'walkthrough_video_notice' : 'walkthrough_audio_notice',
+            ),
             style: const TextStyle(fontSize: 11, color: _muted, height: 1.4),
           ),
         ],

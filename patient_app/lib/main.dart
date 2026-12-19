@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'api.dart';
 import 'pose_session.dart';
@@ -29,10 +30,6 @@ const navy = Color(0xff173f38);
 const pageBackground = Color(0xfff5f8f6);
 const mintSurface = Color(0xffe9f7ef);
 const softBorder = Color(0xffdce9e2);
-String uiWord(BuildContext context, String key) =>
-    patientWords[Localizations.localeOf(context).languageCode]?[key] ??
-    patientWords['en']?[key] ??
-    key;
 
 Future<void> _saveDisplayPreference(
   BuildContext context,
@@ -83,6 +80,13 @@ class _NetraPatientAppState extends State<NetraPatientApp> {
       title: 'Netra-Screen',
       debugShowCheckedModeBanner: false,
       locale: Locale(configRepo.language),
+      supportedLocales: const [
+        Locale('en'),
+        Locale('hi'),
+        Locale('gu'),
+        Locale('te'),
+      ],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
@@ -460,7 +464,10 @@ class _AuthScreenState extends State<AuthScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const NetraBrand(symbolSize: 74, fontSize: 34),
+                const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: NetraBrand(symbolSize: 74, fontSize: 34),
+                ),
                 const SizedBox(height: 18),
                 DropdownButtonFormField<String>(
                   key: ValueKey(widget.configRepo.language),
@@ -472,6 +479,7 @@ class _AuthScreenState extends State<AuthScreen> {
                     DropdownMenuItem(value: 'en', child: Text('English')),
                     DropdownMenuItem(value: 'hi', child: Text('हिन्दी')),
                     DropdownMenuItem(value: 'gu', child: Text('ગુજરાતી')),
+                    DropdownMenuItem(value: 'te', child: Text('తెలుగు')),
                   ],
                   onChanged: (value) {
                     if (value != null) widget.configRepo.chooseLanguage(value);
@@ -1189,10 +1197,10 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
           children: [
             PageTitle(
               uiWord(context, 'eyes'),
-              subtitle: 'Your eye check and plan reviewed by your doctor',
+              subtitle: uiWord(context, 'eye_review_subtitle'),
             ),
             RetryPanel(
-              title: 'Eye health could not be loaded',
+              title: uiWord(context, 'eye_load_failed'),
               error: snapshot.error,
               onRetry: refreshCases,
             ),
@@ -1204,11 +1212,14 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
           children: [
             PageTitle(
               uiWord(context, 'eyes'),
-              subtitle: 'Your eye check and plan reviewed by your doctor',
+              subtitle: uiWord(context, 'eye_review_subtitle'),
             ),
-            const CardBlock(
+            CardBlock(
               tint: mintSurface,
-              child: NetraLoader(label: 'Loading eye health…', compact: true),
+              child: NetraLoader(
+                label: uiWord(context, 'eye_loading'),
+                compact: true,
+              ),
             ),
           ],
         );
@@ -1217,7 +1228,7 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
         children: [
           PageTitle(
             uiWord(context, 'eyes'),
-            subtitle: 'Your eye check and plan reviewed by your doctor',
+            subtitle: uiWord(context, 'eye_review_subtitle'),
           ),
           if (snapshot.data!.isEmpty)
             CardBlock(child: Text(uiWord(context, 'eye_waiting'))),
@@ -1255,7 +1266,7 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
                       padding: const EdgeInsets.only(top: 12),
                       child: FilledButton.icon(
                         icon: const Icon(Icons.play_circle_outline),
-                        label: const Text('Watch your doctor’s explanation'),
+                        label: Text(uiWord(context, 'watch_explanation')),
                         onPressed: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => PatientWalkthroughPage(
@@ -2705,6 +2716,7 @@ class ProfilePage extends StatelessWidget {
                   DropdownMenuItem(value: 'en', child: Text('English')),
                   DropdownMenuItem(value: 'hi', child: Text('Hindi')),
                   DropdownMenuItem(value: 'gu', child: Text('Gujarati')),
+                  DropdownMenuItem(value: 'te', child: Text('తెలుగు')),
                 ],
                 onChanged: (value) {
                   if (value != null) {

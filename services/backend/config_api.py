@@ -37,8 +37,8 @@ def _profile_errors(data, patient_edit=False):
     allowed = _patient_fields if patient_edit else {"treatment_type", "literacy_support"}
     for key in set(data) - allowed:
         errors[key] = ["This field cannot be changed by this role"]
-    if "preferred_language" in data and data["preferred_language"] not in ("en", "hi", "gu"):
-        errors["preferred_language"] = ["Choose en, hi, or gu"]
+    if "preferred_language" in data and data["preferred_language"] not in ("en", "hi", "gu", "te"):
+        errors["preferred_language"] = ["Choose en, hi, gu, or te"]
     if "text_scale" in data and (type(data["text_scale"]) not in (int, float) or
                                  not 0.8 <= data["text_scale"] <= 1.8):
         errors["text_scale"] = ["Must be between 0.8 and 1.8"]
@@ -99,7 +99,7 @@ def patient_profile():
 @role_required("patient")
 def patient_catalog():
     language = request.args.get("language", "en")
-    if language not in ("en", "hi", "gu"):
+    if language not in ("en", "hi", "gu", "te"):
         return _error("Unsupported language", 422)
     db = get_db()
     rows = list(db.message_catalog.find({"language": language, "needs_review": False}).sort("version", -1))
