@@ -94,6 +94,7 @@ This document details the production deployment architecture, step-by-step setup
 | `MONGODB_URI` | `mongodb+srv://<user>:<pwd>@<cluster>.mongodb.net/?retryWrites=true&w=majority` | **Yes** |
 | `MONGODB_DB_NAME` | `netrascreen` | No (default: netrascreen) |
 | `SECRET_KEY` | 64-char hex string (e.g. `python -c "import secrets; print(secrets.token_hex(32))"`) | **Yes** |
+| `PATIENT_DATA_KEY` | Dedicated stable secret from `python -c "import secrets; print(secrets.token_urlsafe(32))"`. See the [patient data migration](docs/PATIENT_DATA_STORAGE.md#deploy-and-migrate) for existing databases. | **Yes** |
 | `CORS_ORIGINS` | `https://<your-app>.vercel.app,http://localhost:5173` | **Yes** |
 | `ENVIRONMENT` | `production` | **Yes** |
 | `ALLOW_DEMO_MUTATIONS` | `false` (set `true` only for competitions/demos) | No (default: false) |

@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import json
 import os
+import secrets
 from pathlib import Path
 import socket
 import subprocess
@@ -73,6 +74,7 @@ def main():
                       RAG_ENABLED="false", NOTIFICATIONS_ENABLED="false", SMTP_HOST="",
                       SENDGRID_API_KEY="", GEMINI_API_KEY="", ML_DEVICE="cpu",
                       MODEL_PATH="services/ml/models/robust_efficientnet_b4_dr.pth")
+    os.environ["PATIENT_DATA_KEY"] = secrets.token_urlsafe(32)
     with contextlib.ExitStack() as stack:
         port = args.mongo_port or free_port()
         if not args.mongo_port:

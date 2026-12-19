@@ -112,6 +112,7 @@ class TestMongoIntegration(unittest.TestCase):
         if not TEST_MONGO_URI:
             self.skipTest("Set TEST_MONGODB_URI to a dedicated test database server.")
         self.test_db.cases.delete_many({})
+        self.test_db.case_identities.delete_many({})
         self.test_db.case_events.delete_many({})
         self.test_db.care_templates.delete_many({})
         fs = gridfs.GridFS(self.test_db)
@@ -173,7 +174,8 @@ class TestMongoIntegration(unittest.TestCase):
             self.assertEqual(limited.headers["Retry-After"], "59")
 
     def test_03_submission_and_gridfs_persistence(self):
-        res = self.submit_case()
+        res = self.submit_case(patient_email="integration@example.test", email_consent="true",
+                               screening_patient_id="PHC-015")
         self.assertEqual(res.status_code, 201, res.json)
         case = res.json
 
@@ -185,7 +187,21 @@ class TestMongoIntegration(unittest.TestCase):
         # Verify directly in MongoDB collection
         doc = self.test_db.cases.find_one({"id": case_id})
         self.assertIsNotNone(doc)
-        self.assertEqual(doc["patient_name"], "Integration Patient")
+        from case_identity import FIELDS, read_identity
+        self.assertFalse(set(FIELDS) & set(doc))
+        self.assertNotIn("identity_ref", case)
+        self.assertNotIn("patient_latitude", case)
+        self.assertEqual(case["screening_patient_id"], "PHC-015")
+        identity = self.test_db.case_identities.find_one({"_id": doc["identity_ref"]})
+        self.assertEqual(identity["case_id"], case_id)
+        self.assertEqual(set(identity), {"_id", "case_id", "payload"})
+        self.assertNotIn(b"Integration Patient", identity["payload"])
+        self.assertNotIn(b"integration@example.test", identity["payload"])
+        self.assertEqual(read_identity(self.test_db, doc)["patient_name"], "Integration Patient")
+        self.assertEqual(case["patient_email"], "integration@example.test")
+        notice = self.test_db.notifications.find_one({"case_id": case_id})
+        self.assertIn("delivery_payload", notice)
+        self.assertNotIn("to_email", notice)
         import hashlib
         weights = ROOT / "services/ml/models/robust_efficientnet_b4_dr.pth"
         digest = hashlib.sha256(weights.read_bytes()).hexdigest()
@@ -197,6 +213,8 @@ class TestMongoIntegration(unittest.TestCase):
         fs = gridfs.GridFS(self.test_db)
         photo_file = fs.find_one({"metadata.case_id": case_id, "metadata.type": "photo"})
         self.assertIsNotNone(photo_file)
+        self.assertEqual(photo_file.filename, f"{case_id}.png")
+        self.assertEqual(set(photo_file.metadata), {"case_id", "type", "variant"})
         self.assertEqual(photo_file.read(), self.synthetic_photo)
 
         heatmap_file = fs.find_one({"metadata.case_id": case_id, "metadata.type": "heatmap"})
@@ -211,6 +229,12 @@ class TestMongoIntegration(unittest.TestCase):
         img_res = self.client.get(f"/api/hw/cases/{case_id}/image?type=photo", headers=hw_headers)
         self.assertEqual(img_res.status_code, 200)
         self.assertEqual(img_res.data, self.synthetic_photo)
+        contact = self.client.patch(f"/api/cases/{case_id}/patient-contact", headers=hw_headers,
+                                    json={"patient_email": "updated@example.test", "email_consent": True})
+        self.assertEqual(contact.status_code, 200, contact.json)
+        self.assertEqual(contact.json["patient_email"], "updated@example.test")
+        self.assertIsNone(self.test_db.case_identities.find_one({"_id": doc["identity_ref"]}))
+        self.assertFalse(set(FIELDS) & set(self.test_db.cases.find_one({"id": case_id})))
 
         # Other doctors cannot view this doctor's case
         other_doc_headers = {"Authorization": f"Bearer {self.other_doc_token}"}

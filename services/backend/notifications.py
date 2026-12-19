@@ -15,13 +15,16 @@ from urllib.request import urlopen
 
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
+from case_identity import with_identity
 from config import API_PUBLIC_URL, APP_PUBLIC_URL, SECRET_KEY
 from patient_mail import patient_email_button, patient_email_card, sendgrid_request
+from private_records import email_lookup_key, seal, unseal
 
 logger = logging.getLogger("netrascreen.notifications")
 
 unsub_signer = URLSafeTimedSerializer(SECRET_KEY, salt="netrascreen-email-unsub-v1")
 UNSUB_MAX_AGE_SECONDS = 60 * 60 * 24 * 365  # 1 year
+DELIVERY_FIELDS = ("to_email", "subject", "body_text", "body_html")
 
 # Labels for timeline / subjects — no clinical content.
 EVENT_LABELS = {
@@ -69,7 +72,7 @@ def first_name(full_name: str) -> str:
 def make_unsubscribe_token(case_id: str, email: str) -> str:
     return unsub_signer.dumps({
         "case_id": case_id,
-        "email": email.strip().lower(),
+        "email_key": email_lookup_key(email),
         "scope": "email-unsub",
     })
 
@@ -85,9 +88,14 @@ def resolve_unsubscribe_token(token: str) -> Optional[dict]:
         return None
     case_id = payload.get("case_id")
     email = payload.get("email")
-    if not isinstance(case_id, str) or not case_id or not isinstance(email, str) or not email:
+    email_key = payload.get("email_key")
+    if not isinstance(case_id, str) or not case_id:
         return None
-    return {"case_id": case_id, "email": email.strip().lower()}
+    if isinstance(email_key, str) and email_key:
+        return {"case_id": case_id, "email_key": email_key}
+    if isinstance(email, str) and email:
+        return {"case_id": case_id, "email": email.strip().lower()}
+    return None
 
 
 def unsubscribe_url(case_id: str, email: str) -> str:
@@ -267,6 +275,8 @@ def _deliver_row(db, row: dict, send_fn: Optional[Callable[[EmailMessage], None]
     cfg = _smtp_settings()
     attempts = int(row.get("attempts") or 0)
     last_error = ""
+    if "delivery_payload" in row:
+        row = {**row, **unseal("notification", row["id"], row["delivery_payload"])}
     while attempts < cfg["max_attempts"]:
         attempts += 1
         try:
@@ -290,7 +300,7 @@ def _deliver_row(db, row: dict, send_fn: Optional[Callable[[EmailMessage], None]
             row["attempts"] = attempts
             return row
         except Exception as exc:
-            last_error = str(exc)[:200]
+            last_error = f"Mail delivery failed ({type(exc).__name__})"
             logger.warning("Notification %s attempt %s failed: %s", row["id"], attempts, last_error)
             db.notifications.update_one(
                 {"id": row["id"]},
@@ -322,6 +332,7 @@ def enqueue_patient_email(
         if event_type not in EVENT_LABELS:
             logger.error("Unknown notification event_type=%s", event_type)
             return None
+        case = with_identity(db, case)
         if not patient_may_receive_email(case):
             return None
 
@@ -352,7 +363,9 @@ def enqueue_patient_email(
             logger.info("Skipping duplicate notification %s", dedupe_key)
             return None
         try:
-            db.notifications.insert_one(row)
+            stored = {key: value for key, value in row.items() if key not in DELIVERY_FIELDS}
+            stored["delivery_payload"] = seal("notification", row["id"], {key: row[key] for key in DELIVERY_FIELDS})
+            db.notifications.insert_one(stored)
         except Exception as exc:
             if "duplicate" in str(exc).lower() or getattr(exc, "code", None) == 11000:
                 logger.info("Skipping duplicate notification %s", dedupe_key)
@@ -363,10 +376,7 @@ def enqueue_patient_email(
         transport_configured = (cfg["sendgrid_key"] and cfg["sendgrid_from"]) or (cfg["host"] and cfg["from_addr"])
         if not cfg["enabled"] or not transport_configured:
             reason = "notifications disabled" if not cfg["enabled"] else "Mail delivery not configured"
-            logger.info(
-                "NOTIFICATION SKIPPED (%s) to=%s subject=%s\n%s",
-                reason, to_email, subject, plain,
-            )
+            logger.info("Notification %s skipped (%s)", row["id"], reason)
             db.notifications.update_one(
                 {"id": row["id"]},
                 {"$set": {"status": "skipped", "error": reason, "attempts": 0}},
@@ -387,7 +397,8 @@ def enqueue_patient_email(
 
         if run_sync:
             _job()
-            return db.notifications.find_one({"id": row["id"]}) or row
+            return {**(db.notifications.find_one({"id": row["id"]}) or row),
+                    **{key: row[key] for key in DELIVERY_FIELDS}}
 
         threading.Thread(target=_job, name=f"notify-{row['id'][:8]}", daemon=True).start()
         return row

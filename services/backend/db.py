@@ -81,6 +81,7 @@ def init_db(database: Optional[Database] = None):
     users.create_index("id", unique=True, name="idx_users_id_unique")
     users.create_index("role", name="idx_users_role")
     users.create_index("patient_email", unique=True, sparse=True, name="idx_users_patient_email_unique")
+    users.create_index("patient_email_key", unique=True, sparse=True, name="idx_users_patient_email_key_unique")
     db.patients.create_index("id", unique=True)
 
     # 2. Cases collection indexes
@@ -108,6 +109,7 @@ def init_db(database: Optional[Database] = None):
     cases.create_index("submitted_at", name="idx_cases_submitted_at")
     cases.create_index("simulated", name="idx_cases_simulated")
     cases.create_index("patient_id", name="idx_cases_patient_id")
+    db.case_identities.create_index("case_id", name="idx_case_identities_case_id")
 
     db.care_plans.create_index([("case_id", ASCENDING), ("version", DESCENDING)], unique=True)
     db.care_plan_drafts.create_index("id", unique=True)

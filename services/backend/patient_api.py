@@ -14,12 +14,15 @@ from urllib.request import urlopen
 import bcrypt
 from flask import Blueprint, g, jsonify, request
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from auth import make_token, role_required
+from case_identity import REFERENCE, reference_filter, with_identity
 from db import doc_to_dict, get_db
 from config_schema import validate_config
 from config_resolver import resolve_patient_config
 from patient_mail import build_patient_mail, onboarding_settings, sendgrid_request
+from private_records import email_lookup_key, invitation_context, invitation_email, seal
 
 bp = Blueprint("patient", __name__, url_prefix="/api/v1")
 logger = logging.getLogger("netrascreen.patient")
@@ -191,7 +194,24 @@ def patient_onboarding():
     return response
 
 
+def find_patient_account(db, email):
+    if not email:
+        return None
+    return db.users.find_one({"role": "patient", "$or": [
+        {"patient_email_key": email_lookup_key(email)}, {"patient_email": email},
+    ]})
+
+
+def save_invitation(db, patient_id, email, status, case_id=None):
+    row = {"patient_id": patient_id, "status": status, "created_at": stamp(), "updated_at": stamp()}
+    if case_id is not None:
+        row["case_id"] = case_id
+    row["email_payload"] = seal("invitation", invitation_context(row), {"email": email})
+    db.patient_invitations.insert_one(row)
+
+
 def finalize_case(db, case, doctor_id, plan, suggestion=None, exercise_assessment=None, review_snapshot=None):
+    case = with_identity(db, case)
     """Called only after a successful doctor decision. Idempotent patient account handoff."""
     case_id = case["id"]
     latest = db.care_plans.find_one({"case_id": case_id}, sort=[("version", -1)])
@@ -214,7 +234,7 @@ def finalize_case(db, case, doctor_id, plan, suggestion=None, exercise_assessmen
         db.cases.update_one({"id": case_id, "patient_id": {"$exists": False}}, {"$set": {"patient_id": patient_id}})
         return "no_email_consent"
     email = case["patient_email"]
-    user = db.users.find_one({"patient_email": email})
+    user = find_patient_account(db, email)
     if not user:
         counter = db.counters.find_one_and_update({"_id": "user_id"}, {"$max": {"value":
             (db.users.find_one(sort=[("id", -1)], projection={"id": 1}) or {"id": 0})["id"]}}, upsert=True,
@@ -223,9 +243,16 @@ def finalize_case(db, case, doctor_id, plan, suggestion=None, exercise_assessmen
                                                   return_document=ReturnDocument.AFTER)
         patient_id = str(uuid.uuid4())
         user = {"id": counter["value"], "patient_id": patient_id, "role": "patient",
-                "patient_email": email, "username": f"patient:{patient_id}", "name": case["patient_name"],
+                "patient_email_key": email_lookup_key(email), "username": f"patient:{patient_id}",
+                "patient_identity": seal("account", patient_id, {"patient_email": email, "name": case["patient_name"]}),
                 "password": "", "activated_at": None}
-        db.users.insert_one(user)
+        try:
+            db.users.insert_one(user)
+        except DuplicateKeyError:
+            existing = find_patient_account(db, email)
+            if not existing:
+                raise
+            user = existing
     patient_id = user["patient_id"]
     db.patients.update_one({"id": patient_id}, {"$setOnInsert": {"id": patient_id, "created_at": stamp()}}, upsert=True)
     if user.get("activated_at"):
@@ -236,8 +263,7 @@ def finalize_case(db, case, doctor_id, plan, suggestion=None, exercise_assessmen
             return invite["status"]
         raw = _token(db, patient_id, "claim", case_id)
         status = _send_mail(email, raw, "claim")
-        db.patient_invitations.insert_one({"case_id": case_id, "patient_id": patient_id,
-                                           "email": email, "status": status, "created_at": stamp(), "updated_at": stamp()})
+        save_invitation(db, patient_id, email, status, case_id)
         return status
     db.cases.update_one({"id": case_id, "patient_id": {"$exists": False}},
                         {"$set": {"patient_id": patient_id}})
@@ -246,8 +272,7 @@ def finalize_case(db, case, doctor_id, plan, suggestion=None, exercise_assessmen
         return invite["status"]
     raw = _token(db, patient_id, "activation")
     status = _send_mail(email, raw, "activation")
-    db.patient_invitations.insert_one({"patient_id": patient_id, "email": email, "status": status,
-                                       "created_at": stamp(), "updated_at": stamp()})
+    save_invitation(db, patient_id, email, status)
     return status
 
 
@@ -310,8 +335,11 @@ def claim_case():
     token = _consume(db, data.get("token"), "claim", g.user["patient_id"])
     if not token:
         return error("Claim link expired, used, or belongs to another account")
-    result = db.cases.update_one({"id": token["case_id"], "patient_email": g.user["patient_email"],
-                                  "patient_email_consent": True, "patient_id": {"$exists": False},
+    case = db.cases.find_one({"id": token["case_id"]})
+    if not case or with_identity(db, case).get("patient_email") != g.user["patient_email"]:
+        return error("Case could not be linked", 409)
+    result = db.cases.update_one({"id": token["case_id"], **reference_filter(case),
+                                  "patient_email_consent": True, "email_opt_out": {"$ne": True}, "patient_id": {"$exists": False},
                                   "status": {"$in": ["Reviewed", "Referred"]}},
                                  {"$set": {"patient_id": g.user["patient_id"], "invitation_status": "activated"}})
     if not result.modified_count:
@@ -329,9 +357,9 @@ def patient_login():
     except ValueError:
         return error("Invalid credentials", 401)
     db = get_db()
-    if _throttle(db, f"login:{request.remote_addr}:{email}"):
+    if _throttle(db, f"login:{request.remote_addr}:{email_lookup_key(email)}"):
         return error("Try again later", 429)
-    user = db.users.find_one({"patient_email": email, "role": "patient"})
+    user = find_patient_account(db, email)
     password = data.get("password", "")
     if not user or not user.get("activated_at") or not isinstance(password, str) or len(password.encode()) > 72 or not bcrypt.checkpw(password.encode(), user["password"].encode()):
         return error("Invalid credentials or account not activated", 401)
@@ -349,8 +377,8 @@ def recovery():
         email = normalize_email(data.get("email"))
     except ValueError:
         email = ""
-    user = db.users.find_one({"patient_email": email, "role": "patient", "activated_at": {"$ne": None}})
-    if user:
+    user = find_patient_account(db, email)
+    if user and user.get("activated_at"):
         raw = _token(db, user["patient_id"], "reset")
         _send_mail(email, raw, "reset")
     return jsonify({"message": "If the account exists, recovery instructions will be sent."})
@@ -410,9 +438,12 @@ def retry_invitation(case_id):
                         "can_retry": not active}), 200, {"Cache-Control": "no-store"}
     if active:
         return error("The existing invitation is still valid. Ask the patient to check their inbox or spam folder.", 409)
+    email = invitation_email(invitation)
+    if with_identity(db, case).get("patient_email") != email:
+        return error("Patient contact changed. Confirm the invitation recipient before retrying.", 409)
     db.patient_tokens.update_many(token_scope, {"$set": {"used_at": now()}})
     raw = _token(db, patient_id, kind, case_id if kind == "claim" else None)
-    status = _send_mail(invitation["email"], raw, kind)
+    status = _send_mail(email, raw, kind)
     db.patient_invitations.update_one({"_id": invitation["_id"]},
                                       {"$set": {"status": status, "updated_at": stamp()}})
     db.cases.update_one({"id": case_id}, {"$set": {"invitation_status": status}})
@@ -529,7 +560,9 @@ def export_data():
                                                        "original_image_file_id": 0, "eyes": 0}):
         if case.get("status") in ("Reviewed", "Referred"):
             plans = [doc_to_dict(p) for p in db.care_plans.find({"case_id": case["id"]}).sort("version", 1)]
-            cases.append({"case": doc_to_dict(case), "care_plan_versions": plans})
+            display = with_identity(db, case)
+            display.pop(REFERENCE, None)
+            cases.append({"case": doc_to_dict(display), "care_plan_versions": plans})
     entries = [doc_to_dict(x) for x in db.patient_entries.find({"patient_id": patient_id})]
     _audit(db, "export_data")
     response = jsonify({"patient_id": patient_id, "email": g.user["patient_email"],

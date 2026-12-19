@@ -8,6 +8,7 @@ from flask import request, jsonify, g
 from config import SECRET_KEY, JWT_ALGORITHM, JWT_EXPIRY_HOURS
 from db import get_db, doc_to_dict
 from rate_limit import rate_limit
+from private_records import patient_account_identity
 
 
 def make_token(user_id: int, role: str, session_version: int = 0) -> str:
@@ -64,6 +65,10 @@ def login_required(f):
         if (payload["role"] != user.get("role") or
                 payload.get("session_version", 0) != user.get("session_version", 0)):
             return jsonify({"error": "Session expired"}), 401
+        if user.get("role") == "patient":
+            user.update(patient_account_identity(user))
+            user.pop("patient_identity", None)
+            user.pop("patient_email_key", None)
         g.user = doc_to_dict(user)
         return f(*args, **kwargs)
     return decorated

@@ -204,10 +204,7 @@ export interface Case extends ScoreInfo {
   patient_email_consent?: boolean;
   patient_mobile: string;
   patient_place: string;
-  patient_latitude?: number;
-  patient_longitude?: number;
   coordinate_source?: "geocoded" | "device" | "manual";
-  geocoding_display_name?: string;
   patient_age: number;
   exercise_context?: ExerciseAssessment;
   care_context?: PatientCareContext;

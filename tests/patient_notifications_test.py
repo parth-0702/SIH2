@@ -104,7 +104,9 @@ class FakeUsers(FakeCollection):
 class FakeDB:
     def __init__(self, users, cases):
         from mongomock import MongoClient
-        self.request_limits = MongoClient().test.request_limits
+        database = MongoClient().test
+        self.request_limits = database.request_limits
+        self.case_identities = database.case_identities
         self.users = FakeUsers(users)
         self.cases = FakeCollection(cases)
         self.case_events = FakeCollection()
@@ -260,7 +262,9 @@ class NotificationHelpersTest(unittest.TestCase):
         token = make_unsubscribe_token("case-mail-1", "ravi@example.com")
         payload = resolve_unsubscribe_token(token)
         self.assertEqual(payload["case_id"], "case-mail-1")
-        self.assertEqual(payload["email"], "ravi@example.com")
+        from private_records import email_lookup_key
+        self.assertNotIn("email", payload)
+        self.assertEqual(payload["email_key"], email_lookup_key("ravi@example.com"))
         self.assertIsNone(resolve_unsubscribe_token("not-a-token"))
 
 
@@ -309,7 +313,9 @@ class NotificationFlaskTest(unittest.TestCase):
              "latitude": 17.0, "longitude": 78.0},
         ]
         self.db = FakeDB(self.users, [self.case])
-        self.case = self.db.cases.rows[0]
+        from mongomock import MongoClient
+        self.db.cases = MongoClient().test.cases
+        self.db.cases.insert_one(dict(self.case))
         type(self)._set_test_db(self.db)
         self.client = self.app.test_client()
         self.hw = {"Authorization": f"Bearer {self.make_token(10, 'health_worker')}"}
@@ -362,7 +368,7 @@ class NotificationFlaskTest(unittest.TestCase):
         res = self.client.get(f"/api/notifications/unsubscribe/{token}")
         self.assertEqual(res.status_code, 200)
         self.assertIn(b"unsubscribed", res.data.lower())
-        self.assertTrue(self.case["email_opt_out"])
+        self.assertTrue(self.db.cases.find_one({"id": self.case["id"]})["email_opt_out"])
 
         bad = self.client.get("/api/notifications/unsubscribe/not-valid")
         self.assertEqual(bad.status_code, 400)

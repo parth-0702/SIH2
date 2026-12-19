@@ -7,11 +7,13 @@ import { useNavigate, Link } from 'react-router-dom';
 import type { Role } from '../api';
 import { useAuth } from '../auth-context';
 
+type LoginRole = Exclude<Role, 'admin'>;
+
 interface DemoAccount {
   label: string;
   username: string;
   password: string;
-  role: Role;
+  role: LoginRole;
 }
 
 const DEMO_ACCOUNTS: DemoAccount[] = [
@@ -36,13 +38,11 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
   { label: 'Dr. Mohammed Irfan — Nalgonda (District Eye Hospital)', username: 'irfan.doc', password: 'Netra@Doc3', role: 'doctor' },
   { label: 'Dr. Kavitha Reddy — Karimnagar (Retina Clinic)', username: 'kavitha.doc', password: 'Netra@Doc4', role: 'doctor' },
 ];
-const ADMIN_LABEL = { en: 'Administrator', te: 'నిర్వాహకుడు', hi: 'प्रशासक' };
-
 export default function Login() {
   const { login } = useAuth();
   const { t, lang } = useI18n();
   const navigate = useNavigate();
-  const [role, setRole] = useState<Role>('health_worker');
+  const [role, setRole] = useState<LoginRole>('health_worker');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -90,7 +90,7 @@ export default function Login() {
               aria-label={t.loginRole}
               value={role}
               onChange={e => {
-                const newRole = e.target.value as Role;
+                const newRole = e.target.value === 'doctor' ? 'doctor' : 'health_worker';
                 setRole(newRole);
                 const first = DEMO_ACCOUNTS.find(a => a.role === newRole);
                 if (first) {
@@ -105,11 +105,10 @@ export default function Login() {
             >
               <option value="health_worker">{t.loginRoleHW}</option>
               <option value="doctor">{t.loginRoleDoc}</option>
-              <option value="admin">{ADMIN_LABEL[lang]}</option>
             </select>
           </label>
 
-          {role !== 'admin' && (import.meta.env.VITE_ENABLE_DEMO_AUTOFILL === 'true' || import.meta.env.VITE_COMPETITION_MODE === 'true' || import.meta.env.DEV) && (
+          {(import.meta.env.VITE_ENABLE_DEMO_AUTOFILL === 'true' || import.meta.env.VITE_COMPETITION_MODE === 'true' || import.meta.env.DEV) && (
             <label className="login-field" htmlFor="demo-account-select">
               <span>{t.loginDemoAccount}</span>
               <select
