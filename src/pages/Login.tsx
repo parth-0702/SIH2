@@ -88,6 +88,7 @@ export default function Login() {
   const firstDemo = demoEnabled ? DEMO_ACCOUNTS.find(a => a.role === 'health_worker') : undefined;
   const [username, setUsername] = useState(firstDemo?.username ?? '');
   const [password, setPassword] = useState(firstDemo ? passwordFor(firstDemo) : '');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -188,16 +189,28 @@ export default function Login() {
           </label>
           <label className="login-field" htmlFor="password">
             <span>{t.loginPassword}</span>
-            <input
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              required
-              disabled={busy}
-              placeholder="••••••••"
-            />
+            <div className="login-password-wrap">
+              <input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                required
+                disabled={busy}
+                placeholder="••••••••"
+              />
+              <button
+                type="button"
+                className="login-password-toggle"
+                onClick={() => setShowPassword(v => !v)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                aria-pressed={showPassword}
+                disabled={busy}
+              >
+                {showPassword ? 'Hide' : 'Show'}
+              </button>
+            </div>
           </label>
 
           {error && <p className="login-error" role="alert">{error}</p>}
