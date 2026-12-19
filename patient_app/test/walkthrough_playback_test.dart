@@ -116,7 +116,50 @@ class CameraApi extends Api {
   }
 }
 
+class DelayedVideoApi extends Api {
+  var requests = 0;
+
+  @override
+  Future<Map<String, dynamic>> walkthrough(String id) async {
+    requests++;
+    if (requests == 2) throw ApiException('Temporary network error', 503);
+    final ready = requests >= 33;
+    return {
+      ...await super.walkthrough(id),
+      'has_video': ready,
+      'video_status': ready ? 'ready' : 'processing',
+      'lipsync_provider': 'd-id',
+    };
+  }
+}
+
 void main() {
+  testWidgets('late lip-sync video loads while the explanation is open', (
+    tester,
+  ) async {
+    final media = Media();
+    VideoPlayerPlatform.instance = media;
+    final api = DelayedVideoApi();
+    await tester.binding.setSurfaceSize(const Size(360, 850));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PatientWalkthroughPage(api: api, caseId: 'demo'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Preparing video'), findsOneWidget);
+    for (var i = 0; i < 32; i++) {
+      await tester.pump(const Duration(seconds: 6));
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Lip-sync ready'), findsOneWidget);
+    await tester.tap(find.byTooltip('Play explanation'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(media.playing, containsAll([1, 2]));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('authenticated playback and pin seeking', (tester) async {
     final media = Media();
     VideoPlayerPlatform.instance = media;

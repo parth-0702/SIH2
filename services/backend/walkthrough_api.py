@@ -48,7 +48,8 @@ def _case_doctor_id(case: dict | None):
     return case.get("assigned_doctor_id") if case.get("assigned_doctor_id") is not None else case.get("doctor_id")
 
 MAX_PHOTO_BYTES = 5 * 1024 * 1024       # 5 MB
-MAX_AUDIO_BYTES = 8 * 1024 * 1024       # 8 MB (under D-ID's 10 MB limit)
+MAX_AUDIO_BYTES = 8 * 1024 * 1024       # Limit for ordinary audio playback
+DID_MAX_AUDIO_BYTES = 6_000_000         # D-ID audio upload limit
 MAX_VIDEO_BYTES = 20 * 1024 * 1024      # 20 MB (optional direct doctor camera clip)
 MAX_TIMELINE_EVENTS = 2400
 MAX_DURATION_MS = 180_000               # 3 minutes
@@ -63,7 +64,6 @@ ALLOWED_EVENT_KINDS = {"move", "pin", "circle"}
 ALLOWED_EYES = {"right", "left", "primary"}
 
 DID_DEFAULT_BASE = "https://api.d-id.com"
-DID_DEFAULT_DRIVER_URL = "bank://natural/"
 DID_POLL_INTERVAL_SECONDS = 3.0
 DID_MAX_POLL_ATTEMPTS = 90              # ~270 seconds max wait for longer explanations
 
@@ -194,7 +194,7 @@ def generate_did_lipsync_video(
     """Upload doctor photo + audio to D-ID, create talk, poll until done, and return (mp4_bytes, talk_id)."""
     base = (base_url or _did_base_url()).rstrip("/")
     photo_ext = "png" if "png" in photo_mime else "jpg"
-    audio_ext = "wav" if "wav" in audio_mime else ("mp3" if "mpeg" in audio_mime or "mp3" in audio_mime else ("m4a" if "mp4" in audio_mime or "m4a" in audio_mime else "webm"))
+    audio_ext = "ogg" if "ogg" in audio_mime else ("wav" if "wav" in audio_mime else ("mp3" if "mpeg" in audio_mime or "mp3" in audio_mime else ("m4a" if "mp4" in audio_mime or "m4a" in audio_mime else "webm")))
     if audio_mime == "video/webm":
         audio_mime = "audio/webm"
 
@@ -208,16 +208,7 @@ def generate_did_lipsync_video(
         payload={
             "source_url": image_url,
             "script": {"type": "audio", "audio_url": audio_url},
-            "driver_url": os.getenv("D_ID_DRIVER_URL", DID_DEFAULT_DRIVER_URL).strip() or DID_DEFAULT_DRIVER_URL,
-            "config": {
-                "fluent": True,
-                "stitch": True,
-                "sharpen": True,
-                "auto_match": True,
-                "normalization_factor": 1,
-                "pad_audio": 0.0,
-                "result_format": "mp4",
-            },
+            "config": {"pad_audio": 0.0},
         },
         timeout=30,
     )
@@ -387,6 +378,16 @@ def _start_lipsync_job(walkthrough_id: str, case_id: str, doctor_id: int) -> Non
 
             photo_bytes, _, photo_mime = photo_data
             audio_bytes, _, audio_mime = audio_data
+            if len(audio_bytes) > DID_MAX_AUDIO_BYTES:
+                db.walkthroughs.update_one(
+                    {"id": walkthrough_id},
+                    {"$set": {
+                        "video_status": "failed",
+                        "video_error": "D-ID requires audio of 6 MB or less. Record a shorter explanation to generate a video.",
+                        "updated_at": _utc_iso(),
+                    }},
+                )
+                return
             mp4_bytes, talk_id = generate_did_lipsync_video(
                 photo_bytes=photo_bytes,
                 photo_mime=photo_mime,

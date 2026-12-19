@@ -848,6 +848,11 @@ export function WalkthroughRecorder({
   }), [caseRecord, eye, elapsedMs, events, summaryNote, photoMeta, localAudioUrl, localVideoUrl, lipsyncConfigured]);
 
   const lipsyncReadyToTrigger = lipsyncConfigured && Boolean(photoMeta?.has_photo) && Boolean(photoMeta?.lipsync_consent);
+  const lipsyncSetupMessage = !lipsyncConfigured
+    ? 'Photo animation is unavailable until the backend has a D-ID API key.'
+    : !photoMeta?.has_photo
+      ? 'Upload your profile photo in My profile to animate it.'
+      : 'Enable photo animation consent in My profile.';
 
   return (
     <div
@@ -942,6 +947,9 @@ export function WalkthroughRecorder({
             )}
             {existing.video_error && (
               <p className="dash-error" role="alert" style={{ margin: 0 }}>{existing.video_error}</p>
+            )}
+            {existing.video_status === 'fallback' && !lipsyncReadyToTrigger && (
+              <p className="wt-disclosure">{lipsyncSetupMessage}</p>
             )}
             <div className="wt-toolbar">
               <div className="wt-toolbar-group">
