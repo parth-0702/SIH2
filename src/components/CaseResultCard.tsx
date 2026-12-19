@@ -8,6 +8,7 @@ import { api, type Case } from '../api';
 import { GRADE_COLORS, formatDate, urgencyBadge, confLabel } from '../dash-utils';
 import { useI18n } from '../i18n/I18nContext';
 import { SavedCarePlan } from './SavedCarePlan';
+import { WalkthroughRecorder } from './WalkthroughRecorder';
 
 interface Props {
   c: Case;
@@ -78,6 +79,8 @@ export default function CaseResultCard({
   const [emailBusy, setEmailBusy] = useState(false);
   const [emailError, setEmailError] = useState('');
   const [showHeatmap, setShowHeatmap] = useState(false);
+  const [showWalkthrough, setShowWalkthrough] = useState(false);
+  const [hasWalkthrough, setHasWalkthrough] = useState(false);
   const [invitationStatus, setInvitationStatus] = useState(c.invitation_status);
   const [retryBusy, setRetryBusy] = useState(false);
   const [retryError, setRetryError] = useState('');
@@ -127,6 +130,14 @@ export default function CaseResultCard({
     }).catch(() => { if (!cancelled) setLinkState('unknown'); });
     return () => { cancelled = true; clearTimeout(timer); };
   }, [c.id, c.status, role, invitationStatus, refreshLink]);
+  useEffect(() => {
+    if (role !== 'doctor' || record.simulated) return;
+    let active = true;
+    api.doc.walkthrough(record.id)
+      .then(res => { if (active) setHasWalkthrough(Boolean(res.walkthrough)); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [role, record.id, record.simulated, record.status]);
   useEffect(() => {
     setEmailDraft(c.patient_email || '');
     setEmailConsentDraft(Boolean(c.email_consent || c.patient_email_consent));
@@ -522,6 +533,11 @@ export default function CaseResultCard({
               {role === 'doctor' && onReview && c.status !== 'Pending' && (
                 <button type="button" className="button" onClick={onReview}>Update review and care plan</button>
               )}
+              {role === 'doctor' && !record.simulated && (
+                <button type="button" className="button" onClick={() => setShowWalkthrough(true)}>
+                  {hasWalkthrough ? 'View / update walkthrough' : 'Record visual walkthrough'}
+                </button>
+              )}
               {role === 'doctor' && c.urgent ? (
                 <a className="button primary call-btn" href={`tel:${c.patient_mobile}`}>
                   📞 Call Patient {c.severity_priority === false ? '(Review)' : '(Urgent)'}
@@ -535,6 +551,14 @@ export default function CaseResultCard({
           {isHw ? `${t.disclaimerLine1} ${t.disclaimerLine2} ${t.disclaimerLine3}` : 'Screening support tool. Not a diagnosis. The doctor makes the final decision.'}
         </div>
       </div>
+      {showWalkthrough && (
+        <WalkthroughRecorder
+          caseRecord={record}
+          initialEye={eye}
+          onClose={() => setShowWalkthrough(false)}
+          onSaved={() => setHasWalkthrough(true)}
+        />
+      )}
     </div>
   );
 }

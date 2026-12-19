@@ -1,0 +1,111 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+import 'package:patient_app/api.dart';
+import 'package:patient_app/walkthrough_player.dart';
+
+class Api extends PatientApi {
+  @override
+  Future<String?> get token async => 'fake';
+  @override
+  Future<Map<String, dynamic>> walkthrough(String id) async => {
+    'id': 'v1',
+    'eye': 'right',
+    'duration_ms': 5000,
+    'has_audio': true,
+    'has_video': true,
+    'summary_note': 'Test summary',
+    'events': [
+      {'kind': 'pin', 'x': 0.3, 'y': 0.5, 't': 2000, 'label': 'Centre'},
+    ],
+  };
+  @override
+  Future<Uint8List> eyeImage(String id, String? side) async {
+    expect(side, 'right');
+    return base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII=',
+    );
+  }
+}
+
+class Media extends VideoPlayerPlatform {
+  int count = 0;
+  final positions = <int, Duration>{};
+  final playing = <int>{};
+  @override
+  Future<void> init() async {}
+  @override
+  Future<void> dispose(int id) async {}
+  @override
+  Future<void> setMixWithOthers(bool mix) async {}
+  @override
+  Future<int> createWithOptions(VideoCreationOptions options) async {
+    expect(options.dataSource.httpHeaders['Authorization'], 'Bearer fake');
+    expect(options.dataSource.uri, contains('version=v1'));
+    return ++count;
+  }
+
+  @override
+  Stream<VideoEvent> videoEventsFor(int id) => Stream.value(
+    VideoEvent(
+      eventType: VideoEventType.initialized,
+      duration: const Duration(seconds: 5),
+      size: const Size(100, 100),
+    ),
+  );
+  @override
+  Future<void> setVolume(int id, double volume) async {}
+  @override
+  Future<void> setLooping(int id, bool loop) async {}
+  @override
+  Future<void> setPlaybackSpeed(int id, double speed) async {}
+  @override
+  Future<void> pause(int id) async {
+    playing.remove(id);
+  }
+
+  @override
+  Future<void> play(int id) async {
+    playing.add(id);
+  }
+
+  @override
+  Future<void> seekTo(int id, Duration position) async {
+    positions[id] = position;
+  }
+
+  @override
+  Future<Duration> getPosition(int id) async => positions[id] ?? Duration.zero;
+  @override
+  Widget buildViewWithOptions(VideoViewOptions options) => const Text('Avatar');
+}
+
+void main() {
+  testWidgets('authenticated playback and pin seeking', (tester) async {
+    final media = Media();
+    VideoPlayerPlatform.instance = media;
+    await tester.binding.setSurfaceSize(const Size(360, 850));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PatientWalkthroughPage(api: Api(), caseId: 'demo'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Avatar'), findsOneWidget);
+    expect(find.text('Test summary'), findsOneWidget);
+    await tester.tap(find.byTooltip('Play explanation'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(media.playing, containsAll([1, 2]));
+    await tester.tap(find.byType(ActionChip));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(media.positions[1], const Duration(seconds: 2));
+    expect(media.positions[2], const Duration(seconds: 2));
+    await tester.tap(find.byTooltip('Pause explanation'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(media.playing, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+}

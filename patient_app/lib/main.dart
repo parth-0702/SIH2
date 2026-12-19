@@ -18,6 +18,7 @@ import 'config_repository.dart';
 import 'config_reminders.dart';
 import 'netra_brand.dart';
 import 'trend_card.dart';
+import 'walkthrough_player.dart';
 import 'package:health/health.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -1303,6 +1304,20 @@ class _EyePageState extends State<EyePage> {
                       side: side,
                     ),
                   ],
+                  if (row['has_walkthrough'] == true &&
+                      const {'Reviewed', 'Referred'}.contains(row['status']))
+                    FilledButton.icon(
+                      icon: const Icon(Icons.play_circle_outline),
+                      label: const Text('Watch your doctor’s explanation'),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => PatientWalkthroughPage(
+                            api: widget.api,
+                            caseId: row['id'] as String,
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),

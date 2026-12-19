@@ -59,6 +59,7 @@ from rag_indexer import start_background_index, corpus_version
 from exercise_policy import suggest_exercises, validate_approved_against_policy
 from exercise_recommendations import exercise_options, validate_exercise_context, validate_exercise_selection
 from config_api import bp as config_bp
+from walkthrough_api import bp as walkthrough_bp
 from notifications import (
     notify_case_received,
     notify_doctor_moved,
@@ -71,6 +72,7 @@ logger = logging.getLogger("netrascreen.app")
 app = Flask(__name__)
 app.register_blueprint(patient_bp)
 app.register_blueprint(config_bp)
+app.register_blueprint(walkthrough_bp)
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES + 1024 * 1024
 
 

@@ -1,0 +1,524 @@
+/* Clinical Retina Walkthrough — calm slate/teal styling matching Netra-Screen */
+
+.wt-photo-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+}
+
+.wt-avatar-preview {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid #cbdcdc;
+  background: #edf4f3;
+  display: grid;
+  place-items: center;
+  color: #4f6f75;
+  flex-shrink: 0;
+}
+
+.wt-avatar-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.wt-photo-controls {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.wt-photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.wt-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid #d1e0df;
+  background: #f2f7f7;
+  color: #35545c;
+  width: fit-content;
+}
+
+.wt-status-pill.is-ready {
+  background: #eaf5ef;
+  border-color: #c2e0cf;
+  color: #216143;
+}
+
+.wt-status-pill.is-processing {
+  background: #faf5e8;
+  border-color: #e6d5a9;
+  color: #7c5612;
+}
+
+.wt-status-pill.is-failed {
+  background: #fbf0f2;
+  border-color: #e8ccd2;
+  color: #8c3445;
+}
+
+/* Modal shell for recorder */
+.wt-overlay {
+  padding: 16px;
+  z-index: 1250;
+}
+
+.wt-dialog {
+  width: min(980px, 100%);
+  max-height: 94dvh;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #dce7e8;
+  border-radius: 18px;
+  padding: 22px;
+  color: #243c48;
+  box-shadow: 0 20px 56px rgba(24, 52, 60, 0.18);
+  display: grid;
+  gap: 16px;
+}
+
+.wt-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  border-bottom: 1px solid #e6efef;
+  padding-bottom: 14px;
+}
+
+.wt-header h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  color: #243c48;
+}
+
+.wt-header p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #607582;
+}
+
+.wt-eyebrow {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #26746f;
+  margin-bottom: 4px;
+}
+
+/* Stage (retinal image + pointer + corner avatar/video) */
+.wt-stage-wrap {
+  position: relative;
+  width: min(100%, 693px);
+  margin-inline: auto;
+  aspect-ratio: 4 / 3;
+  background: #0c171c;
+  border: 1px solid #c9dbdb;
+  border-radius: 14px;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+}
+
+.wt-stage-wrap.is-recording {
+  cursor: crosshair;
+  border-color: #26746f;
+  box-shadow: 0 0 0 2px rgba(38, 116, 111, 0.22);
+}
+
+.wt-stage-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+}
+
+.wt-stage-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #9cb3bc;
+  font-size: 13px;
+}
+
+/* Clinical numbered pin marker */
+.wt-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #1f6460;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 140ms ease, background 140ms ease;
+  z-index: 4;
+}
+
+.wt-pin:hover,
+.wt-pin.is-active {
+  background: #d97706;
+  transform: translate(-50%, -50%) scale(1.15);
+}
+
+.wt-pin-tooltip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(16, 33, 40, 0.9);
+  color: #f4f8f8;
+  font-size: 11px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+/* Animated doctor pointer (clean SVG pointing hand + subtle clinical focus ring) */
+.wt-pointer {
+  position: absolute;
+  transform: translate(-20%, -12%);
+  pointer-events: none;
+  z-index: 5;
+  transition: left 60ms linear, top 60ms linear;
+}
+
+.wt-pointer-ring {
+  position: absolute;
+  left: 4px;
+  top: 0;
+  width: 34px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  background: rgba(38, 116, 111, 0.25);
+  box-shadow: 0 0 0 2px rgba(38, 116, 111, 0.8);
+}
+
+.wt-pointer-ring.is-pulsing {
+  animation: wt-ring-pulse 1.5s ease-out infinite;
+}
+
+@keyframes wt-ring-pulse {
+  0% { transform: translate(-50%, -50%) scale(0.85); opacity: 0.95; }
+  70% { transform: translate(-50%, -50%) scale(1.55); opacity: 0.2; }
+  100% { transform: translate(-50%, -50%) scale(1.55); opacity: 0; }
+}
+
+.wt-pointer-hand {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.48));
+}
+
+/* Zoom-style corner doctor bubble (real video when ready, or real photo + speaking ring) */
+.wt-corner-pip {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  width: 112px;
+  background: #ffffff;
+  border: 2px solid #ffffff;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(8, 22, 27, 0.42);
+  z-index: 6;
+  transition: width 180ms ease;
+}
+
+.wt-corner-pip.is-left {
+  right: auto;
+  left: 14px;
+}
+
+.wt-corner-pip.is-speaking {
+  border-color: #26746f;
+  box-shadow: 0 0 0 3px rgba(38, 116, 111, 0.35), 0 8px 24px rgba(8, 22, 27, 0.42);
+}
+
+.wt-pip-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  background: #142830;
+  display: grid;
+  place-items: center;
+  color: #cfe3e1;
+  font-size: 28px;
+  font-weight: 600;
+  overflow: hidden;
+}
+
+.wt-pip-media video,
+.wt-pip-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.wt-pip-caption {
+  padding: 4px 6px;
+  background: #142830;
+  color: #eef5f5;
+  font-size: 10px;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wt-pip-swap {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(12, 23, 28, 0.68);
+  color: #ffffff;
+  font-size: 11px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.wt-pip-badge {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(12, 23, 28, 0.72);
+  color: #e6f2f1;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* Recorder live level bar & toolbar */
+.wt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: #f4f8f8;
+  border: 1px solid #dce7e8;
+  border-radius: 12px;
+}
+
+.wt-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wt-rec-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #b91c1c;
+  display: inline-block;
+  animation: wt-rec-blink 1s ease-in-out infinite;
+}
+
+@keyframes wt-rec-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.wt-timer {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 600;
+  color: #243c48;
+  min-width: 48px;
+}
+
+.wt-level-meter {
+  width: 72px;
+  height: 8px;
+  border-radius: 999px;
+  background: #d8e5e5;
+  overflow: hidden;
+}
+
+.wt-level-meter > i {
+  display: block;
+  height: 100%;
+  background: #26746f;
+  transition: width 70ms linear;
+}
+
+.wt-pin-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wt-pin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid #cddede;
+  background: #f6fafa;
+  color: #243c48;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.wt-pin-chip:hover,
+.wt-pin-chip.is-active {
+  background: #e9f3ef;
+  border-color: #26746f;
+  color: #1f5c58;
+}
+
+.wt-pin-chip b {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #26746f;
+  color: #ffffff;
+  font-size: 10px;
+}
+
+/* Player controls bar */
+.wt-player {
+  display: grid;
+  gap: 12px;
+  background: #ffffff;
+  border: 1px solid #dce7e8;
+  border-radius: 16px;
+  padding: 16px;
+  color: #243c48;
+}
+
+.wt-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.wt-play-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid #1f6460;
+  background: #26746f;
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.wt-play-btn:hover {
+  background: #1f6460;
+}
+
+.wt-scrub-wrap {
+  position: relative;
+  flex: 1 1 180px;
+  display: flex;
+  align-items: center;
+}
+
+.wt-scrub {
+  width: 100%;
+  accent-color: #26746f;
+  cursor: pointer;
+}
+
+.wt-speed-btn {
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid #cddede;
+  border-radius: 8px;
+  background: #f5f9f9;
+  color: #2c4a52;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wt-disclosure {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #607582;
+}
+
+.wt-summary-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f4f8f8;
+  border-left: 3px solid #26746f;
+  color: #243c48;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+@media (max-width: 640px) {
+  .wt-dialog { padding: 14px; }
+  .wt-corner-pip { width: 88px; right: 8px; bottom: 8px; }
+  .wt-corner-pip.is-left { left: 8px; right: auto; }
+  .wt-toolbar { padding: 10px; }
+  .wt-controls { gap: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wt-pointer,
+  .wt-pointer-ring.is-pulsing,
+  .wt-rec-dot {
+    animation: none;
+    transition: none;
+  }
+}
