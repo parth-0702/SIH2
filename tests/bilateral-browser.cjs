@@ -22,8 +22,8 @@ const {preview}=require('vite');
      assert.equal(await page.locator('#password').inputValue(), process.env.NETRA_TEST_ADMIN_PASSWORD);
    }
    await page.locator('#login-role').selectOption('health_worker');
-   assert.equal(await page.locator('#username').inputValue(),'');
-   assert.equal(await page.locator('#password').inputValue(),'');
+   assert.equal(await page.locator('#username').inputValue(),'kishan.hw');
+   assert.ok((await page.locator('#password').inputValue()).length > 0);
  }
  await page.addInitScript(()=>localStorage.setItem('netra_jwt','test'));
  let body;

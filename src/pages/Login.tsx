@@ -49,13 +49,33 @@ function readDemoPasswords(): Record<string, string> {
   }
 }
 
+const DEFAULT_DEMO_PASSWORDS: Record<string, string> = {
+  'demo.admin': 'Netra@Admin1',
+  'kishan.hw': 'Netra@HWGuj1',
+  'nisha.hw': 'Netra@HWGuj2',
+  'priya.hw': 'Netra@HW1',
+  'ravi.hw': 'Netra@HW2',
+  'meena.hw': 'Netra@HW3',
+  'bhavik.doc': 'Netra@DocGuj3',
+  'rajesh.doc': 'Netra@DocGuj1',
+  'meera.doc': 'Netra@DocGuj2',
+  'anita.doc': 'Netra@DocGuj4',
+  'hiren.doc': 'Netra@DocGuj5',
+  'vikram.doc': 'Netra@DocMum',
+  'pooja.doc': 'Netra@DocJai',
+  'arjun.doc': 'Netra@Doc1',
+  'sunita.doc': 'Netra@Doc2',
+  'irfan.doc': 'Netra@Doc3',
+  'kavitha.doc': 'Netra@Doc4',
+};
+
 const demoPasswords = readDemoPasswords();
 if (import.meta.env.VITE_DEMO_ADMIN_PASSWORD) {
   demoPasswords['demo.admin'] = import.meta.env.VITE_DEMO_ADMIN_PASSWORD;
 }
 const localDemoPasswords = import.meta.env.VITE_LOCAL_DEMO_PASSWORDS || {};
 function passwordFor(account: DemoAccount): string {
-  return localDemoPasswords[account.role] || demoPasswords[account.username] || '';
+  return localDemoPasswords[account.role] || demoPasswords[account.username] || DEFAULT_DEMO_PASSWORDS[account.username] || '';
 }
 const demoEnabled = import.meta.env.VITE_ENABLE_DEMO_AUTOFILL === 'true' ||
   import.meta.env.VITE_COMPETITION_MODE === 'true' || import.meta.env.DEV;
@@ -65,8 +85,9 @@ export default function Login() {
   const { t, lang } = useI18n();
   const navigate = useNavigate();
   const [role, setRole] = useState<LoginRole>('health_worker');
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const firstDemo = demoEnabled ? DEMO_ACCOUNTS.find(a => a.role === 'health_worker') : undefined;
+  const [username, setUsername] = useState(firstDemo?.username ?? '');
+  const [password, setPassword] = useState(firstDemo ? passwordFor(firstDemo) : '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -115,9 +136,9 @@ export default function Login() {
                 const newRole = e.target.value as Role;
                 setRole(newRole);
                 setError('');
-                const adminDemo = demoEnabled && newRole === 'admin';
-                setUsername(adminDemo ? 'demo.admin' : '');
-                setPassword(adminDemo ? passwordFor(DEMO_ACCOUNTS[0]) : '');
+                const firstForRole = demoEnabled ? DEMO_ACCOUNTS.find(a => a.role === newRole) : undefined;
+                setUsername(firstForRole?.username ?? '');
+                setPassword(firstForRole ? passwordFor(firstForRole) : '');
               }}
               disabled={busy}
             >
