@@ -1,0 +1,25 @@
+{
+  "name": "Netra-Screen — PHC Retinal Screening",
+  "short_name": "Netra-Screen",
+  "description": "Offline-capable diabetic retinopathy screening capture, on-device quality guidance, and doctor referral workflow for PHCs.",
+  "start_url": "/health-worker",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#1f6460",
+  "background_color": "#f4f8f8",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/brand/netra-symbol.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

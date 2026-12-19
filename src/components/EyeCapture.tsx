@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type Eye } from '../api';
 import { useI18n } from '../i18n/I18nContext';
+import { useR1Strings } from '../i18n/r1-strings';
 import './eyes.css';
 
 export const sides: Eye[] = ['right', 'left'];
@@ -82,6 +83,7 @@ type Props = {
 
 export function EyeCapture({ value: c, onChange, busy, offline, error }: Props) {
   const { t } = useI18n();
+  const r1 = useR1Strings();
   const [working, setWorking] = useState<Eye>();
   const [issue, setIssue] = useState('');
   const refs = useRef<Partial<Record<Eye, HTMLInputElement | null>>>({});
@@ -203,8 +205,8 @@ export function EyeCapture({ value: c, onChange, busy, offline, error }: Props) 
 
               {shot?.qualityIssues && <div aria-live="polite">
                 {shot.qualityIssues.length ? <ul className="dash-error">
-                  {shot.qualityIssues.map(message => <li key={message}>{message}</li>)}
-                </ul> : <p>Passes on-device focus, lighting and field checks.</p>}
+                  {shot.qualityIssues.map(message => <li key={message}>{r1.qcIssuesMap[message] ?? message}</li>)}
+                </ul> : <p className="eye-qc-pass">{r1.qcPassOnDevice}</p>}
               </div>}
               {error?.side === side && (
                 <p className="dash-error" role="alert">{error.message}</p>
