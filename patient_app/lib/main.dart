@@ -726,10 +726,13 @@ class _PatientShellState extends State<PatientShell>
               },
             ),
           ],
-          title: const NetraBrand(
-            symbolSize: 29,
-            fontSize: 21,
-            alignment: MainAxisAlignment.start,
+          title: const FittedBox(
+            fit: BoxFit.scaleDown,
+            child: NetraBrand(
+              symbolSize: 29,
+              fontSize: 21,
+              alignment: MainAxisAlignment.start,
+            ),
           ),
           bottom: const PreferredSize(
             preferredSize: Size.fromHeight(1),
@@ -2757,6 +2760,7 @@ class ProfilePage extends StatelessWidget {
               ),
               DropdownButtonFormField<String>(
                 key: ValueKey(configRepo.language),
+                isExpanded: true,
                 initialValue: configRepo.language,
                 decoration: InputDecoration(
                   labelText: configRepo.tr('language'),
@@ -2779,6 +2783,7 @@ class ProfilePage extends StatelessWidget {
               const SizedBox(height: 12),
               DropdownButtonFormField<double>(
                 key: ValueKey(configRepo.textScale),
+                isExpanded: true,
                 initialValue: configRepo.textScale,
                 decoration: InputDecoration(
                   labelText: configRepo.tr('text_size'),

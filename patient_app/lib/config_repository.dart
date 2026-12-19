@@ -664,7 +664,7 @@ class ConfigRepository extends ChangeNotifier {
   Future<String> _prefix() async =>
       'patient_config_${await api.patientId ?? 'anonymous'}';
   Future<void> loadCached() async {
-    requireFreshExerciseConfig();
+    if (exerciseConfigCurrent) requireFreshExerciseConfig();
     final savedLanguage = await api.storage.read(key: 'patient_ui_language');
     if (patientWords.containsKey(savedLanguage)) _localLanguage = savedLanguage;
     final prefix = await _prefix();
@@ -807,29 +807,25 @@ class ConfigRepository extends ChangeNotifier {
     double? textScale,
     bool? simplified,
   }) async {
-    final body = <String, dynamic>{};
     if (language != null) {
       await chooseLanguage(language);
-      body['preferred_language'] = language;
     }
-    if (textScale != null) {
-      body['text_scale'] = textScale;
-    }
-    if (simplified != null) {
-      body['simplified_mode'] = simplified;
-    }
-    _localDisplay.addAll({...body}..remove('preferred_language'));
+    if (textScale != null) _localDisplay['text_scale'] = textScale;
+    if (simplified != null) _localDisplay['simplified_mode'] = simplified;
     preferencesPending = true;
+    notifyListeners();
     final prefix = await _prefix();
-    await api.storage.write(
-      key: '${prefix}_display',
-      value: jsonEncode(_localDisplay),
-    );
+    // Sign-in can save the language before the patient's display cache loads.
+    if (textScale != null || simplified != null) {
+      await api.storage.write(
+        key: '${prefix}_display',
+        value: jsonEncode(_localDisplay),
+      );
+    }
     await api.storage.write(
       key: '${prefix}_preferences_pending',
       value: 'true',
     );
-    notifyListeners();
     _preferenceQueue = _preferenceQueue
         .catchError((_) {})
         .then((_) => _syncPreferences());
