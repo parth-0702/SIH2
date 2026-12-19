@@ -18,7 +18,7 @@ from pathlib import Path
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from PIL import Image, UnidentifiedImageError
 from fastapi.responses import JSONResponse
-from gradcam import explain, render_attention_overlay
+from gradcam import explain_visible
 from quality import assess
 from ml_config import MODEL_PATH, HOST, PORT
 
@@ -69,21 +69,21 @@ def predict(file: UploadFile = File(...)):
             engine = get_inference_engine()
     except (OSError, ImportError, RuntimeError, ValueError, KeyError) as exc:
         return JSONResponse(status_code=503, content={'detail': 'Model unavailable; configure compatible trained weights and dependencies.', 'reason': type(exc).__name__})
-    # Run one forward/backward pass and derive Grad-CAM at the final feature block.
+    # Keep Grad-CAM hooks isolated, including any earlier-layer retry.
     model = engine.model
     inference_lock.acquire()
     try:
         with Image.open(io.BytesIO(content)) as source:
             source_rgb = source.convert('RGB')
             tensor = engine.transform(source_rgb).unsqueeze(0).to(engine.device)
-        logits, grade, cam = explain(model, tensor)
+        logits, grade, overlay, layer = explain_visible(model, tensor, source_rgb)
         prediction = engine.score_logits(logits)
         if prediction["predictedClass"] != grade:
             raise ValueError("Grad-CAM and prediction disagree")
         buffer = io.BytesIO()
-        render_attention_overlay(cam, source_image=source_rgb).save(buffer, format='PNG')
+        overlay.save(buffer, format='PNG')
         return {**prediction, 'attention': 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode(),
-                'attentionMethod': 'retina_bounded_gradcam_v2', 'lesionAwareGrading': False,
+                'attentionMethod': 'retina_bounded_gradcam_v2', 'attentionLayer': layer, 'lesionAwareGrading': False,
                 'lesionModelVersion': None}
     except (ValueError, RuntimeError) as exc:
         return JSONResponse(status_code=503, content={"detail": "Model output unavailable", "reason": str(exc)})
