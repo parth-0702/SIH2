@@ -631,6 +631,9 @@ def health_worker_profile():
 @app.route("/api/hw/geocode", methods=["GET"])
 @role_required("health_worker")
 def hw_geocode():
+    limited = rate_limit(get_db(), "hw_geocode", str(g.user["id"]), 30, 60)
+    if limited:
+        return limited
     try:
         results = search_place(request.args.get("q", ""))
     except ValueError as exc:
@@ -685,6 +688,9 @@ def hw_doctors():
 @role_required("health_worker", limit=15)
 def hw_enhance():
     """Return an optional, deterministic derivative without storing either image."""
+    limited = rate_limit(get_db(), "hw_enhance", str(g.user["id"]), 30, 60)
+    if limited:
+        return limited
     photo = request.files.get("photo")
     if photo is None or photo.content_type not in ALLOWED_MIME:
         return jsonify({"error": "JPEG/PNG eye photo required"}), 415
@@ -994,6 +1000,9 @@ def _report_photos(db, case):
 @role_required("health_worker", limit=20)
 def hw_submit():
     # Validate shared patient fields
+    limited = rate_limit(get_db(), "hw_submit", str(g.user["id"]), 30, 60)
+    if limited:
+        return limited
     form = request.form
     hw = g.user
     submission_id = form.get("submission_id", "")
@@ -1930,6 +1939,9 @@ def doc_exercise_options(case_id):
 @role_required("doctor")
 def doc_generate_ai_draft(case_id):
     db = get_db()
+    limited = rate_limit(db, "doc_ai_draft", str(g.user["id"]), 20, 60)
+    if limited:
+        return limited
     case = db.cases.find_one({"id": case_id, "assigned_doctor_id": g.user["id"]})
     if not case:
         return jsonify({"error": "Not found"}), 404
@@ -2011,6 +2023,9 @@ def rag_selection_record(db, case, data, care_plan):
 @role_required("doctor", limit=30)
 def doc_review(case_id):
     db = get_db()
+    limited = rate_limit(db, "doc_review", str(g.user["id"]), 30, 60)
+    if limited:
+        return limited
     case = db.cases.find_one({"id": case_id})
     if not case or case.get("assigned_doctor_id") != g.user["id"]:
         return jsonify({"error": "Not found"}), 404
