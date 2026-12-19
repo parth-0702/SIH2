@@ -1273,7 +1273,7 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
                       '${uiWord(context, 'doctor_plan')} • ${versioned['version']}',
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
-                    PlanOrigin(plan: versioned),
+                    const Text('Approved by your doctor'),
                     if ((row['plan_changes'] as List? ?? []).isNotEmpty)
                       Text(
                         'Updated since the previous plan: ${(row['plan_changes'] as List).join(', ')}',
@@ -1283,7 +1283,7 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
                         ),
                       ),
                     for (final item
-                        in (versioned['plan'] as Map<String, dynamic>).entries)
+                        in orderedPlanItems(versioned['plan'] as Map<String, dynamic>))
                       if (_showPlanItem(item))
                         Padding(
                           padding: const EdgeInsets.only(top: 10),
@@ -1320,7 +1320,7 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
                                     patientPlanText(item.key, item.value),
                                     style: const TextStyle(height: 1.4),
                                   ),
-                                PlanSources(plan: versioned, field: item.key),
+
                                 if (patientPlanText(item.key, item.value) !=
                                     _planValue(item.value))
                                   ExpansionTile(
@@ -1340,6 +1340,7 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
                             ),
                           ),
                         ),
+                    PlanSources(plan: versioned),
                   ],
                   const SizedBox(height: 16),
                   for (final side in _reviewedEyes(row['eye_grades'])) ...[

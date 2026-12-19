@@ -24,43 +24,40 @@ class PlanOrigin extends StatelessWidget {
 }
 
 class PlanSources extends StatelessWidget {
-  const PlanSources({super.key, required this.plan, required this.field});
+  const PlanSources({super.key, required this.plan});
   final Map<String, dynamic> plan;
-  final String field;
 
   @override
   Widget build(BuildContext context) {
     final source = plan['draft_sources'];
     final fields = source is Map ? source['fields'] : null;
-    final entry = fields is Map ? fields[field] : null;
-    if (entry is! Map) return const SizedBox.shrink();
-    final references = entry['references'];
-    final basis = switch (field) {
-      'clinical_findings' => 'Your retinal scan result and doctor review.',
-      'activity_restrictions' =>
-        'Netra-Screen safety rules and the information recorded about activity.',
-      'glucose_instructions' =>
-        'The blood sugar and medicine information available at review.',
-      'nutrition_guidance' =>
-        'Food guidance and any eating preferences recorded for you.',
-      _ => 'The checks recorded for your visit and any missing information.',
-    };
+    final refs = <String, Map>{};
+    var edited = false;
+    if (fields is Map) {
+      for (final item in fields.values.whereType<Map>()) {
+        if (item['edited'] == true) edited = true;
+        final links = item['references'];
+        if (links is List) {
+          for (final ref in links.whereType<Map>()) {
+            refs['${ref['title']}|${ref['url']}'] = ref;
+          }
+        }
+      }
+    }
     return ExpansionTile(
       tilePadding: EdgeInsets.zero,
       title: const Text(
-        'Where did this come from?',
+        'About this plan and its sources',
         style: TextStyle(fontSize: 14),
       ),
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (entry['edited'] == true)
+        PlanOrigin(plan: plan),
+        if (edited)
           const Text(
-            'Your doctor changed this section. Sources below relate to the original draft.',
+            'Your doctor changed the draft. These sources describe the original suggestions.',
           ),
-        Text(basis),
-        if (references is List)
-          for (final ref in references.whereType<Map>())
-            _reference(context, ref),
+        for (final ref in refs.values) _reference(context, ref),
       ],
     );
   }

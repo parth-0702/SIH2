@@ -1,10 +1,10 @@
 /** Only fields accepted by the existing doctor-authored plan API enter the form. */
 export const DRAFT_SECTIONS = [
-  ['clinical_findings', 'Clinical findings'],
   ['nutrition_guidance', 'Nutrition guidance'],
+  ['activity_restrictions', 'Activity restrictions'],
   ['glucose_instructions', 'Glucose monitoring instructions'],
   ['precautions', 'Precautions'],
-  ['activity_restrictions', 'Activity restrictions'],
+  ['clinical_findings', 'Clinical findings'],
 ] as const;
 
 export function applyClinicalDraft<T extends Record<string, string>>(current: T, plan: Record<string, unknown>) {

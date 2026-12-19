@@ -77,6 +77,20 @@ class ClinicalRagTest(unittest.TestCase):
             self.assertEqual(plan["approved_activities"], [])
             self.assertFalse(plan["follow_up_interval"] or plan["prescription"])
 
+    def test_food_choices_and_restrictions(self):
+        for context in ({}, {"food_allergies": ["spinach"]}, {"renal_status": "specialist_review_needed"}):
+            draft = generate_care_plan_options({**self.case, **context}, [], guidelines_only=True)
+            for option in draft["options"]:
+                text = option["plan"]["nutrition_guidance"]
+                self.assertIn("Check first:", text)
+                if context:
+                    self.assertNotIn("Choose:", text)
+                    self.assertIn("Until then:", text)
+                else:
+                    self.assertIn("Limit:", text)
+                    self.assertIn("Choose:", text)
+                self.assertFalse(option["plan"]["referral_instructions"])
+
     def tearDown(self):
         set_test_db(None)
         self.env.stop()

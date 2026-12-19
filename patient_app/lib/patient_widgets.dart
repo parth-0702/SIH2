@@ -266,38 +266,38 @@ class DoctorPlanTable extends StatelessWidget {
   const DoctorPlanTable({super.key, required this.guidance});
   final String guidance;
   @override
-  Widget build(BuildContext context) => Table(
-    border: TableBorder.all(color: _line),
-    columnWidths: const {0: FlexColumnWidth(1), 1: FlexColumnWidth(2.3)},
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const TableRow(
-        decoration: BoxDecoration(color: Color(0xffe9f7ef)),
-        children: [
-          Padding(
-            padding: EdgeInsets.all(10),
-            child: Text(
-              'FOOD PLAN',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.all(10),
-            child: Text(
-              'YOUR DOCTOR’S GUIDANCE',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ),
-        ],
-      ),
-      TableRow(
-        children: [
-          const Padding(
-            padding: EdgeInsets.all(10),
-            child: Text('Food & drink'),
-          ),
-          Padding(padding: const EdgeInsets.all(10), child: Text(guidance)),
-        ],
-      ),
+      for (final line in guidance.split('\n'))
+        if (line.trim().isNotEmpty) _foodLine(line),
     ],
   );
+
+  Widget _foodLine(String line) {
+    final label = RegExp(
+      r'^(Choose|Limit|Check first|Until then):',
+    ).firstMatch(line);
+    if (label == null) return Text(line, style: const TextStyle(height: 1.45));
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Text.rich(
+        TextSpan(
+          style: const TextStyle(height: 1.45),
+          children: [
+            TextSpan(
+              text: label.group(0),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: label.group(1) == 'Choose'
+                    ? const Color(0xff136355)
+                    : const Color(0xff844711),
+              ),
+            ),
+            TextSpan(text: line.substring(label.end)),
+          ],
+        ),
+      ),
+    );
+  }
 }

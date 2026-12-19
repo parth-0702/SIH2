@@ -67,18 +67,21 @@ export function SavedCarePlan({c}: {c: Case}) {
         <div><dt>Doctor grade</dt><dd>{grade == null ? 'Not captured in this older version' : `Grade ${grade} — ${GRADE_LABELS[grade] ?? ''}`}</dd></div>
         <div><dt>Clinical note</dt><dd>{display(doctorNote)}</dd></div>
         <div><dt>Referral note</dt><dd>{display(referralNote)}</dd></div>
-        {PLAN_FIELDS.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{key === 'activity_clearance'
+        {PLAN_FIELDS.filter(([key]) => display(selected.plan[key]) !== 'Not recorded' || key === 'activity_clearance').map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{key === 'activity_clearance'
           ? ({none: 'No exercise clearance', limited: 'Limited activity', approved: 'Approved as specified'}[String(selected.plan[key])] ?? 'Not assessed')
           : display(selected.plan[key])}
-          {selected.suggestion && !!selected.plan[key] && <DraftSources field={key} record={selected.suggestion}
-            mode={selected.suggestion.generation_mode} edited={!!selected.suggestion.edits?.[key]} />}
         </dd></div>)}
       </dl>
       {!review && !latest && <p className="saved-plan-meta">Historical notes and grades were not stored with this older plan; they cannot be reconstructed from the current case.</p>}
       {assessment && <details className="saved-plan-details"><summary>Recorded exercise assessments</summary>
         <dl className="saved-plan-fields">{EXERCISE_FACTORS.map(factor => <div key={factor.key}><dt>{factor.label}</dt><dd>{factor.options.find(([value]) => value === assessment[factor.key])?.[1] ?? 'Not yet assessed'}</dd></div>)}</dl>
       </details>}
-      {selected.suggestion?.sources?.length ? <details className="saved-plan-details"><summary>All retrieved sources, including background material</summary>
+      {selected.suggestion?.sources?.length ? <details className="saved-plan-details"><summary>Draft sources and evidence</summary>
+        {PLAN_FIELDS.map(([key,label]) => selected.suggestion?.field_citations?.[key]?.length ? <div key={key}><b>{label}</b>
+          {selected.suggestion && !!selected.plan[key] && <DraftSources field={key} record={selected.suggestion}
+            mode={selected.suggestion.generation_mode} edited={!!selected.suggestion.edits?.[key]} />}
+        </div> : null)}
+        <strong>All passages including background material</strong>
         {selected.suggestion.sources.map((source, index) => <div className="saved-plan-source" key={`${source.id}-${index}`}>
           {/^https?:\/\//.test(source.url) ? <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a> : <strong>{source.title}</strong>}
           {source.excerpt && <p>{source.excerpt}</p>}
