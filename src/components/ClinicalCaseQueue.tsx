@@ -52,11 +52,6 @@ export default function ClinicalCaseQueue({ cases, loading, onOpen, role = 'doct
 
   return (
     <>
-      {unavailableCount > 0 && (
-        <p className="queue-range-error" role="alert">
-          Patient identity is unavailable for {unavailableCount} {unavailableCount === 1 ? 'case' : 'cases'}. Contact your administrator to restore access. Other cases can still be opened.
-        </p>
-      )}
       <div className="queue-metrics" aria-label={isHw ? t.queueOverviewLabel : 'Queue overview'}>
         {counts.map((item, i) => (
           <div className={`queue-metric metric-${i}`} key={item.label}>
