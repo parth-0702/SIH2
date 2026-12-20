@@ -118,7 +118,7 @@ def validate_care_context(value):
             item = {name: value for name, value in item.items() if value is not None and value != ""}
             for name, value in item.items():
                 field = MEASUREMENT_FIELDS[name]
-                if not _finite(value) or not field["min"] <= value <= field["max"]:
+                if type(value) not in (int, float) or not field["min"] <= value <= field["max"]:
                     raise ValueError(
                         f'{field["label"]} must be a number from {field["min"]} to {field["max"]}. '
                         "Leave it blank if unrecorded."

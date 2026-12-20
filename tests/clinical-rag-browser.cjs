@@ -45,6 +45,24 @@ const {spawn} = require('node:child_process');
     await page.getByRole('button', {name: 'Review Case ↗', exact: true}).click();
     await page.getByLabel('Your retinal grade').selectOption('3');
     await page.getByLabel('Clinical Note', {exact: true}).fill('Reviewed retinal findings');
+    const patientDetails = page.getByText('Patient details for a more specific draft', {exact: false});
+    await patientDetails.click();
+    const bloodSugar = page.locator('input[name="glucose_mg_dl"]');
+    await bloodSugar.fill('-5');
+    assert.ok(await bloodSugar.evaluate(input => input.validity.rangeUnderflow));
+    await page.getByRole('button', {name: 'Save Review', exact: false}).click();
+    await page.locator('#review-glucose_mg_dl-error').waitFor();
+    assert.ok(page.url().includes('review=1'));
+    await bloodSugar.fill('124.5');
+    assert.ok(await bloodSugar.evaluate(input => input.validity.valid));
+    await page.getByText('Draft saved on this device.', {exact: true}).waitFor();
+    await page.reload();
+    await page.getByText('Draft restored.', {exact: true}).waitFor();
+    assert.equal(await page.getByLabel('Your retinal grade').inputValue(), '3');
+    assert.equal(await page.getByLabel('Clinical Note', {exact: true}).inputValue(), 'Reviewed retinal findings');
+    await patientDetails.click();
+    assert.equal(await bloodSugar.inputValue(), '124.5');
+    await patientDetails.click();
     const exercises = page.getByRole('region', {name: 'Patient-specific exercise candidates'});
     await exercises.getByText('No exercise cleared', {exact:true}).waitFor();
     await exercises.scrollIntoViewIfNeeded();
@@ -116,12 +134,35 @@ const {spawn} = require('node:child_process');
     await page.getByLabel('Nutrition guidance', {exact: true}).fill('Doctor-edited food guidance. Final revision.');
     assert.equal(await page.getByLabel('I reviewed and approve this edited care plan for the patient').isChecked(), false);
     await page.getByLabel('I reviewed and approve this edited care plan for the patient').check();
+    await page.route('**/api/doc/cases/*/review', route => route.fulfill({
+      status: 500, json: {error: 'Temporary review failure'},
+    }), {times: 1});
+    await page.getByRole('button', {name: 'Save Review', exact: false}).click();
+    await page.getByText('Temporary review failure', {exact: false}).waitFor();
+    await page.reload();
+    await page.getByText('Draft restored.', {exact: true}).waitFor();
+    assert.equal(await page.getByLabel('Nutrition guidance', {exact: true}).inputValue(), 'Doctor-edited food guidance. Final revision.');
+    await page.getByLabel('I reviewed and approve this edited care plan for the patient').check();
     const reviewResponse = page.waitForResponse(r => r.url().endsWith('/review') && r.request().method() === 'POST', {timeout: 30000});
     await page.getByRole('button', {name: 'Save Review', exact: false}).click();
     const result = await reviewResponse;
     assert.equal(result.status(), 200, await result.text());
     const immediateRecord = page.getByRole('region', {name: 'Saved review and care plan'});
     await immediateRecord.getByText('Doctor-edited food guidance. Final revision.', {exact: true}).waitFor();
+    assert.equal(await page.evaluate(async () => {
+      const db = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('netra-offline-capture', 2);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        return await new Promise((resolve, reject) => {
+          const request = db.transaction('keys').objectStore('keys').getAllKeys();
+          request.onsuccess = () => resolve(request.result.filter(key => String(key).includes(':review:')).length);
+          request.onerror = () => reject(request.error);
+        });
+      } finally { db.close(); }
+    }), 0);
     await immediateRecord.getByText('walking', {exact: true}).waitFor();
     const headers = {Authorization: `Bearer ${token}`};
     const saved = await (await fetch('http://127.0.0.1:5107/api/doc/cases/rag-browser-case', {headers})).json();

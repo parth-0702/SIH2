@@ -360,13 +360,20 @@ class ClinicalRagTest(unittest.TestCase):
     def test_review_and_draft_distinguish_blank_and_invalid_measurements(self):
         review_url = "/api/doc/cases/c1/review"
         data = {"doctor_grade": 3, "doctor_note": "Reviewed retinal findings"}
-        invalid = {**data, "care_context": {"recent_vitals": {"hba1c_percent": 0}}}
-        for path in (self.url, review_url):
-            payload = invalid if path == self.url else {**invalid, "action": "review"}
-            with self.subTest(path=path):
-                response = self.client.post(path, json=payload, headers=self.doctor)
-                self.assertEqual(response.status_code, 400, response.json)
-                self.assertIn("Lab HbA1c (%)", response.json["error"])
+        for field, value, label in (
+            ("hba1c_percent", 0, "Lab HbA1c (%)"),
+            ("glucose_mg_dl", -5, "Blood sugar (mg/dL)"),
+            ("glucose_mg_dl", 1501, "Blood sugar (mg/dL)"),
+            ("bp_systolic", 301, "Blood pressure: upper number"),
+            ("bp_diastolic", -20, "Blood pressure: lower number"),
+        ):
+            invalid = {**data, "care_context": {"recent_vitals": {field: value}}}
+            for path in (self.url, review_url):
+                payload = invalid if path == self.url else {**invalid, "action": "review"}
+                with self.subTest(path=path, field=field, value=value):
+                    response = self.client.post(path, json=payload, headers=self.doctor)
+                    self.assertEqual(response.status_code, 400, response.json)
+                    self.assertIn(label, response.json["error"])
 
         blank = {"recent_vitals": {"hba1c_percent": None, "glucose_mg_dl": ""}}
         draft = self.client.post(self.url, json={**data, "care_context": blank}, headers=self.doctor)

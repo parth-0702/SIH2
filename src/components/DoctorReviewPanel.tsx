@@ -24,6 +24,8 @@ import {
 } from '../care-plan-config';
 import { isReviewSaveDisabled, reviewSaveDisabledReason } from '../review-save-reason';
 import measurementFields from '../../shared/review-measurements.json';
+import { deleteWorkspaceDraft, loadReviewDraft, saveReviewDraft } from '../offline-capture';
+import { draftMessage, queueDraftOperation, useDraftAutosave, useDraftRestore } from '../workspace-draft';
 
 const TREATMENT_LABELS: Record<string, string> = {
   unspecified: 'Unspecified',
@@ -50,17 +52,57 @@ function parseConfigDraft(text: string): { config: Record<string, unknown> | nul
 
 interface Props {
   c: Case;
+  owner: number;
   onClose: () => void;
-  onDone: (updated: Case) => void;
+  onDone: (updated: Case, message?: string) => void;
   onTransfer?: () => void;
   onCancelTransfer?: () => void | Promise<void>;
 }
 
-export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCancelTransfer }: Props) {
+type ReviewDraft = {
+  caseUpdatedAt: Case['updated_at'];
+  action: 'review' | 'refer';
+  singleGrade: number | '';
+  eyeGrades: EyeGrades;
+  note: string;
+  referralNote: string;
+  plan: Record<string, string>;
+  touched: string[];
+  configForm: ConfigFormState;
+  configDraft: string;
+  configJsonMode: boolean;
+  treatmentType: string;
+  literacySupport: boolean;
+  treatmentTouched: boolean;
+  literacyTouched: boolean;
+  suggestions: AiDraftResponse | null;
+  localOnly: boolean;
+  selectedDraftId: string;
+  draftStale: boolean;
+  selectedOption: string;
+  exerciseAssessment: ReturnType<typeof initialExerciseAssessment>;
+  careContext: PatientCareContext;
+  careLists: {food_allergies: string; food_preferences: string; current_medications: string};
+  exerciseDecisions: Record<string, ExerciseRowDecision>;
+};
+
+const restoreReview = (key: string) => loadReviewDraft<ReviewDraft>(key);
+
+export default function DoctorReviewPanel(props: Props) {
+  const draftKey = `doctor:${props.owner}:review:${props.c.id}`;
+  const stored = useDraftRestore(draftKey, restoreReview);
+  if (!stored) return <LogoLoader fullscreen label="Restoring review draft…" />;
+  const current = stored.data?.caseUpdatedAt === props.c.updated_at;
+  return <ReviewForm key={draftKey} {...props} draftKey={draftKey} draft={current ? stored.data : null}
+    restoreError={stored.error} caseChanged={Boolean(stored.data && !current)} />;
+}
+
+function ReviewForm({ c, onClose, onDone, onTransfer, onCancelTransfer, draftKey, draft, restoreError, caseChanged }:
+  Props & {draftKey: string; draft: ReviewDraft | null; restoreError: boolean; caseChanged: boolean}) {
   const [cancelling, setCancelling] = useState(false);
-  const [action, setAction] = useState<'review' | 'refer'>(c.status === 'Referred' ? 'refer' : 'review');
-  const [singleGrade, setSingleGrade] = useState<number | ''>(c.doctor_grade ?? '');
-  const [eyeGrades, setEyeGrades] = useState<EyeGrades>(c.eye_grades ?? {});
+  const [action, setAction] = useState<'review' | 'refer'>(draft?.action ?? (c.status === 'Referred' ? 'refer' : 'review'));
+  const [singleGrade, setSingleGrade] = useState<number | ''>(draft?.singleGrade ?? c.doctor_grade ?? '');
+  const [eyeGrades, setEyeGrades] = useState<EyeGrades>(draft?.eyeGrades ?? c.eye_grades ?? {});
   const captured = sides.filter(side => c.eyes?.[side]);
   const doctorGrade = !captured.length ? singleGrade : captured.every(side => eyeGrades[side] != null)
     ? Math.max(...captured.map(side => eyeGrades[side]!)) : '';
@@ -70,8 +112,8 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     setApproved(false); setDraftStale(true); setExerciseDecisions({});
     setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none', step_goal: ''}));
   }
-  const [note, setNote] = useState(c.doctor_note ?? '');
-  const [referralNote, setReferralNote] = useState(c.referral_note ?? '');
+  const [note, setNote] = useState(draft?.note ?? c.doctor_note ?? '');
+  const [referralNote, setReferralNote] = useState(draft?.referralNote ?? c.referral_note ?? '');
   const [plan, setPlan] = useState(() => {
     const initial = { clinical_findings: '', follow_up_date: '', follow_up_interval: '',
     referral_instructions: '', activity_clearance: '', activity_restrictions: '', glucose_instructions: '',
@@ -79,44 +121,44 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     approved_activities: '', step_goal: '',
     ...Object.fromEntries(Object.entries(c.care_plan?.plan ?? {}).filter(([key]) => key !== 'config').map(([key, value]) =>
       [key, Array.isArray(value) ? value.join(', ') : String(value ?? '')])) };
-    return {...initial, activity_clearance: clearanceForSelectedActivities(initial.activity_clearance, initial.approved_activities) || 'none'};
+    return {...initial, activity_clearance: clearanceForSelectedActivities(initial.activity_clearance, initial.approved_activities) || 'none', ...draft?.plan};
   });
   const [additionalPlanOpen, setAdditionalPlanOpen] = useState(() =>
     ['follow_up_date', 'follow_up_interval', 'referral_instructions', 'prescription', 'medication_schedule']
-      .some(key => Boolean(String((c.care_plan?.plan as Record<string, unknown> | undefined)?.[key] ?? '').trim())));
+      .some(key => Boolean(String(draft?.plan[key] ?? (c.care_plan?.plan as Record<string, unknown> | undefined)?.[key] ?? '').trim())));
   const [carePlanFieldsOpen, setCarePlanFieldsOpen] = useState(() =>
     ['clinical_findings', 'nutrition_guidance', 'glucose_instructions', 'precautions', 'activity_restrictions']
-      .some(key => Boolean(String((c.care_plan?.plan as Record<string, unknown> | undefined)?.[key] ?? '').trim())));
+      .some(key => Boolean(String(draft?.plan[key] ?? (c.care_plan?.plan as Record<string, unknown> | undefined)?.[key] ?? '').trim())));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [touched, setTouched] = useState<Set<string>>(new Set());
+  const [touched, setTouched] = useState(() => new Set(draft?.touched));
   const [templateFields, setTemplateFields] = useState<Set<string>>(new Set());
   const [templateNotice, setTemplateNotice] = useState('');
   const initialConfig = c.care_plan?.plan?.config && typeof c.care_plan.plan.config === 'object'
     ? c.care_plan.plan.config as Record<string, unknown>
     : { schema_version: 1 };
-  const [configForm, setConfigForm] = useState<ConfigFormState>(() => configToForm(initialConfig));
-  const [configDraft, setConfigDraft] = useState(() => JSON.stringify(initialConfig, null, 2));
-  const [configJsonOpen, setConfigJsonOpen] = useState(false);
-  const [configJsonMode, setConfigJsonMode] = useState(false);
-  const [treatmentType, setTreatmentType] = useState('unspecified');
-  const [literacySupport, setLiteracySupport] = useState(false);
-  const [treatmentTouched, setTreatmentTouched] = useState(false);
-  const [literacyTouched, setLiteracyTouched] = useState(false);
-  const [suggestions, setSuggestions] = useState<AiDraftResponse | null>(null);
-  const [localOnly, setLocalOnly] = useState(false);
+  const [configForm, setConfigForm] = useState<ConfigFormState>(() => draft?.configForm ?? configToForm(initialConfig));
+  const [configDraft, setConfigDraft] = useState(() => draft?.configDraft ?? JSON.stringify(initialConfig, null, 2));
+  const [configJsonOpen, setConfigJsonOpen] = useState(draft?.configJsonMode ?? false);
+  const [configJsonMode, setConfigJsonMode] = useState(draft?.configJsonMode ?? false);
+  const [treatmentType, setTreatmentType] = useState(draft?.treatmentType ?? 'unspecified');
+  const [literacySupport, setLiteracySupport] = useState(draft?.literacySupport ?? false);
+  const [treatmentTouched, setTreatmentTouched] = useState(draft?.treatmentTouched ?? false);
+  const [literacyTouched, setLiteracyTouched] = useState(draft?.literacyTouched ?? false);
+  const [suggestions, setSuggestions] = useState<AiDraftResponse | null>(draft?.suggestions ?? null);
+  const [localOnly, setLocalOnly] = useState(draft?.localOnly ?? false);
   const [generating, setGenerating] = useState(false);
   const [preview, setPreview] = useState<AiDraftResponse | null>(null);
   const [aiPreview, setAiPreview] = useState<AiDraftResponse | null>(null);
   const [aiStatus, setAiStatus] = useState('');
   const [draftError, setDraftError] = useState('');
 
-  const [selectedDraftId, setSelectedDraftId] = useState('');
-  const [draftStale, setDraftStale] = useState(false);
-  const [selectedOption, setSelectedOption] = useState('');
+  const [selectedDraftId, setSelectedDraftId] = useState(draft?.selectedDraftId ?? '');
+  const [draftStale, setDraftStale] = useState(draft?.draftStale ?? false);
+  const [selectedOption, setSelectedOption] = useState(draft?.selectedOption ?? '');
   const [approved, setApproved] = useState(false);
-  const [exerciseAssessment, setExerciseAssessment] = useState(() => initialExerciseAssessment(c.exercise_context));
-  const [careContext, setCareContext] = useState<PatientCareContext>(c.care_context ?? {});
+  const [exerciseAssessment, setExerciseAssessment] = useState(() => draft?.exerciseAssessment ?? initialExerciseAssessment(c.exercise_context));
+  const [careContext, setCareContext] = useState<PatientCareContext>(draft?.careContext ?? c.care_context ?? {});
   const careDetails = useRef<HTMLDetailsElement>(null);
   const measurementErrors = Object.entries(measurementFields).flatMap(([key, {label, min, max}]) => {
     const value: unknown = careContext.recent_vitals?.[key];
@@ -133,11 +175,19 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     return false;
   };
   // Saved entries already appear as chips. Only keep unfinished input here.
-  const [careLists, setCareLists] = useState({food_allergies: '', food_preferences: '', current_medications: ''});
+  const [careLists, setCareLists] = useState(draft?.careLists ?? {food_allergies: '', food_preferences: '', current_medications: ''});
   const updateCareContext = (next: PatientCareContext) => {
     setCareContext(next); setApproved(false); setDraftStale(true);
   };
-  const [exerciseDecisions, setExerciseDecisions] = useState<Record<string, ExerciseRowDecision>>({});
+  const [exerciseDecisions, setExerciseDecisions] = useState<Record<string, ExerciseRowDecision>>(draft?.exerciseDecisions ?? {});
+  const reviewSaved = useRef(false);
+  const snapshot: ReviewDraft = {
+    caseUpdatedAt: c.updated_at, action, singleGrade, eyeGrades, note, referralNote, plan, touched: [...touched],
+    configForm, configDraft, configJsonMode, treatmentType, literacySupport, treatmentTouched, literacyTouched,
+    suggestions, localOnly, selectedDraftId, draftStale, selectedOption, exerciseAssessment, careContext,
+    careLists, exerciseDecisions,
+  };
+  const draftStatus = useDraftAutosave(reviewSaved.current ? null : draftKey, JSON.stringify(snapshot), saveReviewDraft);
   const [exerciseSelectionNotice, setExerciseSelectionNotice] = useState('');
   const touchedRef = useRef(touched);
   touchedRef.current = touched;
@@ -313,11 +363,18 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
         ...(selectedOption ? {suggestion_option_id: selectedOption, suggestion_draft_id: selectedDraftId, approve_care_plan: approved} : {}),
         ...(exerciseApprovals && exerciseApprovals.length ? {exercise_approvals: exerciseApprovals} : {}),
       });
+      reviewSaved.current = true;
+      await queueDraftOperation(draftKey, () => deleteWorkspaceDraft(draftKey)).catch(() => {});
       if (updated.patient_id && (treatmentTouched || literacyTouched)) {
-        await api.doc.setPatientProfile(updated.patient_id, {
-          ...(treatmentTouched ? {treatment_type: treatmentType} : {}),
-          ...(literacyTouched ? {literacy_support: literacySupport} : {}),
-        });
+        try {
+          await api.doc.setPatientProfile(updated.patient_id, {
+            ...(treatmentTouched ? {treatment_type: treatmentType} : {}),
+            ...(literacyTouched ? {literacy_support: literacySupport} : {}),
+          });
+        } catch {
+          onDone(updated, 'The review was saved. The patient profile settings could not be updated.');
+          return;
+        }
       }
       onDone(updated);
     } catch (err) {
@@ -339,6 +396,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     <label className="dash-label" key={key}>{label} {templateFields.has(key) && <small>Template suggestion</small>}
       {(['follow_up_date', 'follow_up_interval', 'step_goal'] as string[]).includes(key)
         ? <input aria-label={label} type={key === 'step_goal' ? 'number' : key === 'follow_up_date' ? 'date' : 'text'} value={plan[key]}
+            min={key === 'step_goal' ? 1 : undefined} max={key === 'step_goal' ? 50000 : undefined}
             onChange={e => { setApproved(false); setTouched(x => new Set(x).add(key)); setTemplateFields(x => { const next = new Set(x); next.delete(key); return next; }); setPlan(p => ({ ...p, [key]: e.target.value })); }} />
         : <textarea aria-label={label} rows={Math.max(3, Math.min(10, Math.ceil(plan[key].length / 65) + 1))} value={plan[key]}
             onChange={e => { setApproved(false); setTouched(x => new Set(x).add(key)); setTemplateFields(x => { const next = new Set(x); next.delete(key); return next; }); setPlan(p => ({ ...p, [key]: e.target.value })); }} />}
@@ -359,6 +417,8 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
         </div>
 
         <form className="review-form" onSubmit={handleSubmit} >
+          <p className="dash-note" role="status">{draftMessage(draftStatus, Boolean(draft), restoreError) ||
+            (caseChanged ? 'The saved case changed since this draft was written. Review the current details before editing.' : '')}</p>
           <h3 className="review-step-title"><span>1</span> Confirm the assessment</h3>
           {!captured.length && <ScoreDetails score={c} />}
           {c.missing_eye_reason && <p>Only one eye captured. {c.missing_eye_reason}</p>}
@@ -478,10 +538,11 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
                 </div>
               );
             })}
-            {Object.entries(measurementFields).map(([key, {label}]) => {
+            {Object.entries(measurementFields).map(([key, {label, min, max}]) => {
               const fieldError = measurementErrors.find(entry => entry.key === key)?.message;
               return <label className="dash-label" key={key}>{label} — clinician recorded
-              <input type="number" step="any" name={key} aria-invalid={Boolean(fieldError)}
+              <input type="number" min={min} max={max} step="any" name={key} aria-invalid={Boolean(fieldError)}
+                onInvalid={() => { if (careDetails.current) careDetails.current.open = true; }}
                 aria-describedby={fieldError ? `review-${key}-error` : undefined}
                 value={careContext.recent_vitals?.[key] ?? ''} onChange={e => {
                 const vitals = {...careContext.recent_vitals};

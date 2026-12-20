@@ -2,7 +2,7 @@ import { LogoLoader } from '../components/LogoLoader';
 import { Brand } from '../components/Brand';
 import { AccessibilityBar } from '../components/AccessibilityBar';
 import { CaptureOnboarding, captureGuideSeenKey } from '../components/CaptureOnboarding';
-import { useState, useEffect, useCallback, useRef, type FormEvent } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, type FormEvent } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth-context';
 import { api, type Case, type Eye, ApiError } from '../api';
@@ -16,10 +16,12 @@ import ForwardCaseModal from '../components/ForwardCaseModal';
 import HealthWorkerProfile from '../components/HealthWorkerProfile';
 import { EyeCapture, emptyCapture, hasRequiredPhotos, passesOfflineQuality, type Capture } from '../components/EyeCapture';
 import './offline-capture-panel.css';
+import { draftMessage, queueDraftOperation, useDraftAutosave, useDraftRestore } from '../workspace-draft';
 
 import {
   canRetry, deleteCapture, emptyIntake, enableOfflineCapture, offlineEnabled,
-  queuedCaptures, saveCapture, submitCapture, syncCapture, type QueuedCapture,
+  deleteWorkspaceDraft, loadScreeningDraft, queuedCaptures, saveCapture, saveScreeningDraft, submitCapture, syncCapture,
+  type QueuedCapture, type ScreeningDraft,
 } from '../offline-capture';
 
 export default function HealthWorker() {
@@ -62,10 +64,33 @@ export default function HealthWorker() {
   const [pending, setPending] = useState<QueuedCapture[]>([]);
   const [syncMessage, setSyncMessage] = useState('');
   const [syncBusy, setSyncBusy] = useState(false);
-  const [editing, setEditing] = useState<QueuedCapture | null>(null);
+  const [editing, setEditing] = useState<ScreeningDraft['editing']>();
   const [submissionId, setSubmissionId] = useState('');
   const syncing = useRef(false);
   const owner = user?.id;
+  const draftKey = owner == null ? null : `health_worker:${owner}:screening`;
+  const loadDraft = useCallback((key: string) => loadScreeningDraft(key, owner!), [owner]);
+  const savedDraft = useDraftRestore(draftKey, loadDraft);
+  const [restoredKey, setRestoredKey] = useState<string>();
+  useEffect(() => {
+    if (!savedDraft) return;
+    const value = savedDraft.data;
+    setForm(value?.form ?? emptyIntake);
+    setCapture(value?.capture ?? emptyCapture());
+    setSubmissionId(value?.submissionId ?? '');
+    setEditing(value?.editing);
+    if (value) setTab('new');
+    setRestoredKey(savedDraft.key);
+  }, [savedDraft]);
+  const draftReady = restoredKey === draftKey;
+  const snapshot = useMemo<ScreeningDraft | null>(() => {
+    if (!Object.values(form).some(Boolean) && !capture.right && !capture.left &&
+        capture.mode === 'both' && !capture.reason && !capture.override && !submissionId) return null;
+    return {form, capture, submissionId, editing};
+  }, [form, capture, submissionId, editing]);
+  const saveDraft = useCallback((key: string, value: ScreeningDraft) =>
+    saveScreeningDraft(key, owner!, value), [owner]);
+  const draftStatus = useDraftAutosave(draftReady ? draftKey : null, snapshot, saveDraft);
   const refresh = useCallback(() => {
     if (!navigator.onLine) { setLoading(false); return; }
     api.hw.cases()
@@ -261,19 +286,20 @@ export default function HealthWorker() {
       id, owner, form, capture: { ...capture, confirmed: true },
       createdAt: editing?.createdAt ?? Date.now(),
     };
-    const resetForm = () => {
+    const resetForm = async () => {
       setForm(emptyIntake);
       setLocationMatches([]);
       setCapture(emptyCapture());
-      setEditing(null);
+      setEditing(undefined);
       setSubmissionId('');
+      if (draftKey) await queueDraftOperation(draftKey, () => deleteWorkspaceDraft(draftKey)).catch(() => {});
     };
     const queue = async () => {
       if (!passesOfflineQuality(capture)) {
         throw new Error(r1.offlineRetakeErr);
       }
       await saveCapture(item);
-      resetForm();
+      await resetForm();
       setSyncMessage(r1.offlineSavedMsg);
       await reloadQueue();
       if (navigator.onLine && saveForSync) void syncPending();
@@ -290,13 +316,16 @@ export default function HealthWorker() {
       setSelectedCase(result);
       setTab('cases');
       refresh();
-      resetForm();
+      await resetForm();
     } catch (err) {
       if (offlineReady && canRetry(err)) {
         try { await queue(); return; }
         catch (error) { err = error; }
       }
       const body = err instanceof ApiError ? err.body as { code?: string; eye?: string; error?: string; message?: string; qc?: { issue_codes?: string[] } } : undefined;
+      if (body?.code === 'place_verification_required') {
+        setForm(current => ({...current, place_token: ''}));
+      }
       if (body?.code === 'duplicate_eye') {
         setCapture(prev => ({ ...prev, confirmed: false }));
       }
@@ -515,7 +544,8 @@ export default function HealthWorker() {
             )}
 
             {/* ── New Screening Form ── */}
-            {tab === 'new' && (
+            {tab === 'new' && !draftReady && <LogoLoader label="Restoring screening draft…" />}
+            {tab === 'new' && draftReady && (
               <div className="dash-section">
                 <div className="dash-section-header">
                   <div>
@@ -742,6 +772,7 @@ export default function HealthWorker() {
                     </label>
 
                     {submitError && <p className="dash-error" role="alert">{submitError}</p>}
+                    <p className="dash-note" role="status">{draftMessage(draftStatus, Boolean(snapshot && savedDraft?.data), savedDraft?.error)}</p>
                     <small id="capture-confirmation-note" className="dash-note">{t.captureConfirmationNote}</small>
 
                     <div className="form-actions">
@@ -761,7 +792,7 @@ export default function HealthWorker() {
                         {r1.saveForSyncBtn}
                       </button>}
                       {editing && <button type="button" className="button" onClick={() => {
-                        setEditing(null); setForm(emptyIntake); setCapture(emptyCapture()); setSubmissionId('');
+                        setEditing(undefined); setForm(emptyIntake); setCapture(emptyCapture()); setSubmissionId('');
                         setLocationMatches([]); setSubmitError(''); setEyeError(undefined);
                       }}>{r1.closeQueuedBtn}</button>}
                       <small className="dash-note">{r1.offlineSubmitNote}</small>

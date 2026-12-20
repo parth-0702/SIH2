@@ -192,6 +192,56 @@ export async function saveCapture(item: QueuedCapture) {
   return transact('readwrite', store => store.put(stored));
 }
 export const deleteCapture = (id: string) => transact('readwrite', store => store.delete(id));
+
+// Draft records use a separate namespace and never enter the submission queue.
+// Reuse the existing browser key and storage without upgrading the offline DB.
+const draftRecordKey = (key: string) => 'workspace-draft-v1:' + key;
+export const deleteWorkspaceDraft = (key: string) =>
+  transact('readwrite', store => store.delete(draftRecordKey(key)), 'keys');
+
+export type ScreeningDraft = {
+  form: Intake;
+  capture: Capture;
+  submissionId: string;
+  editing?: Pick<QueuedCapture, 'id' | 'createdAt'>;
+};
+
+export async function saveScreeningDraft(key: string, owner: number, draft: ScreeningDraft) {
+  const {form, capture, submissionId, editing} = draft;
+  const stored = await protectCapture({
+    id: draftRecordKey(key), owner, form, capture, createdAt: Date.now(),
+  }, await queueKey());
+  await transact('readwrite', store => store.put({stored, submissionId, editing}, draftRecordKey(key)), 'keys');
+}
+
+export async function loadScreeningDraft(key: string, owner: number): Promise<ScreeningDraft | null> {
+  const row = await transact<{
+    stored: StoredCapture;
+    submissionId: string;
+    editing: ScreeningDraft['editing'];
+  } | undefined>('readonly', store => store.get(draftRecordKey(key)), 'keys');
+  if (!row || row.stored.owner !== owner || row.stored.id !== draftRecordKey(key)) return null;
+  const {form, capture} = await openCapture(row.stored, await queueKey());
+  return {form: {...emptyIntake, ...form}, capture, submissionId: row.submissionId, editing: row.editing};
+}
+
+export async function saveReviewDraft(key: string, snapshot: string) {
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const payload = await crypto.subtle.encrypt({
+    name: 'AES-GCM', iv: nonce, additionalData: encoder.encode(draftRecordKey(key)),
+  }, await queueKey(), encoder.encode(snapshot));
+  await transact('readwrite', store => store.put({nonce, payload}, draftRecordKey(key)), 'keys');
+}
+
+export async function loadReviewDraft<T>(key: string): Promise<T | null> {
+  const row = await transact<Pick<StoredCapture, 'nonce' | 'payload'> | undefined>(
+    'readonly', store => store.get(draftRecordKey(key)), 'keys');
+  if (!row) return null;
+  const raw = await crypto.subtle.decrypt({
+    name: 'AES-GCM', iv: row.nonce, additionalData: encoder.encode(draftRecordKey(key)),
+  }, await queueKey(), row.payload);
+  return JSON.parse(decoder.decode(raw)) as T;
+}
 export async function queuedCaptures(owner: number): Promise<QueuedCapture[]> {
   const rows = await transact<QueueRecord[]>('readonly', store => store.index('owner').getAll(owner));
   if (!rows.length) return [];
