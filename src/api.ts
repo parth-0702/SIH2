@@ -18,9 +18,26 @@ function handleExpiredSession(status: number, path: string, token: string | null
 }
 
 export type Role = "health_worker" | "doctor" | "admin";
+export type StaffRole = Exclude<Role, 'admin'>;
+
+export type NewStaffAccount = {
+  role: StaffRole;
+  name: string;
+  username: string;
+  place_name: string;
+  city: string;
+  region: string;
+  latitude?: number;
+  longitude?: number;
+};
+
+export type CreatedStaffAccount = {
+  staff: NewStaffAccount & { id: number };
+  initial_password: string;
+};
 
 export type AdminOperations = {
-  staff: { id: number; name: string; username: string; role: "health_worker" | "doctor" }[];
+  staff: { id: number; name: string; username: string; role: StaffRole }[];
   facilities: { osm: string; name: string; area: string; active: boolean }[];
   templates: { approved: number; total: number; demo: boolean };
 };
@@ -185,7 +202,10 @@ export interface ScoreInfo {
   calibration?: { method: string; temperature: number; dataset: string; id: string } | null;
   uncertainty?: { flagged: boolean; reasons: string[]; margin: number | null; normalized_entropy: number | null };
 }
+export type CaseAppointment = { date: string; notes: string };
+
 export interface Case extends ScoreInfo {
+  next_appointment?: CaseAppointment | null;
   identity_unavailable?: boolean;
   screening_patient_id?: string;
   uncertain_eyes?: string[];
@@ -547,6 +567,9 @@ export function apiMediaUrl(path: string | null | undefined): string {
 export const api = {
   admin: {
     operations: () => req<AdminOperations>("/admin/operations"),
+    createStaff: (staff: NewStaffAccount) => req<CreatedStaffAccount>("/admin/staff", {
+      method: "POST", body: JSON.stringify(staff),
+    }),
     signOutStaff: (id: number) => req<{ok: boolean}>(`/admin/staff/${id}/sign-out`, {
       method: "POST", body: "{}",
     }),
@@ -599,6 +622,10 @@ export const api = {
       req<User>("/doc/profile", { method: "PUT", body: JSON.stringify(profile) }),
     cases: () => req<{ cases: Case[]; pending_count: number }>("/doc/cases"),
     caseDetail: (id: string) => req<Case>(`/doc/cases/${id}`),
+    saveAppointment: (id: string, appointment: CaseAppointment) =>
+      req<CaseAppointment>(`/doc/cases/${encodeURIComponent(id)}/appointment`, {
+        method: "PUT", body: JSON.stringify(appointment),
+      }),
     carePlanHistory: (id: string) => req<{plans: SavedCarePlan[]}>(`/doc/cases/${encodeURIComponent(id)}/care-plan-history`),
     review: (id: string, body: {
       action: "review" | "refer";

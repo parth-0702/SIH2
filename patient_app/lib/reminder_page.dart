@@ -77,11 +77,13 @@ class _ReminderPageState extends State<ReminderPage> {
       final plan = rows.isNotEmpty && rows.first['care_plan'] != null
         ? rows.first['care_plan']['plan'] as Map<String, dynamic> : <String, dynamic>{};
       DateTime? followUp;
-      if (plan['follow_up_date'] case final String date) followUp = DateTime.tryParse(date);
+      final appointment = rows.isEmpty ? null : rows.first['next_appointment'];
+      final followUpDate = (appointment is Map ? appointment['date'] : null) ?? plan['follow_up_date'];
+      if (followUpDate case final String date) followUp = DateTime.tryParse(date);
       return ListView(padding: const EdgeInsets.all(16), children: [
         const Text('Choose reminders on this phone. Android may deliver them near the selected time. Notification text hides health details on the lock screen.'),
         if (message != null) Padding(padding: const EdgeInsets.all(8), child: Text(message!, style: const TextStyle(color: Color(0xff102a55)))),
-        if (followUp != null) row(1, 'Eye follow-up', 'Doctor entered: ${plan['follow_up_date']}. Reminder one day before or on that date.', fixedDate: followUp)
+        if (followUp != null) row(1, 'Eye follow-up', 'Doctor entered: $followUpDate. Reminder one day before or on that date.', fixedDate: followUp)
         else const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('No dated eye follow-up is recorded by your doctor.'))),
         row(2, 'Glucose check', widget.configRepo.glucoseCount > 0
           ? 'Doctor-confirmed logging suggestion: ${widget.configRepo.glucoseCount} per day. Choose your own check time and follow your doctor’s instructions.'

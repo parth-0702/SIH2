@@ -9,6 +9,7 @@ import hashlib
 import json
 
 from config_schema import validate_config
+from appointments import patient_appointment
 from template_policy import approved, grade_settings
 from db import get_db
 from exercise_videos import videos_for_activities
@@ -141,6 +142,9 @@ def resolve_documents(case=None, profile=None, global_template=None, grade_templ
         "activity_clearance", "activity_restrictions", "step_goal", "follow_up_date",
         "follow_up_interval", "glucose_instructions", "glucose_targets",
         "nutrition_guidance", "prescription", "medication_schedule") if key in plan}
+    appointment = patient_appointment(case, care_plan)
+    if appointment:
+        config["doctor_plan"]["follow_up_date"] = appointment["date"]
     provenance["doctor_plan"] = {"layer": "doctor_plan" if care_plan else "none",
                                   "id": care_plan.get("case_id") if care_plan else None,
                                   "version": care_plan.get("version") if care_plan else None}

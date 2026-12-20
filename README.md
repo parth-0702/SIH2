@@ -314,7 +314,17 @@ The first run downloads Python 3.12 and dependencies, seeds **netrascreen_team_d
 
 Every teammate can use the **Quick Demo Account** dropdown after running `Team-Demo.cmd` or seeding a local MongoDB database and starting `npm run dev`. It fills the selected username and the locally generated password for health workers, doctors, and administrators. The passwords come from the ignored `.netra/.env`; explicit environment settings take precedence. Each teammate generates their own credentials through the seeder. The seeder leaves existing passwords unchanged, so manually changed passwords may still need to be entered manually. For a shared development database, keep demo-only mappings in the ignored `.env.development.local`. Local Vite serves passwords to the same browser origin on loopback. Anyone using that computer can read these demo credentials. Public builds require manual sign-in or a password manager.
 
-For the audit demo, open `/admin` while signed out or choose **Administrator** on the login form. Demo mode fills `demo.admin` and its masked password. Click **Sign in** to filter up to 100 recent events, inspect template counts, end staff sessions and include or exclude referral sites. Hospital availability needs manual confirmation. For a shared development database, set `DEMO_ADMIN_PASSWORD` in the ignored `services/backend/.env` to the shared demo administrator password and restart the development server.
+For a shared development database, get the current demo passwords from the team through a private channel and place them in the ignored `.netra/shared-demo/.env` file on your machine:
+
+```dotenv
+DEMO_WORKER_PASSWORD=
+DEMO_DOCTOR_PASSWORD=
+DEMO_ADMIN_PASSWORD=
+```
+
+Open the local Vite sign-in page and choose the account under **Quick Demo Account**. These role passwords take precedence over older shared demo settings. Reload the page after replacing this file when the shared passwords rotate.
+
+For the audit demo, open `/admin` while signed out or choose **Administrator** on the login form. Demo mode fills `demo.admin` and its masked password. Click **Sign in** to filter up to 100 recent events, inspect template counts, end staff sessions and include or exclude referral sites. Hospital availability needs manual confirmation.
 
 The local start script creates a persistent patient-data key under the ignored `.netra/` directory. A deployed API requires a stable `PATIENT_DATA_KEY` supplied through its secrets settings. For an existing database, follow the [R4.4 migration and verification steps](docs/PATIENT_DATA_STORAGE.md).
 

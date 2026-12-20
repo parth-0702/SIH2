@@ -2,7 +2,7 @@ import { LogoLoader } from '../components/LogoLoader';
 import { Brand } from '../components/Brand';
 import { AccessibilityBar } from '../components/AccessibilityBar';
 import { CaptureOnboarding, captureGuideSeenKey } from '../components/CaptureOnboarding';
-import { useState, useEffect, useCallback, useRef, type FormEvent } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, type FormEvent } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth-context';
 import { api, type Case, type Eye, ApiError } from '../api';
@@ -15,10 +15,13 @@ import CaseResultCard from '../components/CaseResultCard';
 import ForwardCaseModal from '../components/ForwardCaseModal';
 import HealthWorkerProfile from '../components/HealthWorkerProfile';
 import { EyeCapture, emptyCapture, hasRequiredPhotos, passesOfflineQuality, type Capture } from '../components/EyeCapture';
+import './offline-capture-panel.css';
+import { draftMessage, queueDraftOperation, useDraftAutosave, useDraftRestore } from '../workspace-draft';
 
 import {
   canRetry, deleteCapture, emptyIntake, enableOfflineCapture, offlineEnabled,
-  queuedCaptures, saveCapture, submitCapture, syncCapture, type QueuedCapture,
+  deleteWorkspaceDraft, loadScreeningDraft, queuedCaptures, saveCapture, saveScreeningDraft, submitCapture, syncCapture,
+  type QueuedCapture, type ScreeningDraft,
 } from '../offline-capture';
 
 export default function HealthWorker() {
@@ -61,10 +64,33 @@ export default function HealthWorker() {
   const [pending, setPending] = useState<QueuedCapture[]>([]);
   const [syncMessage, setSyncMessage] = useState('');
   const [syncBusy, setSyncBusy] = useState(false);
-  const [editing, setEditing] = useState<QueuedCapture | null>(null);
+  const [editing, setEditing] = useState<ScreeningDraft['editing']>();
   const [submissionId, setSubmissionId] = useState('');
   const syncing = useRef(false);
   const owner = user?.id;
+  const draftKey = owner == null ? null : `health_worker:${owner}:screening`;
+  const loadDraft = useCallback((key: string) => loadScreeningDraft(key, owner!), [owner]);
+  const savedDraft = useDraftRestore(draftKey, loadDraft);
+  const [restoredKey, setRestoredKey] = useState<string>();
+  useEffect(() => {
+    if (!savedDraft) return;
+    const value = savedDraft.data;
+    setForm(value?.form ?? emptyIntake);
+    setCapture(value?.capture ?? emptyCapture());
+    setSubmissionId(value?.submissionId ?? '');
+    setEditing(value?.editing);
+    if (value) setTab('new');
+    setRestoredKey(savedDraft.key);
+  }, [savedDraft]);
+  const draftReady = restoredKey === draftKey;
+  const snapshot = useMemo<ScreeningDraft | null>(() => {
+    if (!Object.values(form).some(Boolean) && !capture.right && !capture.left &&
+        capture.mode === 'both' && !capture.reason && !capture.override && !submissionId) return null;
+    return {form, capture, submissionId, editing};
+  }, [form, capture, submissionId, editing]);
+  const saveDraft = useCallback((key: string, value: ScreeningDraft) =>
+    saveScreeningDraft(key, owner!, value), [owner]);
+  const draftStatus = useDraftAutosave(draftReady ? draftKey : null, snapshot, saveDraft);
   const refresh = useCallback(() => {
     if (!navigator.onLine) { setLoading(false); return; }
     api.hw.cases()
@@ -89,6 +115,7 @@ export default function HealthWorker() {
     syncing.current = true;
     const run = async () => {
       let uploaded = 0;
+      let willRetry = false;
       for (const item of await queuedCaptures(owner)) {
         if (!navigator.onLine || localStorage.getItem('netra_jwt') !== token) break;
         if (item.issue) continue;
@@ -98,15 +125,16 @@ export default function HealthWorker() {
           uploaded++;
         } catch (error) {
           if (error instanceof ApiError && [401, 403].includes(error.status)) break;
-          if (canRetry(error)) { setSyncMessage(r1.offlineRetryMsg); break; }
+          if (canRetry(error)) { willRetry = true; break; }
           item.issue = lang === 'en' && error instanceof Error ? error.message : r1.offlineCheckBeforeSync;
           await saveCapture(item);
         }
       }
-      if (uploaded) {
-        setSyncMessage(r1.offlineSyncedMsg(uploaded));
-        refresh();
+      if (uploaded || willRetry) {
+        const message = [uploaded ? r1.offlineSyncedMsg(uploaded) : '', willRetry ? r1.offlineRetryMsg : ''];
+        setSyncMessage(message.filter(Boolean).join(' '));
       }
+      if (uploaded) refresh();
     };
     setSyncBusy(true);
     try {
@@ -258,19 +286,20 @@ export default function HealthWorker() {
       id, owner, form, capture: { ...capture, confirmed: true },
       createdAt: editing?.createdAt ?? Date.now(),
     };
-    const resetForm = () => {
+    const resetForm = async () => {
       setForm(emptyIntake);
       setLocationMatches([]);
       setCapture(emptyCapture());
-      setEditing(null);
+      setEditing(undefined);
       setSubmissionId('');
+      if (draftKey) await queueDraftOperation(draftKey, () => deleteWorkspaceDraft(draftKey)).catch(() => {});
     };
     const queue = async () => {
       if (!passesOfflineQuality(capture)) {
         throw new Error(r1.offlineRetakeErr);
       }
       await saveCapture(item);
-      resetForm();
+      await resetForm();
       setSyncMessage(r1.offlineSavedMsg);
       await reloadQueue();
       if (navigator.onLine && saveForSync) void syncPending();
@@ -287,13 +316,16 @@ export default function HealthWorker() {
       setSelectedCase(result);
       setTab('cases');
       refresh();
-      resetForm();
+      await resetForm();
     } catch (err) {
       if (offlineReady && canRetry(err)) {
         try { await queue(); return; }
         catch (error) { err = error; }
       }
       const body = err instanceof ApiError ? err.body as { code?: string; eye?: string; error?: string; message?: string; qc?: { issue_codes?: string[] } } : undefined;
+      if (body?.code === 'place_verification_required') {
+        setForm(current => ({...current, place_token: ''}));
+      }
       if (body?.code === 'duplicate_eye') {
         setCapture(prev => ({ ...prev, confirmed: false }));
       }
@@ -345,6 +377,9 @@ export default function HealthWorker() {
     try { localStorage.setItem(captureGuideSeenKey, 'yes'); }
     catch { /* The guide remains replayable without storage. */ }
   }
+
+  const hasSyncableCaptures = pending.some(item => !item.issue);
+  const queueIsSyncing = syncBusy && pending.length > 0;
 
   return (
     <div className="dash-root clinical-workspace" lang={lang}>
@@ -412,37 +447,62 @@ export default function HealthWorker() {
 
         <p className="dash-alert" role="note">{t.workspaceAlert}</p>
         {online && loadError && <p className="dash-error" role="alert">{loadError}</p>}
-        {!isProfile && <section className="intake-panel" aria-label={r1.offlineTitle}>
-          <h2>{r1.offlineTitle}</h2>
-          <p>{!online ? r1.offlineYouAreOffline : offlineReady ? r1.offlineReadyMsg : r1.offlineSetupPrompt}</p>
-          <button className="button" type="button" disabled={!online || preparingOffline} onClick={() => setSetupOpen(true)}>
-            {offlineReady ? r1.offlineRefreshBtn : r1.offlineEnableBtn}
-          </button>
-          {setupOpen && <dialog open aria-labelledby="offline-setup-title" className="intake-panel" style={{position:'relative', margin:'12px 0'}}>
+        {!isProfile && <section className="offline-capture-panel" aria-labelledby="offline-capture-title">
+          <div className="offline-capture-header">
+            <div className="offline-capture-heading">
+              <span className="offline-capture-icon"><WorkspaceIcon name="upload" /></span>
+              <div>
+                <h2 id="offline-capture-title">{r1.offlineTitle}</h2>
+                <p>{!online ? r1.offlineYouAreOffline : offlineReady ? r1.offlineReadyMsg : r1.offlineSetupPrompt}</p>
+              </div>
+            </div>
+            <button className="button" type="button" disabled={!online || preparingOffline} onClick={() => setSetupOpen(true)}>
+              {offlineReady ? r1.offlineRefreshBtn : r1.offlineEnableBtn}
+            </button>
+          </div>
+          {setupOpen && <dialog open aria-labelledby="offline-setup-title" className="offline-capture-setup">
             <h3 id="offline-setup-title">{r1.offlineModalTitle}</h3>
             <p>{r1.offlineModalDesc}</p>
-            <button type="button" className="button primary" disabled={preparingOffline || !online} onClick={() => void prepareOffline()}>
-              {preparingOffline ? r1.offlineDownloading : r1.offlineDownloadBtn}
-            </button>{' '}
-            <button type="button" className="button" disabled={preparingOffline} onClick={() => setSetupOpen(false)}>{t.cancel}</button>
+            <div className="offline-capture-actions">
+              <button type="button" className="button primary" disabled={preparingOffline || !online} onClick={() => void prepareOffline()}>
+                {preparingOffline ? r1.offlineDownloading : r1.offlineDownloadBtn}
+              </button>
+              <button type="button" className="button" disabled={preparingOffline} onClick={() => setSetupOpen(false)}>{t.cancel}</button>
+            </div>
           </dialog>}
-          {syncMessage && <p role="status">{syncMessage}</p>}
-          {pending.length > 0 && <>
-            <h3>{r1.savedCapturesTitle(pending.length)}</h3>
-            <ul>{pending.map(item => <li key={item.id}>
-              <strong>{item.form.screening_patient_id}</strong> · {item.issue ? r1.needsAttention : r1.pendingSync}
-              {item.issue && <><p>{lang === 'en' ? item.issue : r1.offlineCheckBeforeSync}</p>
-                <button type="button" className="button" disabled={submitting || syncBusy || !!editing}
-                  onClick={() => {
-                    setEditing(item); setForm(item.form); setCapture({...item.capture, confirmed: false});
-                    setLocationMatches([]); setSubmitError(''); setEyeError(undefined); setTab('new');
-                  }}>{r1.reviewCaptureBtn}</button>
-              </>}
-            </li>)}</ul>
-            <button type="button" className="button" disabled={!online || syncBusy} onClick={() => void syncPending()}>
-              {syncBusy ? r1.syncingBtn : r1.syncNowBtn}
-            </button>
-          </>}
+          {pending.length > 0 && <div className="offline-capture-queue" data-syncing={queueIsSyncing}>
+            <div className="offline-capture-toolbar">
+              <h3>{r1.savedCapturesTitle(pending.length)}</h3>
+              <button type="button" className="button primary offline-capture-sync"
+                disabled={!online || syncBusy || !hasSyncableCaptures} onClick={() => void syncPending()}>
+                <WorkspaceIcon name="sync" />
+                {queueIsSyncing ? r1.syncingBtn : r1.syncNowBtn}
+              </button>
+            </div>
+            {queueIsSyncing && <div className="offline-capture-progress" aria-hidden="true" />}
+            <ul className="offline-capture-list" role="list" aria-busy={queueIsSyncing}>
+              {pending.map(item => <li key={item.id}>
+                <div className="offline-capture-row">
+                  <strong>{item.form.screening_patient_id}</strong>
+                  <span className="offline-capture-state" data-attention={Boolean(item.issue)}>
+                    {item.issue ? r1.needsAttention : r1.pendingSync}
+                  </span>
+                </div>
+                {item.issue && <div className="offline-capture-review">
+                  <p>{lang === 'en' ? item.issue : r1.offlineCheckBeforeSync}</p>
+                  <button type="button" className="button" disabled={submitting || syncBusy || !!editing}
+                    onClick={() => {
+                      setEditing(item); setForm(item.form); setCapture({...item.capture, confirmed: false});
+                      setLocationMatches([]); setSubmitError(''); setEyeError(undefined); setTab('new');
+                    }}>{r1.reviewCaptureBtn}</button>
+                </div>}
+              </li>)}
+            </ul>
+          </div>}
+          <div role="status">
+            {queueIsSyncing ? <span className="sr-only">{r1.syncingBtn}</span>
+              : syncMessage && <p className="offline-capture-message">{syncMessage}</p>}
+          </div>
         </section>}
 
         {isProfile ? (
@@ -484,7 +544,8 @@ export default function HealthWorker() {
             )}
 
             {/* ── New Screening Form ── */}
-            {tab === 'new' && (
+            {tab === 'new' && !draftReady && <LogoLoader label="Restoring screening draft…" />}
+            {tab === 'new' && draftReady && (
               <div className="dash-section">
                 <div className="dash-section-header">
                   <div>
@@ -711,6 +772,7 @@ export default function HealthWorker() {
                     </label>
 
                     {submitError && <p className="dash-error" role="alert">{submitError}</p>}
+                    <p className="dash-note" role="status">{draftMessage(draftStatus, Boolean(snapshot && savedDraft?.data), savedDraft?.error)}</p>
                     <small id="capture-confirmation-note" className="dash-note">{t.captureConfirmationNote}</small>
 
                     <div className="form-actions">
@@ -730,7 +792,7 @@ export default function HealthWorker() {
                         {r1.saveForSyncBtn}
                       </button>}
                       {editing && <button type="button" className="button" onClick={() => {
-                        setEditing(null); setForm(emptyIntake); setCapture(emptyCapture()); setSubmissionId('');
+                        setEditing(undefined); setForm(emptyIntake); setCapture(emptyCapture()); setSubmissionId('');
                         setLocationMatches([]); setSubmitError(''); setEyeError(undefined);
                       }}>{r1.closeQueuedBtn}</button>}
                       <small className="dash-note">{r1.offlineSubmitNote}</small>

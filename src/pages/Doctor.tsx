@@ -29,7 +29,8 @@ export default function Doctor() {
   const [downloadingReport, setDownloadingReport] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [selectedCase, setSelectedCase] = useState<Case | null>(null);
-  const [reviewMode, setReviewMode] = useState(false);
+  const [reviewNotice, setReviewNotice] = useState('');
+  const reviewMode = new URLSearchParams(location.search).get('review') === '1';
 
   const [transferCase, setTransferCase] = useState<Case | null>(null);
   const [forwardAlert, setForwardAlert] = useState('');
@@ -130,27 +131,30 @@ export default function Doctor() {
     try {
       const c = await api.doc.caseDetail(id);
       setSelectedCase(c);
-      setReviewMode(false);
     } catch (err) { setLoadError(err instanceof Error ? err.message : 'Could not open case'); }
     finally { setOpeningCase(false); }
   };
 
-  const openCase = (id: string) => navigate(`/doctor?case=${encodeURIComponent(id)}`);
+  const casePath = (id: string) => `/doctor?case=${encodeURIComponent(id)}`;
+  const openCase = (id: string) => navigate(casePath(id));
+  const closeReview = () => {
+    if (selectedCase) navigate(casePath(selectedCase.id), {replace: true});
+  };
 
   useEffect(() => {
     if (isProfile || isAdherence) return;
     const caseId = new URLSearchParams(location.search).get('case');
     if (!caseId) {
       setSelectedCase(null);
-      setReviewMode(false);
       return;
     }
     if (selectedCase?.id !== caseId) loadCase(caseId);
   }, [isProfile, isAdherence, location.search]);
 
-  const handleReviewed = (updated: Case) => {
+  const handleReviewed = (updated: Case, message = '') => {
     setSelectedCase(updated);
-    setReviewMode(false);
+    setReviewNotice(message);
+    navigate(casePath(updated.id), {replace: true});
     refresh();
   };
 
@@ -239,16 +243,19 @@ export default function Doctor() {
         </div>}
       </main>
 
+      {reviewNotice && <p className="dash-note" role="status">{reviewNotice}</p>}
       {/* Case detail / review modal */}
       {!isProfile && !isAdherence && selectedCase && !reviewMode && !transferCase && (
         <CaseResultCard
+          key={selectedCase.id}
           c={selectedCase}
           role="doctor"
+          onCaseUpdated={setSelectedCase}
           onClose={() => navigate('/doctor', { replace: true })}
           photoUrl={api.doc.imageUrl(selectedCase.id, 'photo')}
           heatmapUrl={api.doc.imageUrl(selectedCase.id, 'heatmap')}
           originalPhotoUrl={selectedCase.image_enhanced ? api.doc.imageUrl(selectedCase.id, 'original_photo') : undefined}
-          onReview={() => setReviewMode(true)}
+          onReview={() => navigate(`${casePath(selectedCase.id)}&review=1`, {replace: true})}
           onPdf={() => downloadPdf(selectedCase.id)}
           onTransfer={selectedCase.status === 'Pending' ? () => setTransferCase(selectedCase) : undefined}
           onCancelTransfer={
@@ -262,12 +269,13 @@ export default function Doctor() {
           }
         />
       )}
-      {!isProfile && !isAdherence && selectedCase && reviewMode && !transferCase && (
+      {!isProfile && !isAdherence && user && selectedCase && reviewMode && !transferCase && (
         <DoctorReviewPanel
           c={selectedCase}
-          onClose={() => setReviewMode(false)}
+          owner={user.id}
+          onClose={closeReview}
           onDone={handleReviewed}
-          onTransfer={() => { setReviewMode(false); setTransferCase(selectedCase); }}
+          onTransfer={() => { closeReview(); setTransferCase(selectedCase); }}
           onCancelTransfer={
             selectedCase.open_transfer_request?.status === 'pending'
               ? async () => {

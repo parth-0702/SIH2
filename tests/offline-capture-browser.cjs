@@ -96,6 +96,8 @@ async function main() {
       speechSynthesis.speak = alert => window.spokenAlerts.push({lang: alert.lang, text: alert.text});
     });
     const uploads = [];
+    let finishRetry;
+    const retryResponse = new Promise(resolve => { finishRetry = resolve; });
     await context.route('**/api/**', async route => {
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith('/me')) {
@@ -107,6 +109,7 @@ async function main() {
       if (path.endsWith('/submit')) {
         uploads.push(route.request().postDataBuffer().toString('latin1'));
         if (uploads.length === 1) return route.fulfill({status: 503, json: {error: 'Temporarily unavailable'}});
+        await retryResponse;
         return route.fulfill({json: {id: 'synced-case'}});
       }
       return route.fulfill({json: []});
@@ -200,8 +203,21 @@ async function main() {
     await file.setInputFiles('docs/audit-assets/non_referable-original.png');
     await page.getByText(/Passes on-device focus/).waitFor();
     await page.getByLabel(/I confirm the patient/).check();
+    await page.getByText('Draft saved on this device.', {exact: true}).waitFor();
+    await page.reload({waitUntil: 'domcontentloaded'});
+    await page.getByText('Draft restored.', {exact: true}).waitFor();
+    assert.equal(await page.getByLabel('Patient Name').inputValue(), 'Demo Patient');
+    assert.equal(await page.getByLabel('Age *', {exact: true}).inputValue(), '55');
+    assert.equal(await page.getByLabel('Eyes captured').inputValue(), 'right');
+    assert.ok(await page.getByLabel(/I confirm the patient/).isChecked());
+    await page.getByText(/Passes on-device focus/).waitFor();
     await page.getByRole('button', {name: 'Save for sync'}).click();
     await page.getByText('Pending sync', {exact: false}).waitFor();
+    await page.reload({waitUntil: 'domcontentloaded'});
+    await page.getByRole('heading', {name: 'New screening'}).waitFor();
+    assert.equal(await page.getByLabel('Patient Name').inputValue(), '');
+    const syncButton = page.getByRole('button', {name: 'Sync now'});
+    assert.ok(await syncButton.isDisabled());
     assert.equal(uploads.length, 0);
     const saved = await readOfflineStorage(page);
     assert.deepEqual(saved.fields, ['createdAt', 'id', 'nonce', 'owner', 'payload', 'photos', 'version']);
@@ -220,8 +236,20 @@ async function main() {
     assert.notDeepEqual(migrated.ciphertext, saved.ciphertext);
     await context.setOffline(false);
     await page.getByText('Upload will retry when the server is reachable.').waitFor();
-    await page.getByRole('button', {name: 'Sync now'}).click();
+    await page.emulateMedia({reducedMotion: 'no-preference'});
+    try {
+      await syncButton.click();
+      const syncingButton = page.getByRole('button', {name: 'Syncing…'});
+      await syncingButton.waitFor();
+      assert.ok(await syncingButton.isDisabled());
+      assert.equal(await syncingButton.locator('svg').evaluate(icon => getComputedStyle(icon).animationName), 'offline-capture-spin');
+      await page.emulateMedia({reducedMotion: 'reduce'});
+      assert.equal(await syncingButton.locator('svg').evaluate(icon => getComputedStyle(icon).animationName), 'none');
+    } finally {
+      finishRetry();
+    }
     await page.getByText('1 capture synced.', {exact: true}).waitFor();
+    assert.equal(await page.locator('.offline-capture-progress').count(), 0);
     assert.equal(await page.getByText('Pending sync', {exact: false}).count(), 0);
     assert.equal(uploads.length, 2);
     assert.equal(await readOfflineStorage(page), null);

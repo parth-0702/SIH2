@@ -6,7 +6,7 @@ import { LogoLoader } from './LogoLoader';
 import { Link } from 'react-router-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import './case-detail.css';
-import { api, downloadAuthenticatedBlob, BASE, type Case } from '../api';
+import { api, downloadAuthenticatedBlob, BASE, type Case, type CaseAppointment } from '../api';
 import { GRADE_COLORS, formatDate, urgencyBadge, confLabel } from '../dash-utils';
 import { useI18n } from '../i18n/I18nContext';
 import { SavedCarePlan } from './SavedCarePlan';
@@ -83,6 +83,12 @@ export default function CaseResultCard({
   const [emailBusy, setEmailBusy] = useState(false);
   const [emailError, setEmailError] = useState('');
   const [referralError, setReferralError] = useState(false);
+  const [appointmentDraft, setAppointmentDraft] = useState<CaseAppointment | null>(null);
+  const [appointmentSaving, setAppointmentSaving] = useState(false);
+  const [appointmentError, setAppointmentError] = useState('');
+  const legacyDate = record.care_plan?.plan.follow_up_date;
+  const appointment = record.next_appointment ??
+    (typeof legacyDate === 'string' && legacyDate ? {date: legacyDate, notes: ''} : null);
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [showWalkthrough, setShowWalkthrough] = useState(false);
   const [hasWalkthrough, setHasWalkthrough] = useState(false);
@@ -546,8 +552,69 @@ export default function CaseResultCard({
               </div>
             )}
 
+            {role === 'doctor' && appointment && (
+              <section className="case-appointment" aria-label="Next appointment">
+                <strong>Next appointment</strong>
+                <time dateTime={appointment.date}>{new Date(`${appointment.date}T00:00:00`).toLocaleDateString(undefined, {dateStyle: 'long'})}</time>
+                {appointment.notes && <p>{appointment.notes}</p>}
+              </section>
+            )}
+            {role === 'doctor' && onCaseUpdated && appointmentDraft && (
+              <form className="case-appointment" id="case-appointment-editor" onSubmit={async event => {
+                event.preventDefault();
+                setAppointmentError('');
+                setAppointmentSaving(true);
+                try {
+                  const saved = await api.doc.saveAppointment(record.id, appointmentDraft);
+                  onCaseUpdated({...record, next_appointment: saved});
+                  setAppointmentDraft(null);
+                  requestAnimationFrame(() => document.getElementById('case-appointment-button')?.focus());
+                } catch (error) {
+                  setAppointmentError(error instanceof Error ? error.message : 'Could not save the appointment.');
+                } finally {
+                  setAppointmentSaving(false);
+                }
+              }}>
+                <h3>Next appointment</h3>
+                <label className="dash-label">Appointment date
+                  <input type="date" required value={appointmentDraft.date} disabled={appointmentSaving}
+                    onChange={event => setAppointmentDraft({...appointmentDraft, date: event.target.value})} />
+                </label>
+                <label className="dash-label">Appointment notes for the patient
+                  <textarea rows={3} maxLength={2000} value={appointmentDraft.notes} disabled={appointmentSaving}
+                    onChange={event => setAppointmentDraft({...appointmentDraft, notes: event.target.value})} />
+                </label>
+                <p className="dash-note">{record.status === 'Pending'
+                  ? 'The patient can see the appointment in the app after the case is reviewed.'
+                  : 'The date and notes appear in the patient app.'}</p>
+                {appointmentError && <p role="alert" className="dash-error">{appointmentError}</p>}
+                <div className="case-appointment-actions">
+                  <button type="button" className="button" disabled={appointmentSaving} onClick={() => {
+                    setAppointmentDraft(null);
+                    document.getElementById('case-appointment-button')?.focus();
+                  }}>Cancel</button>
+                  <button type="submit" className="button primary" disabled={appointmentSaving}>
+                    {appointmentSaving ? 'Saving…' : 'Save appointment'}
+                  </button>
+                </div>
+              </form>
+            )}
             {/* Actions */}
             <div className="modal-actions">
+              {role === 'doctor' && onCaseUpdated && (
+                <button type="button" className="button" id="case-appointment-button" aria-expanded={Boolean(appointmentDraft)}
+                  aria-controls={appointmentDraft ? 'case-appointment-editor' : undefined} onClick={() => {
+                    if (appointmentDraft) {
+                      document.querySelector<HTMLInputElement>('#case-appointment-editor input')?.focus();
+                      return;
+                    }
+                    setAppointmentError('');
+                    setAppointmentDraft(appointment ?? {date: '', notes: ''});
+                    requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#case-appointment-editor input')?.focus());
+                  }}>
+                  {appointment ? 'Edit next appointment' : 'Set next appointment'}
+                </button>
+              )}
               {onPdf && (
                 <button type="button" className="button" onClick={onPdf}>
                   {isHw ? t.downloadPdfBtn : 'Download PDF Report ↓'}
