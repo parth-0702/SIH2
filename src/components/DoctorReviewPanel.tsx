@@ -9,7 +9,7 @@ import { LogoLoader } from './LogoLoader';
 import { applyClinicalDraft, clinicalDraftFields, DRAFT_SECTIONS } from '../clinical-draft';
 import { DraftSources } from './DraftSources';
 import { ClinicalDraftDialog } from './ClinicalDraftDialog';
-import { ExerciseRecommendations } from './ExerciseRecommendations';
+import { ActivityChecks, ExerciseRecommendations } from './ExerciseRecommendations';
 import { ExerciseSuggestionsTable } from './ExerciseSuggestionsTable';
 import { clearanceForSelectedActivities, initialExerciseAssessment, toggleExercise } from '../exercise-context';
 import {
@@ -68,7 +68,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     if (side) setEyeGrades(prev => ({...prev, [side]: value === '' ? undefined : Number(value)}));
     else setSingleGrade(value === '' ? '' : Number(value));
     setApproved(false); setDraftStale(true); setExerciseDecisions({});
-    setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none'}));
+    setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none', step_goal: ''}));
   }
   const [note, setNote] = useState(c.doctor_note ?? '');
   const [referralNote, setReferralNote] = useState(c.referral_note ?? '');
@@ -79,7 +79,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
     approved_activities: '', step_goal: '',
     ...Object.fromEntries(Object.entries(c.care_plan?.plan ?? {}).filter(([key]) => key !== 'config').map(([key, value]) =>
       [key, Array.isArray(value) ? value.join(', ') : String(value ?? '')])) };
-    return {...initial, activity_clearance: clearanceForSelectedActivities(initial.activity_clearance, initial.approved_activities)};
+    return {...initial, activity_clearance: clearanceForSelectedActivities(initial.activity_clearance, initial.approved_activities) || 'none'};
   });
   const [additionalPlanOpen, setAdditionalPlanOpen] = useState(() =>
     ['follow_up_date', 'follow_up_interval', 'referral_instructions', 'prescription', 'medication_schedule']
@@ -104,6 +104,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
   const [treatmentTouched, setTreatmentTouched] = useState(false);
   const [literacyTouched, setLiteracyTouched] = useState(false);
   const [suggestions, setSuggestions] = useState<AiDraftResponse | null>(null);
+  const [localOnly, setLocalOnly] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [preview, setPreview] = useState<AiDraftResponse | null>(null);
   const [aiPreview, setAiPreview] = useState<AiDraftResponse | null>(null);
@@ -183,14 +184,14 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
       if (!signal.aborted) setGenerating(false);
     }
     if (guidelinesOnly || signal.aborted) return;
-    setAiStatus('AI personalization is running. You can use the local options now.');
+    setAiStatus('AI personalization is running. You can review the local draft now.');
     try {
       const ai = await api.doc.generateAiDraft(c.id, context, false, signal);
       if (signal.aborted) return;
       setAiPreview(ai);
-      setAiStatus('Personalized AI options are ready.');
+      setAiStatus('AI personalization is ready.');
     } catch {
-      if (!signal.aborted) setAiStatus('No verified AI draft is available. These local options remain available for review.');
+      if (!signal.aborted) setAiStatus('No verified AI draft is available. You can still edit this local draft.');
     }
   };
 
@@ -255,7 +256,7 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
       return;
     }
     if (plan.approved_activities.trim() && !['limited', 'approved'].includes(plan.activity_clearance)) {
-      setExerciseSelectionNotice('Choose Limited activity or Approved as specified before saving selected exercises.');
+      setExerciseSelectionNotice('Approve the selected activities, approve with limits, or clear the selection.');
       document.getElementById('review-activity-section')?.scrollIntoView({behavior: 'smooth', block: 'start'});
       return;
     }
@@ -518,26 +519,30 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
             </label>
           )}
 
-          <h3 className="review-step-title"><span>2</span> Write the care plan</h3>
+          <ActivityChecks assessment={exerciseAssessment} disabled={busy || generating}
+              onAssessment={value => {setExerciseAssessment(value); setApproved(false); setDraftStale(true);
+                setExerciseDecisions({});
+                setExerciseSelectionNotice('');
+                setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none', step_goal: ''}));}}
+          />
+          <h3 className="review-step-title"><span>2</span> Food and daily care</h3>
           <fieldset className="action-fieldset">
             <legend>Care plan for this patient</legend>
             <div className="care-options" aria-label="Care-plan draft options">
-              <strong>Need a starting point?</strong>
-              <p>Start with local guidance while AI prepares a personalized version.</p>
-              <button type="button" className="button primary" disabled={generating || busy} onClick={() => generateDraft()}>
-                {generating ? 'Loading guidelines...' : 'Generate draft'}
+              <p>Review one draft, edit it, then approve it for the patient.</p>
+              <button type="button" className="button primary" disabled={generating || busy} onClick={() => generateDraft(localOnly)}>
+                {generating ? 'Preparing your draft…' : 'Generate draft'}
               </button>
-              <button type="button" className="button" disabled={generating || busy} onClick={() => generateDraft(true)}>
-                Use local guidelines without AI
-              </button>
+              <label className="care-plan-approval"><input type="checkbox" checked={localOnly} disabled={busy || generating}
+                onChange={event => setLocalOnly(event.target.checked)} /> Use local guidelines without AI</label>
               {draftError && <p className="dash-error" role="alert">{draftError}</p>}
-              {selectedOption && <p role="status">Applied {suggestions?.generation_mode === 'guideline_only' ? 'local guideline template' : 'AI draft'}: {suggestions?.options.find(option => option.id === selectedOption)?.title}. Review all populated fields before approval.</p>}
+              {selectedOption && !draftStale && <p role="status">Applied {suggestions?.generation_mode === 'guideline_only' ? 'local guideline template' : 'AI draft'}: {suggestions?.options.find(option => option.id === selectedOption)?.title}. Review all populated fields before approval.</p>}
               {selectedOption && draftStale && <p className="dash-error">Patient details, grade or clinical assessment changed. Generate and apply a new draft.</p>}
               {selectedOption && <button type="button" className="button" onClick={() => {setSelectedOption(''); setSelectedDraftId(''); setApproved(false);}}>Continue as a doctor-authored plan</button>}
             </div>
             <details className="review-collapsible" open={carePlanFieldsOpen}
               onToggle={e => setCarePlanFieldsOpen((e.target as HTMLDetailsElement).open)}>
-              <summary>Edit care-plan sections <small>{selectedOption ? 'Review the five draft answers before approval' : 'Choose a draft or enter your own answers'}</small></summary>
+              <summary>Edit care-plan sections <small>{selectedOption ? 'Check each answer before approval' : 'Write your own plan or use the draft above'}</small></summary>
               <div className="plan-edit-grid">{DRAFT_SECTIONS.map(([key, label]) => renderPlanField(key, label))}</div>
               {appliedOption && suggestions && !draftStale && <details className="plan-references">
                 <summary>Draft sources and doctor edits</summary>
@@ -556,45 +561,61 @@ export default function DoctorReviewPanel({ c, onClose, onDone, onTransfer, onCa
             </details>
           </fieldset>
 
-          <h3 className="review-step-title"><span>3</span> Decide whether activity is safe</h3>
+          <h3 className="review-step-title"><span>3</span> Exercise decision</h3>
           <fieldset className="action-fieldset" id="review-activity-section">
-            <legend>Exercise clearance</legend>
+            <legend>What can the patient do?</legend>
 
             {exerciseSelectionNotice && <p className="exercise-warning" role="status">{exerciseSelectionNotice}</p>}
             <ExerciseRecommendations caseId={c.id} grade={doctorGrade}
               assessment={exerciseAssessment} selected={plan.approved_activities} disabled={generating || busy}
-              onAssessment={value => {setExerciseAssessment(value); setApproved(false); setDraftStale(true);
-                setExerciseDecisions({});
-                setExerciseSelectionNotice('Clinical factors changed. Select activities again after reassessment.');
-                setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none'}));}}
+              onReviewChecks={() => {
+                const checks = document.querySelector<HTMLDetailsElement>('#activity-checks');
+                if (!checks) return;
+                checks.open = true;
+                checks.querySelector('summary')?.focus({preventScroll:true});
+                checks.scrollIntoView({block:'start'});
+              }}
               onSelect={(name, selected) => {setApproved(false); setTouched(current => new Set(current).add('approved_activities'));
                 setExerciseSelectionNotice('');
                 setPlan(current => {
                   const activities = toggleExercise(current.approved_activities, name, selected);
                   return {...current, approved_activities: activities,
-                    activity_clearance: clearanceForSelectedActivities(current.activity_clearance, activities)};
+                    activity_clearance: 'none', step_goal: activities ? current.step_goal : ''};
                 });}}
               onInvalidSelection={() => {setApproved(false);
                 setExerciseDecisions({});
                 setExerciseSelectionNotice('Previous activity choices were removed because the current assessment does not permit them.');
-                setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none'}));}} />
-            <p className="review-helper">Selected: <strong>{plan.approved_activities || 'None'}</strong></p>
-            <label className="dash-label">Activity clearance
-              <select aria-label="Activity clearance" value={plan.activity_clearance} onChange={e => { setApproved(false); setExerciseSelectionNotice(''); setPlan(p => ({ ...p, activity_clearance: e.target.value })); }}>
-                <option value="">Not assessed</option><option value="none">No exercise clearance</option>
-                <option value="limited" disabled={!plan.approved_activities.trim()}>Limited activity</option>
-                <option value="approved" disabled={!plan.approved_activities.trim()}>Approved as specified</option>
-              </select>
-            </label>
-            {!plan.approved_activities.trim() && <p className="review-helper">Select an eligible activity above to enable clearance.</p>}
+                setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none', step_goal: ''}));}} />
+            {plan.approved_activities.trim() && <div className="activity-decision">
+              <label className="dash-label">Selected: {plan.approved_activities}
+                <select aria-label="Activity clearance" value={plan.activity_clearance} onChange={event => {
+                  const decision = event.target.value;
+                  setApproved(false);
+                  setExerciseSelectionNotice('');
+                  if (decision === 'clear') {
+                    setExerciseDecisions({});
+                    setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none', step_goal: ''}));
+                  } else {
+                    setPlan(current => ({...current, activity_clearance: decision}));
+                  }
+                }}>
+                  <option value="none" disabled>How should the patient proceed?</option>
+                  <option value="approved">Approve the selected activities</option>
+                  <option value="limited">Approve with limits</option>
+                  <option value="clear">Clear selection and withhold exercise</option>
+                </select>
+              </label>
+              {plan.activity_clearance === 'limited' && <p>Record the limits in Activity restrictions in step 2.</p>}
+            </div>}
+            {((plan.approved_activities.trim() && plan.activity_clearance !== 'none') || plan.step_goal) && (
             <details className="review-collapsible">
               <summary>Set a step goal <small>Only after individual assessment</small></summary>
               {renderPlanField('step_goal', 'Patient-specific step goal')}
-            </details>
+            </details>)}
             {/* Only render when draft dialog is closed — native <dialog> was intercepting Override clicks. */}
             {!preview && suggestions?.exercise_suggestions ? (
               <details className="review-collapsible">
-                <summary>Review exercise policy suggestions <small>Optional, includes exclusions and overrides</small></summary>
+                <summary>Advanced safety review <small>Optional exclusions and overrides</small></summary>
                 <p className="review-helper">These decisions are recorded for review. Only activities selected in the patient-specific list above can reach the patient.</p>
               <ExerciseSuggestionsTable
                 block={suggestions.exercise_suggestions}

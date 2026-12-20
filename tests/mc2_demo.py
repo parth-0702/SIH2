@@ -75,7 +75,7 @@ def main():
             assert request["url"].startswith("/api/")
             auth = {"Authorization": request["auth"]}
             if request.get("body") is not None:
-                assert request["url"].endswith(("/generate-ai-draft?source=guidelines", "/exercise-options"))
+                assert request["url"].endswith(("/generate-ai-draft?plan=single&source=guidelines", "/exercise-options"))
                 with patch("care_rag._provider_generate", side_effect=AssertionError("Local only")):
                     result = client.post(request["url"], headers=auth, json=request["body"])
             else:

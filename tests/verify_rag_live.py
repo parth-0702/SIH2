@@ -27,7 +27,7 @@ def main():
         started = time.monotonic()
         print(name, "requesting Gemini draft...", flush=True)
         try:
-            draft = generate_care_plan_options(PROFILES[name], [])
+            draft = generate_care_plan_options(PROFILES[name], [], single=True)
         except Exception as exc:
             cause = exc.__cause__ or exc
             print(name, type(cause).__name__, "status", getattr(cause, "code", None),
@@ -43,15 +43,15 @@ def main():
             return 1
         if (draft["retrieval_engine"] != "chroma_minilm" or not draft["draft_only"]
                 or draft["generation_mode"] != "gemini_patient_specific"
-                or not 2 <= len(draft["options"]) <= 3):
-            raise SystemExit("Expected vector-backed Gemini drafts")
+                or len(draft["options"]) != 1):
+            raise SystemExit("Expected one vector-backed Gemini draft")
         for option in draft["options"]:
             sections = {source["section_id"] for source in option["sources"]}
             if ("kdigo-ckd" in sections) != (name == "kidney_review"):
                 raise SystemExit("Unexpected kidney evidence selection")
         if not draft.get("provider_model"):
             raise SystemExit("Missing provider model attribution")
-        print(name, draft["provider_model"], draft["retrieval_engine"], len(draft["options"]), "drafts",
+        print(name, draft["provider_model"], draft["retrieval_engine"], len(draft["options"]), "draft",
               f"in {time.monotonic() - started:.1f}s")
     return 0
 

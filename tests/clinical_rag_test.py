@@ -77,6 +77,29 @@ class ClinicalRagTest(unittest.TestCase):
             self.assertEqual(plan["approved_activities"], [])
             self.assertFalse(plan["follow_up_interval"] or plan["prescription"])
 
+    def test_single_plan_for_doctor_workflow(self):
+        for source in ("&source=guidelines", ""):
+            response = self.client.post(self.url + "?plan=single" + source, headers=self.doctor, json={"doctor_grade": 3})
+            self.assertEqual(response.status_code, 200)
+            options = response.json["options"]
+            self.assertEqual(len(options), 1)
+            self.assertEqual(options[0]["title"], "Daily care plan")
+            plan = options[0]["plan"]
+            self.assertTrue(plan["nutrition_guidance"] and plan["glucose_instructions"])
+            self.assertIn(STRAIN_RESTRICTION, plan["activity_restrictions"])
+            self.assertEqual(plan["activity_clearance"], "none")
+            self.assertEqual(plan["approved_activities"], [])
+        self.assertEqual(len(self.provider_mock.call_args.args[0]["eligible_options"]), 1)
+
+    def test_single_plan_fails_closed_on_unstructured_food_advice(self):
+        def unclear(payload):
+            result = provider_fixture(payload)
+            result["options"][0]["plan"]["nutrition_guidance"] = "Discuss individual dietary preferences with the patient at a future visit."
+            return result
+        self.provider_mock.side_effect = unclear
+        with self.assertRaises(PatientDraftUnavailable):
+            generate_care_plan_options(self.case, [], single=True)
+
     def test_food_choices_and_restrictions(self):
         for context in ({}, {"food_allergies": ["spinach"]}, {"renal_status": "specialist_review_needed"}):
             draft = generate_care_plan_options({**self.case, **context}, [], guidelines_only=True)

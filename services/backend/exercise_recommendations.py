@@ -82,7 +82,7 @@ def exercise_options(case, context=None):
             holds.append(message)
     warnings = []
     if grade is None or grade >= 2:
-        warnings.append("No heavy lifting, Valsalva strain, head-down inversions or high-impact activity under the conservative retinal safety policy.")
+        warnings.append("No heavy lifting, head-down positions or high-impact exercise. Do not hold your breath while straining.")
     if assessment["hypoglycemia_risk"] == "medication_related":
         warnings.append("Review insulin or other hypoglycemia-causing medicines and document an individualized glucose safety plan. No dose changes are suggested.")
     if assessment["foot_status"] == "neuropathy":

@@ -21,7 +21,7 @@ let browser;
     const url = new URL(route.request().url());
     if(url.origin!=='http://127.0.0.1:5189') return route.abort();
     if(url.pathname.startsWith('/api/')){
-      if(url.pathname.endsWith('/generate-ai-draft') && !url.search){
+      if(url.pathname.endsWith('/generate-ai-draft') && !url.searchParams.has('source')){
         aiCalls++;
         await new Promise(resolve => {failAI=resolve});
         return route.fulfill({status:503,json:{error:'Simulated timeout'}});
@@ -89,7 +89,7 @@ let browser;
     await generate.scrollIntoViewIfNeeded();
     const start = Date.now();
     await generate.click();
-    const use = page.getByRole('button',{name:'Use this draft'}).first();
+    const use = page.getByRole('button',{name:'Edit this plan'}).first();
     await use.waitFor({timeout:5000});
     console.log('Local options visible with AI still pending in',Date.now()-start,'ms');
     await page.getByText(/AI personalization is running/).waitFor();
@@ -99,7 +99,7 @@ let browser;
     const answers = page.locator('.clinical-draft-answers').first();
     const evidence = page.locator('.clinical-draft-evidence');
     if(await evidence.locator('a').first().isVisible()) throw Error('Evidence should start closed');
-    await page.getByRole('button',{name:'Food & sugar'}).click();
+    if(await page.locator('.clinical-draft-option').count() !== 1) throw Error('Expected one plan');
     await answers.getByText('Choose:',{exact:true}).waitFor();
     await answers.getByText('Limit:',{exact:true}).waitFor();
     if(await page.locator('.clinical-draft-dialog').evaluate(el=>el.scrollWidth>el.clientWidth+1)) throw Error('Draft overflow');
@@ -123,7 +123,8 @@ let browser;
       if(await field.inputValue()!==values[i]) throw Error('Draft mismatch in '+label);
     }
     console.log('All five preview answers match their editable fields');
-    await page.getByRole('button',{name:/Use local guidelines without AI/}).click();
+    await page.getByRole('checkbox',{name:/Use local guidelines without AI/}).check();
+    await generate.click();
     await use.waitFor();
     if(aiCalls!==1) throw Error('Local button contacted AI');
     console.log('Verified draft application after 503 and local-only generation');
