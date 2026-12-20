@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyClinicalDraft, clinicalDraftFields } from '../src/clinical-draft.ts';
+import { applyClinicalDraft, careContextPayload, careRequestError, clinicalDraftFields } from '../src/clinical-draft.ts';
+
+test('care requests omit metadata and empty exclusions but retain explicit restrictions', () => {
+  const context = {food_preferences: ['Dal'], food_allergies: ['Milk'], recent_vitals: {glucose_mg_dl: 104}};
+  assert.deepEqual(careContextPayload({...context, unexpected: 1, avoided_foods: []}), context);
+  const restricted = {...context, avoided_foods: ['Potatoes']};
+  assert.deepEqual(careContextPayload({...restricted, unexpected: 1}), restricted);
+  assert.match(careRequestError(new Error('HTTP 400: Invalid patient care context'), ''), /Restart the backend/);
+});
 import { initialExerciseAssessment, toggleExercise } from '../src/exercise-context.ts';
 
 test('a new draft preserves doctor orders and resets activity clearance', () => {

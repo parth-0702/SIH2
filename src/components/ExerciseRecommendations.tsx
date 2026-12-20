@@ -30,6 +30,13 @@ export function ExerciseRecommendations({caseId, grade, assessment, selected, di
   const available = data && !data.hold_reasons.length && !data.missing_information.length
     ? data.options.filter(option => option.selectable) : [];
   const missing = data?.missing_information ?? [];
+  const barriers = new Map<string, string[]>();
+  for (const option of data?.options ?? []) {
+    if (option.selectable) continue;
+    for (const reason of new Set(option.barriers)) {
+      if (!data?.hold_reasons.includes(reason)) barriers.set(reason, [...(barriers.get(reason) ?? []), option.title]);
+    }
+  }
   return <section className="exercise-recommendations" aria-label="Patient-specific exercise candidates">
     {loading && <p role="status">Updating exercise candidates…</p>}
     {error && <div role="alert"><p>{error}</p><button type="button" className="button" onClick={() => setRetry(value => value + 1)}>Retry exercise list</button></div>}
@@ -57,13 +64,12 @@ export function ExerciseRecommendations({caseId, grade, assessment, selected, di
           {option.barriers.map(reason => <p className="exercise-hold" key={reason}>{reason}</p>)}
         </details>}
       </article>)}</div>
-      {!missing.length && data.options.some(option => !option.selectable) && <details className="exercise-factors">
-        <summary>Why other activities are unavailable</summary>
-        <div className="exercise-candidate-grid">{data.options.filter(option => !option.selectable).map(option => <article key={option.id} className={`exercise-candidate ${option.status}`}>
-          <strong>{option.title}</strong>
-          <p>{option.status === 'withheld' ? 'Withheld by safety policy' : 'Assessment needed'}</p>
-          {option.barriers.map(reason => <p className="exercise-hold" key={reason}>{reason}</p>)}
-        </article>)}</div>
+      {!missing.length && barriers.size > 0 && <details className="exercise-factors">
+        <summary>Additional checks for specific activities</summary>
+        {Array.from(barriers, ([reason, titles]) => <div className="activity-barrier" key={reason}>
+          <strong>{titles.join(', ')}</strong>
+          <p>{reason}</p>
+        </div>)}
       </details>}
       <details className="exercise-factors"><summary>Safety rules and sources</summary>
         <p>Age {data.age ?? 'unknown'} · Eye safety grade {data.effective_grade ?? 'unknown'}</p>

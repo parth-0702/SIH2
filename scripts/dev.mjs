@@ -42,7 +42,7 @@ export async function devServices(defaults = [5002, 5001, 5174]) {
         command: 'services\\ml\\.venv\\Scripts\\python.exe -m uvicorn --app-dir services/ml app:app --host 127.0.0.1 --port ' + ml,
         env: { PORT: String(ml), ML_PORT: String(ml) } },
       { name: 'API', prefixColor: 'cyan', command: 'npm run backend',
-        env: { PORT: String(api), ML_SERVICE_URL: local(ml) } },
+        env: { PORT: String(api), ML_SERVICE_URL: local(ml), NETRA_DEV_RELOAD: '1' } },
       { name: 'Web', prefixColor: 'green', command: 'npm run web -- --port ' + web,
         // Keep browser requests same-origin and proxy them to this API instance.
         env: { VITE_API_BASE_URL: '', VITE_API_TARGET: local(api), NETRA_WAIT_FOR_API: '1' } },
@@ -60,6 +60,7 @@ export async function teamDemoServices(defaults) {
   const python = '.team\\.venv\\Scripts\\python.exe';
   ml.command = python + ' -m uvicorn --app-dir services/ml app:app --host 127.0.0.1 --port ' + ml.env.PORT;
   api.command = python + ' services/backend/app.py';
+  delete api.env.NETRA_DEV_RELOAD;
   api.env.PUBLIC_APP_URL = webUrl;
   api.env.CORS_ORIGINS = webUrl + ',' + webUrl.replace('127.0.0.1', 'localhost');
   web.command = 'node_modules\\.bin\\vite.cmd --host 127.0.0.1 --port ' + new URL(webUrl).port;

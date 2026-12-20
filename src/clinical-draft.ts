@@ -1,10 +1,31 @@
+import type { PatientCareContext } from './api';
+
+// Case responses may include metadata that the write endpoints reject.
+export function careContextPayload(context: PatientCareContext): PatientCareContext {
+  const payload: PatientCareContext = {};
+  for (const key of ['dietary_pattern', 'food_allergies', 'food_preferences', 'avoided_foods',
+    'current_medications', 'clinician_confirmed_diagnosis', 'recent_vitals'] as const) {
+    const value = context[key];
+    if (value == null || (key === 'avoided_foods' && Array.isArray(value) && !value.length)) continue;
+    Object.assign(payload, {[key]: value});
+  }
+  return payload;
+}
+
+export function careRequestError(err: unknown, fallback: string) {
+  const message = err instanceof Error ? err.message : fallback;
+  return message.includes('Invalid patient care context')
+    ? 'The server rejected the patient details. Restart the backend with the latest code, then try again. Keep the food restrictions in place.'
+    : message;
+}
+
 /** Only fields accepted by the existing doctor-authored plan API enter the form. */
 export const DRAFT_SECTIONS = [
-  ['nutrition_guidance', 'Nutrition guidance'],
-  ['activity_restrictions', 'Activity restrictions'],
-  ['glucose_instructions', 'Glucose monitoring instructions'],
-  ['precautions', 'Precautions'],
-  ['clinical_findings', 'Clinical findings'],
+  ['nutrition_guidance', 'What to eat and drink'],
+  ['activity_restrictions', 'Exercises to avoid'],
+  ['glucose_instructions', 'Checking your blood sugar'],
+  ['precautions', 'Before you start'],
+  ['clinical_findings', 'Your eye screening result'],
 ] as const;
 
 export function applyClinicalDraft<T extends Record<string, string>>(current: T, plan: Record<string, unknown>) {

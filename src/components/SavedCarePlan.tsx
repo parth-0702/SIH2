@@ -5,12 +5,12 @@ import { EXERCISE_FACTORS } from '../exercise-context';
 import { formatDate, GRADE_LABELS } from '../dash-utils';
 
 const PLAN_FIELDS = [
-  ['clinical_findings', 'Clinical findings'], ['follow_up_date', 'Follow-up date'],
+  ['clinical_findings', 'Your eye screening result'], ['follow_up_date', 'Follow-up date'],
   ['follow_up_interval', 'Follow-up interval'], ['referral_instructions', 'Referral instructions'],
   ['activity_clearance', 'Activity clearance'], ['approved_activities', 'Approved activities'],
-  ['activity_restrictions', 'Activity restrictions'], ['step_goal', 'Patient-specific step goal'],
-  ['glucose_instructions', 'Glucose monitoring instructions'], ['glucose_targets', 'Glucose targets'],
-  ['nutrition_guidance', 'Nutrition guidance'], ['precautions', 'Precautions'],
+  ['activity_restrictions', 'Exercises to avoid'], ['step_goal', 'Patient-specific step goal'],
+  ['glucose_instructions', 'Checking your blood sugar'], ['glucose_targets', 'Glucose targets'],
+  ['nutrition_guidance', 'What to eat and drink'], ['precautions', 'Before you start'],
   ['prescription', 'Entered prescription'], ['medication_schedule', 'Medication reminder schedule'],
 ] as const;
 

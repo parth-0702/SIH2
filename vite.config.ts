@@ -99,7 +99,9 @@ export default defineConfig(({ mode, command, isPreview }) => {
   const localDevelopment = command === 'serve' && localApi && !backendEnv.RENDER && !env.RENDER
     && !['production', 'prod'].includes((backendEnv.ENVIRONMENT || env.ENVIRONMENT || '').toLowerCase());
   const localDemo = localDevelopment && localMongo;
-  const localCredentials = localDemo ? loadEnv(mode, '.netra', 'DEMO_') : {};
+  const localCredentials = localDevelopment
+    ? { ...loadEnv(mode, '.netra/shared-demo', 'DEMO_'), ...loadEnv(mode, '.netra', 'DEMO_') }
+    : {};
   // Team-Demo disables dotenv in Python. Match its seeder even if a shared
   // development database has separately configured role credentials.
   const demoPassword = (key: string) => localDemo && env.PYTHON_DOTENV_DISABLED === '1'

@@ -1093,3 +1093,10 @@
 #review-activity-section .activity-decision { margin:12px 0; }
 #review-activity-section .review-collapsible + .review-collapsible { margin-top:10px; }
 #review-activity-section .activity-decision select { width:100%; min-width:0; }
+
+.patient-instructions.plan-edit-grid { grid-template-columns: 1fr; gap: 1rem; }
+.patient-instructions.plan-edit-grid textarea { field-sizing: content; min-height: 5rem; max-height: 24rem; }
+.clinical-workspace .clinical-draft-answers dt { text-transform: none; }
+.activity-barrier { padding: .75rem 0; border-top: 1px solid #dbe7e3; }
+.activity-barrier p { margin: .25rem 0 0; }
+.patient-instructions .field-help { display: block; color: #48625e; font-size: .875rem; font-weight: 400; line-height: 1.4; }

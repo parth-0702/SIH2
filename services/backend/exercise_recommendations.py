@@ -71,10 +71,10 @@ def exercise_options(case, context=None):
         holds.append("An individualized pediatric assessment is required; this adult catalog must not be used.")
     for key, value, message in (
         ("cardiovascular_status", "unstable", "Unstable cardiovascular status: defer exercise selection for clinical assessment."),
-        ("blood_pressure_status", "uncontrolled", "Uncontrolled blood pressure: defer selection until the clinician has assessed and managed it."),
-        ("renal_status", "specialist_review_needed", "Kidney status requires specialist review before selecting activities."),
+        ("blood_pressure_status", "uncontrolled", "Assess and manage uncontrolled blood pressure first."),
+        ("renal_status", "specialist_review_needed", "Kidney specialist review needed."),
         ("hypoglycemia_risk", "recent_severe", "Recent severe hypoglycemia requires assessment before selecting exercise."),
-        ("retinal_status", "active_symptoms", "Active visual symptoms require eye assessment before exercise selection."),
+        ("retinal_status", "active_symptoms", "Check current vision symptoms with an eye doctor."),
         ("retinal_status", "recent_procedure", "Recent retinal treatment requires procedure-specific ophthalmology advice."),
         ("foot_status", "active_ulcer", "An active foot ulcer requires a foot-care plan before activity selection."),
     ):
@@ -86,7 +86,7 @@ def exercise_options(case, context=None):
     if assessment["hypoglycemia_risk"] == "medication_related":
         warnings.append("Review insulin or other hypoglycemia-causing medicines and document an individualized glucose safety plan. No dose changes are suggested.")
     if assessment["foot_status"] == "neuropathy":
-        warnings.append("Neuropathy needs footwear, sensation and foot-loading assessment; foot-loading activities are withheld by this conservative catalog.")
+        warnings.append("Neuropathy: check footwear and foot sensation before weight-bearing activity.")
     if assessment["fall_risk"] == "high":
         warnings.append("High fall risk: prioritize supported seated movement and obtain an individualized supervised plan for standing or cycling.")
     options = []
@@ -100,7 +100,7 @@ def exercise_options(case, context=None):
         if assessment["fall_risk"] == "high" and item["id"] != "seated":
             barriers.append("High fall risk: this activity needs a separately assessed supervised plan.")
         if assessment["foot_status"] == "neuropathy" and item["foot_loading"]:
-            barriers.append("Foot-loading activity is withheld pending neuropathy-specific assessment.")
+            barriers.append("Check foot sensation and ability to bear weight first.")
         if valid_age and age >= 65:
             reasons.append("Age 65+: prioritize functional ability, support and fall prevention rather than intensity.")
         elif valid_age and age >= 18:
