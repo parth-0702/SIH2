@@ -103,6 +103,29 @@ def get_image_from_gridfs(
         grid_out.close()
 
 
+def open_gridfs_stream(
+    db: Database,
+    file_id: str,
+):
+    """
+    Open a GridFS file stream for chunked/byte-range delivery without loading
+    the entire file into memory. Caller must close the returned GridOut.
+    Returns (grid_out, filename, content_type) or None if not found.
+    """
+    fs = get_gridfs(db)
+    try:
+        oid = ObjectId(file_id)
+        if not fs.exists(oid):
+            return None
+        grid_out = fs.get(oid)
+        filename = grid_out.filename or "media.bin"
+        content_type = getattr(grid_out, "content_type", None) or "application/octet-stream"
+        return grid_out, filename, content_type
+    except Exception as e:
+        logger.warning("Error opening GridFS stream for file_id %s: %s", file_id, e)
+        return None
+
+
 def delete_image_from_gridfs(db: Database, file_id: str) -> bool:
     """Delete a single file from GridFS by file_id string."""
     fs = get_gridfs(db)

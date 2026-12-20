@@ -78,11 +78,27 @@ class WalkthroughApiTest(unittest.TestCase):
                 return None
             return self.blob_store.get(file_id)
 
+        class _FakeGridOut(io.BytesIO):
+            def __init__(self, data: bytes, fid: str, filename: str, content_type: str):
+                super().__init__(data)
+                self._id = fid
+                self.length = len(data)
+                self.filename = filename
+                self.content_type = content_type
+
+        def fake_open_stream(_db, file_id: str):
+            found = self.blob_store.get(file_id)
+            if not found:
+                return None
+            data, filename, content_type = found
+            return _FakeGridOut(data, file_id, filename, content_type), filename, content_type
+
         self.patches = [
             patch.object(walkthrough_api, "get_db", return_value=self.db),
             patch.object(auth, "get_db", return_value=self.db),
             patch.object(walkthrough_api, "save_image_to_gridfs", side_effect=fake_save),
             patch.object(walkthrough_api, "get_image_from_gridfs", side_effect=fake_get),
+            patch.object(walkthrough_api, "open_gridfs_stream", side_effect=fake_open_stream),
         ]
         for p in self.patches:
             p.start()
@@ -241,6 +257,62 @@ class WalkthroughApiTest(unittest.TestCase):
             for url in (patient["video_url"], patient["doctor_photo_url"]):
                 self.assertEqual(self.http.get(url, headers=self.pat2).status_code, 404)
 
+    def test_both_eyes_saved_separately_and_photo_mode_skips_did(self) -> None:
+        # Save Right eye (Audio + Camera)
+        r_resp = self.http.post(
+            "/api/doc/cases/case-reviewed/walkthrough",
+            headers=self.doc1,
+            data={
+                "audio": (io.BytesIO(b"RIFFright"), "right.wav", "audio/wav"),
+                "video": (io.BytesIO(b"\x00\x00\x00\x18ftypmp42right"), "right.mp4", "video/mp4"),
+                "capture_mode": "camera",
+                "timeline": json.dumps({"eye": "right", "duration_ms": 4000, "events": [], "summary_note": "Right eye note"}),
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(r_resp.status_code, 201)
+        right_wt = r_resp.get_json()
+
+        # Upload doctor photo with consent and set D-ID key — Audio + Photo MUST still skip D-ID
+        self.http.post(
+            "/api/doc/profile/photo",
+            headers=self.doc1,
+            data={"photo": (io.BytesIO(_make_png_bytes()), "dr.png", "image/png"), "lipsync_consent": "true"},
+            content_type="multipart/form-data",
+        )
+        with patch.dict(os.environ, {"D_ID_API_KEY": "secret-unused"}, clear=False):
+            l_resp = self.http.post(
+                "/api/doc/cases/case-reviewed/walkthrough",
+                headers=self.doc1,
+                data={
+                    "audio": (io.BytesIO(b"RIFFleft"), "left.wav", "audio/wav"),
+                    "capture_mode": "photo",
+                    "timeline": json.dumps({"eye": "left", "duration_ms": 6000, "events": [], "summary_note": "Left eye note"}),
+                },
+                content_type="multipart/form-data",
+            )
+        self.assertEqual(l_resp.status_code, 201)
+        left_wt = l_resp.get_json()
+        self.assertEqual(left_wt["video_status"], "fallback")
+        self.assertFalse(left_wt["has_video"])
+
+        # Doctor gets both walkthroughs ordered right -> left
+        doc_res = self.http.get("/api/doc/cases/case-reviewed/walkthrough", headers=self.doc1).get_json()
+        self.assertEqual([w["eye"] for w in doc_res["walkthroughs"]], ["right", "left"])
+
+        # Patient gets both walkthroughs and each eye's media resolves independently
+        pat_res = self.http.get("/api/v1/patient/cases/case-reviewed/walkthrough", headers=self.pat1).get_json()
+        self.assertEqual([w["eye"] for w in pat_res["walkthroughs"]], ["right", "left"])
+        self.assertEqual(pat_res["walkthroughs"][0]["id"], right_wt["id"])
+        self.assertEqual(pat_res["walkthroughs"][1]["id"], left_wt["id"])
+        self.assertEqual(self.http.get(pat_res["walkthroughs"][0]["video_url"], headers=self.pat1).data, b"\x00\x00\x00\x18ftypmp42right")
+        self.assertEqual(self.http.get(pat_res["walkthroughs"][1]["audio_url"], headers=self.pat1).data, b"RIFFleft")
+
+        # Deleting only left eye keeps right eye intact
+        self.assertEqual(self.http.delete("/api/doc/cases/case-reviewed/walkthrough?eye=left", headers=self.doc1).status_code, 200)
+        after = self.http.get("/api/v1/patient/cases/case-reviewed/walkthrough", headers=self.pat1).get_json()
+        self.assertEqual([w["eye"] for w in after["walkthroughs"]], ["right"])
+
     def test_invalid_timeline_rejected(self) -> None:
         resp = self.http.post(
             "/api/doc/cases/case-reviewed/walkthrough",
@@ -252,6 +324,52 @@ class WalkthroughApiTest(unittest.TestCase):
             content_type="multipart/form-data",
         )
         self.assertEqual(resp.status_code, 400)
+
+    def test_gridfs_range_streaming_suffix_open_head_and_416(self) -> None:
+        payload = bytes(range(256)) * 600  # 153,600 bytes (> 2 range chunks)
+        resp = self.http.post(
+            "/api/doc/cases/case-reviewed/walkthrough",
+            headers=self.doc1,
+            data={
+                "audio": (io.BytesIO(b"RIFFfakewav"), "note.wav", "audio/wav"),
+                "video": (io.BytesIO(payload), "cam.mp4", "video/mp4"),
+                "timeline": json.dumps({"eye": "primary", "duration_ms": 5000, "events": []}),
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(resp.status_code, 201)
+        patient = self.http.get("/api/v1/patient/cases/case-reviewed/walkthrough", headers=self.pat1).get_json()["walkthrough"]
+        video_url = patient["video_url"]
+
+        # Full multi-chunk stream
+        full = self.http.get(video_url, headers=self.pat1)
+        self.assertEqual(full.status_code, 200)
+        self.assertEqual(full.headers.get("Accept-Ranges"), "bytes")
+        self.assertEqual(full.headers.get("Content-Length"), str(len(payload)))
+        self.assertEqual(full.data, payload)
+        self.assertTrue(full.headers.get("ETag"))
+
+        # Suffix range (bytes=-100)
+        suffix = self.http.get(video_url, headers={**self.pat1, "Range": "bytes=-100"})
+        self.assertEqual(suffix.status_code, 206)
+        self.assertEqual(suffix.headers.get("Content-Range"), f"bytes {len(payload) - 100}-{len(payload) - 1}/{len(payload)}")
+        self.assertEqual(suffix.data, payload[-100:])
+
+        # Open-ended range (bytes=70000-)
+        open_end = self.http.get(video_url, headers={**self.pat1, "Range": "bytes=70000-"})
+        self.assertEqual(open_end.status_code, 206)
+        self.assertEqual(open_end.data, payload[70000:])
+
+        # Out-of-bounds range -> 416
+        oob = self.http.get(video_url, headers={**self.pat1, "Range": f"bytes={len(payload) + 10}-"})
+        self.assertEqual(oob.status_code, 416)
+        self.assertEqual(oob.headers.get("Content-Range"), f"bytes */{len(payload)}")
+
+        # HEAD returns headers without body
+        head = self.http.head(video_url, headers=self.pat1)
+        self.assertEqual(head.status_code, 200)
+        self.assertEqual(head.headers.get("Content-Length"), str(len(payload)))
+        self.assertEqual(head.data, b"")
 
     def test_portrait_preview_and_published_voice_follow_speech_and_silence(self):
         self.http.post("/api/doc/profile/photo", headers=self.doc1, data={

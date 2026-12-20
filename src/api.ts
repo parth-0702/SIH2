@@ -651,8 +651,10 @@ export const api = {
     uploadPhoto: (form: FormData) => reqForm<DoctorPhotoMeta>("/doc/profile/photo", form),
     deletePhoto: () => req<{ ok: boolean; has_photo: boolean; lipsync_consent: boolean }>("/doc/profile/photo", { method: "DELETE" }),
     photoUrl: () => `${BASE}/doc/profile/photo`,
-    walkthrough: (caseId: string) =>
-      req<{ walkthrough: WalkthroughRecord | null; lipsync_configured: boolean }>(`/doc/cases/${encodeURIComponent(caseId)}/walkthrough`),
+    walkthrough: (caseId: string, eye?: 'right' | 'left' | 'primary') =>
+      req<{ walkthrough: WalkthroughRecord | null; walkthroughs?: WalkthroughRecord[]; lipsync_configured: boolean }>(
+        `/doc/cases/${encodeURIComponent(caseId)}/walkthrough${eye ? `?eye=${encodeURIComponent(eye)}` : ''}`,
+      ),
     saveWalkthrough: (caseId: string, form: FormData) =>
       reqForm<WalkthroughRecord>(`/doc/cases/${encodeURIComponent(caseId)}/walkthrough`, form),
     previewPortrait: (caseId: string, form: FormData) =>
@@ -662,8 +664,11 @@ export const api = {
       reqForm<{ok: boolean}>(`/doc/cases/${encodeURIComponent(caseId)}/walkthrough/photo-animation`, form),
     retryWalkthroughLipsync: (caseId: string) =>
       req<WalkthroughRecord>(`/doc/cases/${encodeURIComponent(caseId)}/walkthrough/retry-lipsync`, { method: "POST", body: "{}" }),
-    deleteWalkthrough: (caseId: string) =>
-      req<{ ok: boolean }>(`/doc/cases/${encodeURIComponent(caseId)}/walkthrough`, { method: "DELETE" }),
+    deleteWalkthrough: (caseId: string, eye?: 'right' | 'left' | 'primary') =>
+      req<{ ok: boolean }>(
+        `/doc/cases/${encodeURIComponent(caseId)}/walkthrough${eye ? `?eye=${encodeURIComponent(eye)}` : ''}`,
+        { method: "DELETE" },
+      ),
   },
 
   simulate: () => req<SimulationResult>("/simulate", { method: "POST" }),

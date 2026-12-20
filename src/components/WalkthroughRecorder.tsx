@@ -64,8 +64,8 @@ function normalizeMime(raw: string, fallback: string): string {
 /**
  * Decode recorded audio, downmix all channels to mono, apply an 80 Hz rumble
  * high-pass filter + gentle speech compressor + safe peak normalization, and
- * encode a seekable 16 kHz 16-bit PCM WAV so playback seeking, gesture timing,
- * and D-ID lip-sync all align to the exact audio duration.
+ * encode a seekable 16 kHz 16-bit PCM WAV so playback seeking and gesture
+ * timing align to the exact audio duration.
  */
 async function enhanceAndEncodeWav(recording: Blob): Promise<{ blob: Blob; durationMs: number }> {
   const targetRate = 16000;
@@ -174,12 +174,13 @@ export function WalkthroughRecorder({
       : availableEyes[0] ?? 'primary',
   );
   const [loading, setLoading] = useState(true);
-  const [existing, setExisting] = useState<WalkthroughRecord | null>(null);
+  const [savedByEye, setSavedByEye] = useState<Partial<Record<'right' | 'left' | 'primary', WalkthroughRecord>>>({});
+  const existing = savedByEye[eye] ?? null;
   const [photoMeta, setPhotoMeta] = useState<DoctorPhotoMeta | null>(null);
-  const [lipsyncConfigured, setLipsyncConfigured] = useState(false);
 
   const [mode, setMode] = useState<'record' | 'preview' | 'saved'>('record');
-  const [useCamera, setUseCamera] = useState(false);
+  const [captureMode, setCaptureMode] = useState<'camera' | 'photo'>('camera');
+  const [cameraReady, setCameraReady] = useState(false);
   const [recording, setRecording] = useState(false);
   const [paused, setPaused] = useState(false);
   const [processingAudio, setProcessingAudio] = useState(false);
@@ -199,9 +200,6 @@ export function WalkthroughRecorder({
   const [videoBlob, setVideoBlob] = useState<Blob | null>(null);
   const [localAudioUrl, setLocalAudioUrl] = useState('');
   const [localVideoUrl, setLocalVideoUrl] = useState('');
-  const [animated, setAnimated] = useState(false);
-  const [mouth, setMouth] = useState<{x: number; y: number} | null>(null);
-  const [lipWidth, setLipWidth] = useState(0.18);
   const [retinaBlobUrl, setRetinaBlobUrl] = useState('');
   const [doctorPhotoBlobUrl, setDoctorPhotoBlobUrl] = useState('');
 
@@ -230,7 +228,6 @@ export function WalkthroughRecorder({
   const isPausedRef = useRef(false);
   const localAudioUrlRef = useRef('');
   const localVideoUrlRef = useRef('');
-  const isCameraCaptureRef = useRef(false);
   const mountedRef = useRef(true);
 
   const retinaApiUrl = useMemo(() => {
@@ -245,7 +242,6 @@ export function WalkthroughRecorder({
   }, []);
 
   const revokeLocalMedia = useCallback(() => {
-    setAnimated(false);
     if (localAudioUrlRef.current) {
       URL.revokeObjectURL(localAudioUrlRef.current);
       localAudioUrlRef.current = '';
@@ -282,6 +278,7 @@ export function WalkthroughRecorder({
     setLevel(0);
     setClipping(false);
     setQuietWarning(false);
+    setCameraReady(false);
   }, []);
 
   useEffect(() => {
@@ -296,15 +293,145 @@ export function WalkthroughRecorder({
     };
   }, [stopTracksAndMeter, revokeLocalMedia]);
 
-  // Attach live camera stream to corner preview element whenever active
+  const startLivePreview = useCallback(async (withVideo = true): Promise<MediaStream | null> => {
+    const existingStream = streamRef.current;
+    const hasLiveVideo = Boolean(existingStream?.getVideoTracks().some(t => t.readyState === 'live'));
+    const hasLiveAudio = Boolean(existingStream?.getAudioTracks().some(t => t.readyState === 'live'));
+    if (existingStream && hasLiveAudio && hasLiveVideo === withVideo) {
+      if (withVideo && liveVideoRef.current && liveVideoRef.current.srcObject !== existingStream) {
+        liveVideoRef.current.srcObject = existingStream;
+        void liveVideoRef.current.play().catch(() => {});
+      }
+      setCameraReady(withVideo);
+      return existingStream;
+    }
+    if (existingStream) {
+      stopTracksAndMeter();
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setError('Recording is not supported in this browser. Try Chrome, Edge, or Safari.');
+      return null;
+    }
+    try {
+      const audioConstraints: MediaTrackConstraints = {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1,
+        sampleRate: { ideal: 48000 },
+      };
+      const stream = await navigator.mediaDevices.getUserMedia(
+        withVideo
+          ? {
+              audio: audioConstraints,
+              video: {
+                facingMode: 'user',
+                width: { ideal: 480 },
+                height: { ideal: 480 },
+                frameRate: { ideal: 24, max: 24 },
+              },
+            }
+          : { audio: audioConstraints },
+      );
+      if (!mountedRef.current) {
+        stream.getTracks().forEach(t => t.stop());
+        return null;
+      }
+      if (withVideo) {
+        for (const track of stream.getVideoTracks()) {
+          if ('contentHint' in track) {
+            try { track.contentHint = 'motion'; } catch { /* ignore */ }
+          }
+        }
+      }
+      streamRef.current = stream;
+      setCameraReady(withVideo);
+      setError('');
+      if (withVideo && liveVideoRef.current) {
+        liveVideoRef.current.srcObject = stream;
+        void liveVideoRef.current.play().catch(() => {});
+      }
+      // RMS + peak time-domain voice meter with clipping and quiet-mic detection
+      if (!audioCtxRef.current) {
+        try {
+          const ctx = new AudioContext();
+          audioCtxRef.current = ctx;
+          const source = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 512;
+          source.connect(analyser);
+          const samples = new Uint8Array(analyser.fftSize);
+          const updateMeter = () => {
+            analyser.getByteTimeDomainData(samples);
+            let sumSq = 0;
+            let peak = 0;
+            for (let i = 0; i < samples.length; i++) {
+              const v = (samples[i] - 128) / 128;
+              sumSq += v * v;
+              const a = Math.abs(v);
+              if (a > peak) peak = a;
+            }
+            const rms = Math.sqrt(sumSq / samples.length);
+            const rawLevel = Math.min(100, Math.round(rms * 280));
+            smoothLevelRef.current = Math.max(rawLevel, smoothLevelRef.current * 0.82);
+            setLevel(Math.round(smoothLevelRef.current));
+
+            const nowMs = performance.now();
+            if (peak >= 0.96 && !isPausedRef.current) {
+              clipUntilRef.current = nowMs + 700;
+              setClipping(true);
+            } else if (nowMs > clipUntilRef.current) {
+              setClipping(false);
+            }
+
+            if (!isPausedRef.current && rms < 0.012) {
+              quietFramesRef.current += 1;
+              if (quietFramesRef.current === 180) setQuietWarning(true);
+            } else if (rms >= 0.025) {
+              quietFramesRef.current = 0;
+              setQuietWarning(false);
+            }
+            meterRafRef.current = requestAnimationFrame(updateMeter);
+          };
+          meterRafRef.current = requestAnimationFrame(updateMeter);
+        } catch {
+          // Continue even if AudioContext meter fails
+        }
+      }
+      return stream;
+    } catch {
+      stopTracksAndMeter();
+      setError(
+        withVideo
+          ? 'Camera and microphone permissions are required for Audio + Camera mode. You can switch to Audio + Photo.'
+          : 'Microphone permission is required for Audio + Photo mode.',
+      );
+      return null;
+    }
+  }, [stopTracksAndMeter]);
+
+  // Open live doctor camera automatically in Audio + Camera mode (or close it in Audio + Photo)
   useEffect(() => {
-    if (recording && useCamera && liveVideoRef.current && streamRef.current) {
+    if (loading || mode !== 'record') {
+      if (!recording) stopTracksAndMeter();
+      return;
+    }
+    if (captureMode === 'camera') {
+      void startLivePreview(true);
+    } else if (!recording) {
+      stopTracksAndMeter();
+    }
+  }, [loading, mode, captureMode, recording, startLivePreview, stopTracksAndMeter]);
+
+  // Ensure live stream stays attached to the corner video element
+  useEffect(() => {
+    if (captureMode === 'camera' && cameraReady && liveVideoRef.current && streamRef.current) {
       liveVideoRef.current.srcObject = streamRef.current;
       void liveVideoRef.current.play().catch(() => {});
     }
-  }, [recording, useCamera]);
+  }, [captureMode, cameraReady, recording, mode]);
 
-  // Load existing walkthrough + doctor photo status
+  // Load all existing walkthroughs (per eye) + doctor photo metadata
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -315,12 +442,15 @@ export function WalkthroughRecorder({
     ])
       .then(([wtRes, meta]) => {
         if (!active) return;
-        setLipsyncConfigured(wtRes.lipsync_configured);
         setPhotoMeta(meta);
-        if (wtRes.walkthrough) {
-          setExisting(wtRes.walkthrough);
-          setEye(wtRes.walkthrough.eye);
-          setSummaryNote(wtRes.walkthrough.summary_note || '');
+        const list = wtRes.walkthroughs ?? (wtRes.walkthrough ? [wtRes.walkthrough] : []);
+        const map: Partial<Record<'right' | 'left' | 'primary', WalkthroughRecord>> = {};
+        for (const item of list) map[item.eye] = item;
+        setSavedByEye(map);
+        const preferredEye = initialEye && map[initialEye] ? initialEye : list[0]?.eye;
+        if (preferredEye && map[preferredEye]) {
+          setEye(preferredEye);
+          setSummaryNote(map[preferredEye]!.summary_note || '');
           setMode('saved');
         } else {
           setMode('record');
@@ -349,7 +479,7 @@ export function WalkthroughRecorder({
     };
   }, [retinaApiUrl]);
 
-  // Fetch authenticated doctor photo for preview corner bubble
+  // Fetch authenticated doctor photo as fallback avatar when camera isn't ready
   useEffect(() => {
     if (!photoMeta?.has_photo) { setDoctorPhotoBlobUrl(''); return; }
     const ctrl = new AbortController();
@@ -362,24 +492,6 @@ export function WalkthroughRecorder({
       if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
   }, [photoMeta?.has_photo]);
-
-  // Poll backend while D-ID lip-sync video is rendering
-  useEffect(() => {
-    if (!existing || existing.video_status !== 'processing') return;
-    let active = true;
-    const id = window.setInterval(() => {
-      api.doc.walkthrough(caseRecord.id)
-        .then(res => {
-          if (active && res.walkthrough?.id === existing.id) {
-            if (res.walkthrough.video_status !== 'processing') setNotice('');
-            setExisting(res.walkthrough);
-            onSaved?.(res.walkthrough);
-          }
-        })
-        .catch(() => {});
-    }, 4000);
-    return () => { active = false; window.clearInterval(id); };
-  }, [existing, caseRecord.id, onSaved]);
 
   const stopRecording = useCallback(() => {
     isPausedRef.current = false;
@@ -447,96 +559,20 @@ export function WalkthroughRecorder({
   const startRecording = async () => {
     setError('');
     setNotice('');
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setError('Recording is not supported in this browser. Try Chrome, Edge, or Safari.');
-      return;
-    }
+    const withVideo = captureMode === 'camera';
+    const stream = await startLivePreview(withVideo);
+    if (!stream) return;
     try {
-      const audioConstraints: MediaTrackConstraints = {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-        channelCount: 1,
-        sampleRate: { ideal: 48000 },
-      };
-      const constraints: MediaStreamConstraints = useCamera
-        ? {
-            audio: audioConstraints,
-            video: {
-              facingMode: 'user',
-              width: { ideal: 480 },
-              height: { ideal: 480 },
-              frameRate: { ideal: 24, max: 30 },
-            },
-          }
-        : { audio: audioConstraints };
-
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
-      streamRef.current = stream;
-      const hasVideoTrack = stream.getVideoTracks().length > 0;
-      isCameraCaptureRef.current = hasVideoTrack;
-
-      if (hasVideoTrack && liveVideoRef.current) {
-        liveVideoRef.current.srcObject = stream;
-        void liveVideoRef.current.play().catch(() => {});
-      }
-
-      // RMS + peak time-domain voice meter with clipping and quiet-mic detection
-      try {
-        const ctx = new AudioContext();
-        audioCtxRef.current = ctx;
-        const source = ctx.createMediaStreamSource(stream);
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 512;
-        source.connect(analyser);
-        const samples = new Uint8Array(analyser.fftSize);
-        const updateMeter = () => {
-          analyser.getByteTimeDomainData(samples);
-          let sumSq = 0;
-          let peak = 0;
-          for (let i = 0; i < samples.length; i++) {
-            const v = (samples[i] - 128) / 128;
-            sumSq += v * v;
-            const a = Math.abs(v);
-            if (a > peak) peak = a;
-          }
-          const rms = Math.sqrt(sumSq / samples.length);
-          const rawLevel = Math.min(100, Math.round(rms * 280));
-          smoothLevelRef.current = Math.max(rawLevel, smoothLevelRef.current * 0.82);
-          setLevel(Math.round(smoothLevelRef.current));
-
-          const nowMs = performance.now();
-          if (peak >= 0.96 && !isPausedRef.current) {
-            clipUntilRef.current = nowMs + 700;
-            setClipping(true);
-          } else if (nowMs > clipUntilRef.current) {
-            setClipping(false);
-          }
-
-          if (!isPausedRef.current && rms < 0.012) {
-            quietFramesRef.current += 1;
-            if (quietFramesRef.current === 180) setQuietWarning(true);
-          } else if (rms >= 0.025) {
-            quietFramesRef.current = 0;
-            setQuietWarning(false);
-          }
-          meterRafRef.current = requestAnimationFrame(updateMeter);
-        };
-        meterRafRef.current = requestAnimationFrame(updateMeter);
-      } catch {
-        // Continue recording even if AudioContext meter fails
-      }
-
-      const mimeType = hasVideoTrack ? chooseVideoMimeType() : chooseAudioMimeType();
-      const recOptions: MediaRecorderOptions = hasVideoTrack
+      const mimeType = withVideo ? chooseVideoMimeType() : chooseAudioMimeType();
+      const recOptions: MediaRecorderOptions = withVideo
         ? {
             ...(mimeType ? { mimeType } : {}),
-            videoBitsPerSecond: 420_000,
-            audioBitsPerSecond: 128_000,
+            videoBitsPerSecond: 320_000,
+            audioBitsPerSecond: 96_000,
           }
         : {
             ...(mimeType ? { mimeType } : {}),
-            audioBitsPerSecond: 128_000,
+            audioBitsPerSecond: 96_000,
           };
 
       const recorder = new MediaRecorder(stream, recOptions);
@@ -567,12 +603,11 @@ export function WalkthroughRecorder({
       };
       recorder.onstop = () => {
         const measuredDuration = currentRecordingMs();
-        const fallbackMime = hasVideoTrack ? 'video/webm' : 'audio/webm';
-        const resolvedMime = normalizeMime(recorder.mimeType || mimeType, fallbackMime);
+        const resolvedMime = normalizeMime(recorder.mimeType || mimeType, withVideo ? 'video/webm' : 'audio/webm');
         const rawBlob = new Blob(chunksRef.current, { type: resolvedMime });
         if (rawBlob.size === 0) return;
 
-        if (hasVideoTrack) {
+        if (withVideo) {
           const vUrl = URL.createObjectURL(rawBlob);
           localVideoUrlRef.current = vUrl;
           setVideoBlob(rawBlob);
@@ -605,7 +640,8 @@ export function WalkthroughRecorder({
           });
       };
 
-      recorder.start(250);
+      // Use 1 s timeslices for cleaner container clusters and smoother seeking.
+      recorder.start(1000);
       setRecording(true);
       timerRef.current = window.setInterval(() => {
         if (isPausedRef.current) return;
@@ -618,11 +654,7 @@ export function WalkthroughRecorder({
       }, 200);
     } catch {
       stopTracksAndMeter();
-      setError(
-        useCamera
-          ? 'Camera and microphone permissions are required for Camera + Voice mode. You can switch to Voice only.'
-          : 'Microphone permission is required to record a walkthrough.',
-      );
+      setError('Could not start recording. Please allow camera and microphone access and try again.');
     }
   };
 
@@ -736,53 +768,6 @@ export function WalkthroughRecorder({
     return recent.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x * 100} ${pt.y * 100}`).join(' ');
   }, [recording, events, elapsedMs]);
 
-  const checkWalkthroughStatus = async () => {
-    try {
-      const res = await api.doc.walkthrough(caseRecord.id);
-      if (res.walkthrough) {
-        setExisting(res.walkthrough);
-        onSaved?.(res.walkthrough);
-      }
-    } catch {
-      // Keep polling quietly
-    }
-  };
-
-  const animatePhoto = async () => {
-    if (!mouth || busy) return;
-    setBusy(true);
-    setError('');
-    setNotice('');
-    const form = new FormData();
-    form.append('consent', 'true');
-    form.append('x', String(mouth.x));
-    form.append('y', String(mouth.y));
-    form.append('width', String(lipWidth));
-    try {
-      if (mode === 'saved' && existing) {
-        form.append('version', existing.id);
-        await api.doc.attachPortrait(caseRecord.id, form);
-        const {walkthrough} = await api.doc.walkthrough(caseRecord.id);
-        setExisting(walkthrough);
-        if (walkthrough) onSaved?.(walkthrough);
-      } else if (audioBlob) {
-        form.append('audio', audioBlob, 'walkthrough.wav');
-        const video = await api.doc.previewPortrait(caseRecord.id, form);
-        if (!mountedRef.current) return;
-        if (localVideoUrlRef.current) URL.revokeObjectURL(localVideoUrlRef.current);
-        localVideoUrlRef.current = URL.createObjectURL(video);
-        setAnimated(true);
-        setVideoBlob(video);
-        setLocalVideoUrl(localVideoUrlRef.current);
-        setNotice('Press Play to check the mouth movement before saving.');
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not animate the photo.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const saveWalkthrough = async () => {
     if (!audioBlob) return;
     setBusy(true);
@@ -796,11 +781,8 @@ export function WalkthroughRecorder({
         : (await enhanceAndEncodeWav(audioBlob).catch(() => ({ blob: audioBlob, durationMs: elapsedMs }))).blob;
       const audioName = finalBlob.type.includes('wav') ? 'walkthrough.wav' : 'walkthrough.webm';
       form.append('audio', finalBlob, audioName);
-      if (videoBlob) {
-        if (animated) {
-          form.append('video_provider', 'local');
-          form.append('consent', 'true');
-        }
+      form.append('capture_mode', captureMode);
+      if (videoBlob && captureMode === 'camera') {
         const vExt = videoBlob.type.includes('mp4') ? 'mp4' : 'webm';
         form.append('video', videoBlob, `walkthrough_cam.${vExt}`);
       }
@@ -815,14 +797,12 @@ export function WalkthroughRecorder({
       );
       form.append('published', 'true');
       const saved = await api.doc.saveWalkthrough(caseRecord.id, form);
-      setExisting(saved);
+      setSavedByEye(prev => ({ ...prev, [saved.eye]: saved }));
       setMode('saved');
       setNotice(
-        saved.lipsync_provider === 'camera' && saved.video_status === 'ready'
-          ? 'Saved with your real talking video! Patients can play it in Eye Health after review.'
-          : saved.video_status === 'processing'
-            ? 'Saved for Eye Health after review. D-ID lip-sync video is processing.'
-            : 'Saved. Patients can play the explanation in Eye Health after review.',
+        captureMode === 'camera' && saved.has_video
+          ? `Saved ${saved.eye === 'right' ? 'right eye' : saved.eye === 'left' ? 'left eye' : ''} video! Patients can watch it in Eye Health after review.`
+          : `Saved ${saved.eye === 'right' ? 'right eye' : saved.eye === 'left' ? 'left eye' : ''} audio + photo! Patients can play it in Eye Health after review.`,
       );
       onSaved?.(saved);
     } catch (err) {
@@ -832,30 +812,39 @@ export function WalkthroughRecorder({
     }
   };
 
-  const retryLipsync = async () => {
-    setBusy(true);
+  const switchEye = (nextEye: 'right' | 'left' | 'primary') => {
+    if (nextEye === eye || recording || busy || processingAudio) return;
     setError('');
     setNotice('');
-    try {
-      const updated = await api.doc.retryWalkthroughLipsync(caseRecord.id);
-      setExisting(updated);
-      setNotice('Lip-sync rendering restarted in the background.');
-      onSaved?.(updated);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not retry lip-sync rendering.');
-    } finally {
-      setBusy(false);
+    setEvents([]);
+    setAudioBlob(null);
+    setVideoBlob(null);
+    revokeLocalMedia();
+    setElapsedMs(0);
+    setEye(nextEye);
+    const saved = savedByEye[nextEye];
+    if (saved) {
+      setSummaryNote(saved.summary_note || '');
+      setMode('saved');
+    } else {
+      setSummaryNote('');
+      setMode('record');
     }
   };
 
   const deleteExisting = async () => {
-    if (!window.confirm('Delete this recorded walkthrough from the patient app?')) return;
+    const label = eye === 'right' ? 'right eye' : eye === 'left' ? 'left eye' : '';
+    if (!window.confirm(`Delete this${label ? ` ${label}` : ''} walkthrough from the patient app?`)) return;
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      await api.doc.deleteWalkthrough(caseRecord.id);
-      setExisting(null);
+      await api.doc.deleteWalkthrough(caseRecord.id, eye);
+      setSavedByEye(prev => {
+        const next = { ...prev };
+        delete next[eye];
+        return next;
+      });
       setMode('record');
       setEvents([]);
       setAudioBlob(null);
@@ -887,51 +876,10 @@ export function WalkthroughRecorder({
     video_url: null,
     video_status: localVideoUrl ? 'ready' : 'fallback',
     video_error: null,
-    lipsync_provider: localVideoUrl ? (animated ? 'local' : 'camera') : null,
-    lipsync_configured: lipsyncConfigured,
+    lipsync_provider: localVideoUrl ? 'camera' : null,
+    lipsync_configured: false,
     published: false,
-  }), [caseRecord, eye, elapsedMs, events, summaryNote, photoMeta, localAudioUrl, localVideoUrl, lipsyncConfigured, animated]);
-
-  const lipsyncReadyToTrigger = lipsyncConfigured && Boolean(photoMeta?.has_photo) && Boolean(photoMeta?.lipsync_consent);
-  const lipsyncSetupMessage = !lipsyncConfigured
-    ? 'Cloud rendering is unavailable. You can animate a profile photo on this server or record Camera + Voice.'
-    : !photoMeta?.has_photo
-      ? 'Upload your profile photo in My profile to animate it.'
-      : 'For optional D-ID rendering, enable consent in My profile.';
-
-  const portraitControls = doctorPhotoBlobUrl && (
-    <fieldset className="wt-alignment" disabled={busy}>
-      <legend>Animate my photo with my voice</legend>
-      <div className="wt-toolbar">
-        <button type="button" className="wt-align-photo" aria-label="Mark the centre of your lips. Use arrow keys to adjust."
-          onClick={e => {
-            const box = e.currentTarget.getBoundingClientRect();
-            setMouth(e.detail ? {x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height}
-              : mouth ?? {x: .5, y: .65});
-          }}
-          onKeyDown={e => {
-            if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
-            e.preventDefault();
-            const {x, y} = mouth ?? {x: .5, y: .65};
-            const bound = (n: number) => Math.min(1, Math.max(0, n));
-            setMouth({x: bound(x + (e.key === 'ArrowRight' ? .005 : e.key === 'ArrowLeft' ? -.005 : 0)),
-              y: bound(y + (e.key === 'ArrowDown' ? .005 : e.key === 'ArrowUp' ? -.005 : 0))});
-          }}>
-          <img src={doctorPhotoBlobUrl} alt="" />
-          {mouth && <span style={{left: mouth.x * 100 + '%', top: mouth.y * 100 + '%', width: lipWidth * 100 + '%'}} />}
-        </button>
-        <div style={{flex: '1 1 190px'}}>
-          <p>Tap the centre of your closed lips. Match the line to their width.</p>
-          <label>Lip width <input type="range" min="6" max="55" value={Math.round(lipWidth * 100)}
-            onChange={e => setLipWidth(Number(e.target.value) / 100)} /></label>
-          <p className="wt-disclosure">I allow this server to animate my photo using my voice. Motion is approximate. This option skips D-ID.</p>
-          <button type="button" className="button primary" disabled={!mouth || busy} onClick={() => void animatePhoto()}>
-            {busy ? 'Please wait…' : mode === 'saved' ? 'Animate and update walkthrough' : 'Preview animated photo'}
-          </button>
-        </div>
-      </div>
-    </fieldset>
-  );
+  }), [caseRecord, eye, elapsedMs, events, summaryNote, photoMeta, localAudioUrl, localVideoUrl]);
 
   return (
     <div
@@ -944,7 +892,7 @@ export function WalkthroughRecorder({
             <span className="wt-eyebrow">ASYNC PATIENT EXPLANATION</span>
             <h2>Retinal walkthrough — {caseRecord.patient_name}</h2>
             <p>
-              Record your voice (and optionally your camera) while pointing, pinning, or circling areas on the retinal photo.
+              Record your live video and voice while pointing, pinning, or circling areas on the retinal photo.
             </p>
           </div>
           <button
@@ -958,18 +906,21 @@ export function WalkthroughRecorder({
           </button>
         </div>
 
-        {/* Mode & lip-sync readiness notice */}
-        {!loading && mode === 'record' && (
+        {/* Status pill & eye selector (visible in both record and saved modes) */}
+        {!loading && (mode === 'record' || mode === 'saved') && (
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-            <span className={`wt-status-pill${useCamera || lipsyncReadyToTrigger ? ' is-ready' : ''}`}>
-              {useCamera
-                ? 'Camera + Voice (real talking doctor, instant lip-sync)'
-                : lipsyncReadyToTrigger
-                  ? 'D-ID AI lip-sync ready (photo + consent + API key)'
-                  : !photoMeta?.has_photo
-                    ? 'Voice + gestures (use Camera mode for instant real talking video)'
-                    : 'Voice + photo · Animate your photo in the preview'}
+            <span className={`wt-status-pill${mode === 'saved' || (captureMode === 'camera' && cameraReady) || captureMode === 'photo' ? ' is-ready' : ''}`}>
+              {mode === 'saved'
+                ? `${eye === 'right' ? 'Right eye' : eye === 'left' ? 'Left eye' : 'Walkthrough'} saved`
+                : captureMode === 'camera'
+                  ? (cameraReady ? 'Audio + Camera ready' : 'Waiting for camera & microphone access…')
+                  : 'Audio + Photo ready'}
             </span>
+            {mode === 'record' && captureMode === 'camera' && !cameraReady && !recording && error && (
+              <button type="button" className="button" onClick={() => void startLivePreview(true)}>
+                Retry camera
+              </button>
+            )}
             {availableEyes.length > 1 && !recording && (
               <div className="wt-toolbar-group" role="group" aria-label="Select eye">
                 {availableEyes.map(side => (
@@ -977,9 +928,9 @@ export function WalkthroughRecorder({
                     key={side}
                     type="button"
                     className={eye === side ? 'button primary' : 'button'}
-                    onClick={() => setEye(side)}
+                    onClick={() => switchEye(side)}
                   >
-                    {side === 'right' ? 'Right eye' : 'Left eye'}
+                    {side === 'right' ? 'Right eye' : 'Left eye'}{savedByEye[side] ? ' ✓' : ''}
                   </button>
                 ))}
               </div>
@@ -1017,18 +968,6 @@ export function WalkthroughRecorder({
               authenticated
               title="Published patient walkthrough"
             />
-            {existing.video_status === 'processing' && (
-              <p className="wt-disclosure">
-                D-ID is generating the corner lip-sync video from your photo and voice. The explanation is already playable in Eye Health after review.
-              </p>
-            )}
-            {existing.video_error && (
-              <p className="dash-error" role="alert" style={{ margin: 0 }}>{existing.video_error}</p>
-            )}
-            {existing.video_status === 'fallback' && !lipsyncReadyToTrigger && (
-              <p className="wt-disclosure">{lipsyncSetupMessage}</p>
-            )}
-            {['failed', 'fallback'].includes(existing.video_status) && portraitControls}
             <div className="wt-toolbar">
               <div className="wt-toolbar-group">
                 <button
@@ -1047,16 +986,6 @@ export function WalkthroughRecorder({
                 >
                   Re-record walkthrough
                 </button>
-                {existing.video_status === 'processing' && (
-                  <button type="button" className="button" disabled={busy} onClick={() => void checkWalkthroughStatus()}>
-                    Check status
-                  </button>
-                )}
-                {lipsyncReadyToTrigger && existing.lipsync_provider !== 'camera' && (existing.video_status === 'failed' || existing.video_status === 'fallback') && (
-                  <button type="button" className="button" disabled={busy} onClick={() => void retryLipsync()}>
-                    {busy ? 'Starting…' : 'Generate lip-sync video'}
-                  </button>
-                )}
               </div>
               <button type="button" className="button" disabled={busy} onClick={() => void deleteExisting()}>
                 Delete walkthrough
@@ -1079,10 +1008,6 @@ export function WalkthroughRecorder({
               localDoctorPhotoUrl={doctorPhotoBlobUrl || undefined}
               title="Preview before publishing"
             />
-            {(!localVideoUrl || animated) && portraitControls}
-            {!localVideoUrl && lipsyncReadyToTrigger && (
-              <p className="wt-disclosure">Saving without a local animation sends the photo and voice to D-ID under your profile consent. The video appears after processing.</p>
-            )}
             <label className="dash-label">
               Short written summary (shown under player)
               <textarea
@@ -1123,27 +1048,26 @@ export function WalkthroughRecorder({
           </div>
         ) : (
           <div style={{ display: 'grid', gap: 12 }}>
-            {/* Capture source & gesture tool bar */}
+            {/* Capture mode buttons & gesture tool bar */}
             <div className="wt-toolbar" style={{ padding: '8px 12px' }}>
-              <div className="wt-toolbar-group" role="group" aria-label="Capture mode">
+              <div className="wt-toolbar-group" role="group" aria-label="Recording mode">
                 <button
                   type="button"
-                  className={!useCamera ? 'button primary' : 'button'}
+                  className={captureMode === 'camera' ? 'button primary' : 'button'}
                   disabled={recording}
-                  onClick={() => setUseCamera(false)}
+                  onClick={() => setCaptureMode('camera')}
                 >
-                  {photoMeta?.has_photo ? 'Voice + photo' : 'Voice only'}
+                  Audio + Camera
                 </button>
                 <button
                   type="button"
-                  className={useCamera ? 'button primary' : 'button'}
+                  className={captureMode === 'photo' ? 'button primary' : 'button'}
                   disabled={recording}
-                  onClick={() => setUseCamera(true)}
+                  onClick={() => setCaptureMode('photo')}
                 >
-                  Camera + Voice
+                  Audio + Photo
                 </button>
               </div>
-
               <div className="wt-toolbar-group" role="group" aria-label="Gesture tool">
                 <button
                   type="button"
@@ -1249,10 +1173,10 @@ export function WalkthroughRecorder({
                 </div>
               )}
 
-              {/* Live camera feed or profile photo preview in corner bubble */}
+              {/* Live camera feed (Audio + Camera) or doctor photo (Audio + Photo) */}
               <div className={`wt-corner-pip${recording && !paused ? ' is-speaking' : ''}`}>
                 <div className="wt-pip-media">
-                  {recording && useCamera ? (
+                  {captureMode === 'camera' && cameraReady ? (
                     <video
                       ref={liveVideoRef}
                       muted
@@ -1261,11 +1185,13 @@ export function WalkthroughRecorder({
                       style={{ transform: 'scaleX(-1)' }}
                     />
                   ) : doctorPhotoBlobUrl ? (
-                    <img src={doctorPhotoBlobUrl} alt="Doctor profile preview" />
+                    <img src={doctorPhotoBlobUrl} alt="Doctor preview" />
                   ) : (
-                    <span>{useCamera ? 'CAM' : 'DR'}</span>
+                    <span>{captureMode === 'camera' ? 'CAM' : 'DR'}</span>
                   )}
-                  {recording && useCamera && <span className="wt-pip-badge">Live</span>}
+                  {captureMode === 'camera' && cameraReady && (
+                    <span className="wt-pip-badge">{recording && !paused ? 'REC' : 'Live'}</span>
+                  )}
                 </div>
                 <div className="wt-pip-caption">{caseRecord.doctor_name || 'You'}</div>
               </div>
@@ -1275,7 +1201,7 @@ export function WalkthroughRecorder({
               <div className="wt-toolbar-group">
                 {!recording ? (
                   <button type="button" className="button primary" onClick={() => void startRecording()}>
-                    {useCamera ? 'Start camera & voice' : 'Start recording'}
+                    Start recording
                   </button>
                 ) : (
                   <>

@@ -60,22 +60,6 @@ export default function DoctorProfile() {
     }
   };
 
-  const handleConsentToggle = async (checked: boolean) => {
-    if (!photoMeta?.has_photo) return;
-    setPhotoBusy(true); setPhotoError(''); setPhotoNotice('');
-    try {
-      const fd = new FormData();
-      fd.append('lipsync_consent', String(checked));
-      const updated = await api.doc.uploadPhoto(fd);
-      setPhotoMeta(updated);
-      setPhotoNotice(checked ? 'Lip-sync animation consent enabled.' : 'Lip-sync animation consent turned off.');
-    } catch (err) {
-      setPhotoError(err instanceof Error ? err.message : 'Could not update consent.');
-    } finally {
-      setPhotoBusy(false);
-    }
-  };
-
   const handlePhotoDelete = async () => {
     setPhotoBusy(true); setPhotoError(''); setPhotoNotice('');
     try {
@@ -135,18 +119,15 @@ export default function DoctorProfile() {
         <div className="profile-location-action"><button type="button" className="button" onClick={locate}>{locating ? 'Finding location…' : 'Use my current location'}</button><p>Use this only while at your practice. Otherwise, enter the hospital’s coordinates. Changing the city does not update coordinates automatically.</p></div>
       </fieldset>
       <fieldset className="intake-panel" disabled={photoBusy}>
-        <legend>Profile photo &amp; walkthrough consent</legend>
+        <legend>Profile photo</legend>
         <div className="wt-photo-card">
           <div className="wt-avatar-preview">
             {photoSrc ? <img src={photoSrc} alt="Doctor profile preview" /> : <span style={{ fontSize: 22, fontWeight: 600 }}>{initials}</span>}
           </div>
           <div className="wt-photo-controls">
             <p className="profile-explanation" style={{ margin: 0 }}>
-              Add a front-facing photo with closed lips. In the walkthrough preview, mark the lips to animate the photo on this server.
+              Optional photo shown alongside your name when your camera is not active. Walkthroughs record directly with your live camera view.
             </p>
-            <span className={`wt-status-pill${photoMeta?.lipsync_configured ? ' is-ready' : ''}`}>
-              {photoMeta?.lipsync_configured ? 'Optional D-ID rendering available' : 'Local photo animation available'}
-            </span>
             <div className="wt-photo-actions">
               <input ref={fileInputRef} type="file" accept="image/jpeg,image/png" hidden onChange={e => void handlePhotoUpload(e)} />
               <button type="button" className="button" onClick={() => fileInputRef.current?.click()}>
@@ -158,15 +139,6 @@ export default function DoctorProfile() {
                 </button>
               )}
             </div>
-            <label className="consent-label" style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 13, color: '#243c48' }}>
-              <input
-                type="checkbox"
-                checked={Boolean(photoMeta?.lipsync_consent)}
-                disabled={!photoMeta?.has_photo || photoBusy}
-                onChange={e => void handleConsentToggle(e.target.checked)}
-              />
-              <span>I consent to sending this photo and my recorded explanations to D-ID to create lip-synced videos for my patients.</span>
-            </label>
             {photoError && <p className="dash-error" role="alert" style={{ margin: 0 }}>{photoError}</p>}
             {photoNotice && <p className="profile-saved" role="status" style={{ margin: 0 }}>{photoNotice}</p>}
           </div>

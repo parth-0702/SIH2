@@ -77,6 +77,7 @@ export function WalkthroughPlayer({
   const hi = language === 'hi';
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const lastVideoSeekRef = useRef(0);
   const [playing, setPlaying] = useState(false);
   const [currentMs, setCurrentMs] = useState(0);
   const [durationMs, setDurationMs] = useState(walkthrough.duration_ms || 0);
@@ -95,6 +96,7 @@ export function WalkthroughPlayer({
   const showVideo = Boolean(videoSrc) && !videoFailed;
   const isCameraVideo = walkthrough.lipsync_provider === 'camera';
   const isLocal = walkthrough.lipsync_provider === 'local';
+  const useVideoClock = showVideo && isCameraVideo;
 
   const marks = useMemo(
     () => walkthrough.events.filter(ev => ev.kind === 'pin' || ev.kind === 'circle'),
@@ -123,25 +125,45 @@ export function WalkthroughPlayer({
 
   useEffect(() => { setVideoFailed(false); }, [videoSrc]);
 
-  // Drive the pointer and silent video from the original audio clock.
+  // Drive timeline from the single camera video clock (zero A/V drift!) when
+  // playing Audio + Camera; otherwise drive from audio and gently sync avatar.
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
     const tick = () => {
-      const el = audioRef.current;
-      if (el) {
-        const ms = el.currentTime * 1000;
-        setCurrentMs(ms);
+      if (useVideoClock) {
         const vid = videoRef.current;
-        if (vid && showVideo && vid.readyState >= 2) {
-          if (!vid.seeking && Math.abs(vid.currentTime - el.currentTime) > 0.1) {
-            vid.currentTime = el.currentTime;
-          }
-          if (vid.playbackRate !== el.playbackRate) {
-            vid.playbackRate = el.playbackRate;
-          }
-          if (!el.paused && vid.paused && !vid.ended) {
-            void vid.play().catch(() => { if (vid.error) setVideoFailed(true); });
+        if (vid) {
+          setCurrentMs(vid.currentTime * 1000);
+        }
+      } else {
+        const el = audioRef.current;
+        if (el) {
+          const ms = el.currentTime * 1000;
+          setCurrentMs(ms);
+          const vid = videoRef.current;
+          if (vid && showVideo && vid.readyState >= 2) {
+            const vDur = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : null;
+            const pastVideoEnd = vDur != null && el.currentTime >= vDur - 0.08;
+            const targetTime = vDur != null ? Math.min(el.currentTime, vDur) : el.currentTime;
+            const now = performance.now();
+            if (
+              !pastVideoEnd
+              && !vid.seeking
+              && Math.abs(vid.currentTime - targetTime) > 0.5
+              && now - lastVideoSeekRef.current > 900
+            ) {
+              lastVideoSeekRef.current = now;
+              vid.currentTime = targetTime;
+            }
+            if (vid.playbackRate !== el.playbackRate) {
+              vid.playbackRate = el.playbackRate;
+            }
+            if (pastVideoEnd) {
+              if (!vid.paused) vid.pause();
+            } else if (!el.paused && !el.ended && vid.paused && !vid.ended) {
+              void vid.play().catch(() => { if (vid.error) setVideoFailed(true); });
+            }
           }
         }
       }
@@ -149,7 +171,7 @@ export function WalkthroughPlayer({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, showVideo]);
+  }, [playing, showVideo, useVideoClock]);
 
   const activeMarkIdx = useMemo(() => {
     let idx = -1;
@@ -158,6 +180,25 @@ export function WalkthroughPlayer({
   }, [marks, currentMs]);
 
   const togglePlay = async () => {
+    if (useVideoClock) {
+      const vid = videoRef.current;
+      if (!vid) return;
+      if (playing) {
+        vid.pause();
+        setPlaying(false);
+        return;
+      }
+      try {
+        if (vid.ended) vid.currentTime = 0;
+        vid.playbackRate = speed;
+        vid.muted = muted;
+        await vid.play();
+        setPlaying(true);
+      } catch {
+        setPlaying(false);
+      }
+      return;
+    }
     const el = audioRef.current;
     if (!el || !audioSrc) return;
     if (playing) {
@@ -183,9 +224,15 @@ export function WalkthroughPlayer({
 
   const seekTo = (ms: number) => {
     const clamped = Math.max(0, Math.min(durationMs || ms, ms));
+    const sec = clamped / 1000;
     setCurrentMs(clamped);
-    if (audioRef.current) audioRef.current.currentTime = clamped / 1000;
-    if (videoRef.current && showVideo) videoRef.current.currentTime = clamped / 1000;
+    if (!useVideoClock && audioRef.current) audioRef.current.currentTime = sec;
+    if (videoRef.current && showVideo) {
+      const vid = videoRef.current;
+      const vDur = Number.isFinite(vid.duration) && vid.duration > 0 ? vid.duration : null;
+      lastVideoSeekRef.current = performance.now();
+      vid.currentTime = vDur != null ? Math.min(sec, vDur) : sec;
+    }
   };
 
   const cycleSpeed = () => {
@@ -326,16 +373,25 @@ export function WalkthroughPlayer({
                 key={videoSrc}
                 ref={videoRef}
                 src={videoSrc}
-                muted
+                muted={useVideoClock ? muted : true}
                 playsInline
                 preload="auto"
                 onLoadedMetadata={e => {
-                  const audio = audioRef.current;
-                  if (audio) {
-                    e.currentTarget.currentTime = audio.currentTime;
-                    e.currentTarget.playbackRate = audio.playbackRate;
+                  if (useVideoClock) {
+                    const d = e.currentTarget.duration;
+                    if (Number.isFinite(d) && d > 0) setDurationMs(Math.round(d * 1000));
+                    e.currentTarget.playbackRate = speed;
+                  } else {
+                    const audio = audioRef.current;
+                    if (audio) {
+                      e.currentTarget.currentTime = audio.currentTime;
+                      e.currentTarget.playbackRate = audio.playbackRate;
+                    }
                   }
                 }}
+                onPause={() => { if (useVideoClock) setPlaying(false); }}
+                onPlaying={() => { if (useVideoClock) setPlaying(true); }}
+                onEnded={() => { if (useVideoClock) setPlaying(false); }}
                 style={isCameraVideo ? { transform: 'scaleX(-1)' } : undefined}
                 onError={() => setVideoFailed(true)}
               />
@@ -372,8 +428,8 @@ export function WalkthroughPlayer({
         </div>
       </div>
 
-      {/* Hidden audio driver */}
-      {audioSrc && (
+      {/* Hidden audio driver (only for Audio + Photo or legacy silent avatar videos) */}
+      {audioSrc && !useVideoClock && (
         <audio
           ref={audioRef}
           src={audioSrc}
@@ -398,7 +454,7 @@ export function WalkthroughPlayer({
           type="button"
           className="wt-play-btn"
           aria-label={playing ? (hi ? 'रोकें' : 'Pause') : (hi ? 'चलाएँ' : 'Play')}
-          disabled={!audioSrc}
+          disabled={!useVideoClock && !audioSrc}
           onClick={() => void togglePlay()}
         >
           {playing ? (
@@ -429,6 +485,7 @@ export function WalkthroughPlayer({
           onClick={() => {
             const next = !muted;
             setMuted(next);
+            if (useVideoClock && videoRef.current) videoRef.current.muted = next;
             if (audioRef.current) audioRef.current.muted = next;
           }}
         >

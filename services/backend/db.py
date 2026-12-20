@@ -85,7 +85,18 @@ def init_db(database: Optional[Database] = None):
     db.patients.create_index("id", unique=True)
 
     # 2. Cases collection indexes
-    db.walkthroughs.create_index("case_id", unique=True)
+    # Migrate legacy single-walkthrough-per-case unique index to per-(case_id, eye)
+    try:
+        for idx_name, idx_info in db.walkthroughs.index_information().items():
+            if idx_info.get("unique") and list(idx_info.get("key") or []) == [("case_id", 1)]:
+                db.walkthroughs.drop_index(idx_name)
+    except Exception:
+        logger.warning("Could not drop legacy walkthroughs case_id index")
+    db.walkthroughs.create_index(
+        [("case_id", ASCENDING), ("eye", ASCENDING)],
+        unique=True,
+        name="idx_walkthroughs_case_eye_unique",
+    )
     cases = db.cases
     cases.create_index("id", unique=True, name="idx_cases_id_unique")
     cases.create_index(

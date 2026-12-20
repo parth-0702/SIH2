@@ -36,12 +36,45 @@ from PIL import Image, UnidentifiedImageError
 
 from auth import role_required
 from db import doc_to_dict, get_db
-from storage import delete_image_from_gridfs, get_image_from_gridfs, save_image_to_gridfs
+from storage import (
+    delete_image_from_gridfs,
+    get_image_from_gridfs,
+    open_gridfs_stream,
+    save_image_to_gridfs,
+)
 from portrait_motion import animate_portrait
 
 logger = logging.getLogger("netrascreen.walkthrough")
 
 bp = Blueprint("walkthrough", __name__)
+
+EYE_ORDER = {"right": 0, "left": 1, "primary": 2}
+
+
+def _sorted_walkthroughs(docs: list[dict]) -> list[dict]:
+    return sorted(docs, key=lambda d: EYE_ORDER.get(d.get("eye", "primary"), 9))
+
+
+def _find_walkthrough_for_media(db, case_id: str, *, published_only: bool = False) -> dict | None:
+    base: dict[str, Any] = {"case_id": case_id}
+    if published_only:
+        base["published"] = True
+    versions = request.args.getlist("version")
+    if len(versions) > 1:
+        return None
+    if len(versions) == 1:
+        return db.walkthroughs.find_one({**base, "id": versions[0]})
+    eyes = request.args.getlist("eye")
+    if len(eyes) > 1:
+        return None
+    if len(eyes) == 1:
+        eye = eyes[0].strip().lower()
+        if eye not in ALLOWED_EYES:
+            return None
+        return db.walkthroughs.find_one({**base, "eye": eye})
+    docs = _sorted_walkthroughs(list(db.walkthroughs.find(base)))
+    return docs[0] if docs else None
+
 
 def _case_doctor_id(case: dict | None):
     if not case:
@@ -330,30 +363,131 @@ def _serialize_walkthrough(doc: dict | None, doctor: dict | None, media_base: st
     }
 
 
-def _stream_media_with_range(content: bytes, content_type: str, filename: str) -> Response:
-    size = len(content)
-    range_header = request.headers.get("Range")
+RANGE_CHUNK_BYTES = 64 * 1024
+
+
+def _parse_byte_range(range_header: str | None, size: int) -> tuple[int, int] | str | None:
+    """
+    Parse a single HTTP byte-range header per RFC 9110.
+    Returns (start, end) inclusive on valid range, 'invalid' for 416, or None to send 200.
+    """
+    if not range_header or not range_header.startswith("bytes="):
+        return None
+    if size <= 0:
+        return "invalid"
+    spec = range_header[6:].split(",", 1)[0].strip()
+    if "-" not in spec:
+        return "invalid"
+    start_s, end_s = spec.split("-", 1)
+    start_s, end_s = start_s.strip(), end_s.strip()
+    try:
+        if not start_s:
+            if not end_s:
+                return "invalid"
+            suffix = int(end_s)
+            if suffix <= 0:
+                return "invalid"
+            start = max(0, size - suffix)
+            end = size - 1
+        else:
+            start = int(start_s)
+            end = int(end_s) if end_s else size - 1
+            if start < 0 or start >= size or end < start:
+                return "invalid"
+            end = min(end, size - 1)
+    except ValueError:
+        return "invalid"
+    return start, end
+
+
+def _media_headers(content_type: str, filename: str, etag: str | None = None) -> dict[str, str]:
+    safe_name = re.sub(r'[^A-Za-z0-9._-]', "_", filename or "media.bin")
     headers = {
         "Accept-Ranges": "bytes",
         "Cache-Control": "private, no-store",
-        "Content-Disposition": f'inline; filename="{filename}"',
+        "Content-Disposition": f'inline; filename="{safe_name}"',
         "X-Content-Type-Options": "nosniff",
     }
-    if range_header and range_header.startswith("bytes="):
+    if etag:
+        headers["ETag"] = f'"{etag}"'
+    return headers
+
+
+def _stream_media_with_range(content: bytes, content_type: str, filename: str, etag: str | None = None) -> Response:
+    size = len(content)
+    headers = _media_headers(content_type, filename, etag=etag)
+    parsed = _parse_byte_range(request.headers.get("Range"), size)
+    if parsed == "invalid":
+        headers["Content-Range"] = f"bytes */{size}"
+        return Response(b"", status=416, mimetype=content_type, headers=headers)
+    if parsed is not None:
+        start, end = parsed
+        length = end - start + 1
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+        body = b"" if request.method == "HEAD" else content[start:end + 1]
+        resp = Response(body, status=206, mimetype=content_type, headers=headers)
+        resp.headers["Content-Length"] = str(length)
+        return resp
+    body = b"" if request.method == "HEAD" else content
+    resp = Response(body, status=200, mimetype=content_type, headers=headers)
+    resp.headers["Content-Length"] = str(size)
+    return resp
+
+
+def _stream_gridfs_with_range(grid_out, content_type: str, filename: str) -> Response:
+    """Stream only the requested byte range directly from GridFS in bounded chunks."""
+    size = int(getattr(grid_out, "length", 0) or 0)
+    etag = str(getattr(grid_out, "_id", "")) or None
+    headers = _media_headers(content_type, filename, etag=etag)
+    parsed = _parse_byte_range(request.headers.get("Range"), size)
+    if parsed == "invalid":
+        grid_out.close()
+        headers["Content-Range"] = f"bytes */{size}"
+        return Response(b"", status=416, mimetype=content_type, headers=headers)
+
+    if parsed is not None:
+        start, end = parsed
+        status = 206
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    else:
+        start, end = 0, max(0, size - 1)
+        status = 200
+
+    length = (end - start + 1) if size > 0 else 0
+    if request.method == "HEAD" or length == 0:
+        grid_out.close()
+        resp = Response(b"", status=status, mimetype=content_type, headers=headers)
+        resp.headers["Content-Length"] = str(length)
+        return resp
+    headers["Content-Length"] = str(length)
+
+    def _generate():
         try:
-            spec = range_header[6:].split(",", 1)[0].strip()
-            start_s, end_s = spec.split("-", 1)
-            start = int(start_s) if start_s else 0
-            end = int(end_s) if end_s else size - 1
-            start = max(0, min(start, size - 1))
-            end = max(start, min(end, size - 1))
-            headers["Content-Range"] = f"bytes {start}-{end}/{size}"
-            headers["Content-Length"] = str(end - start + 1)
-            return Response(content[start:end + 1], status=206, mimetype=content_type, headers=headers)
-        except (ValueError, IndexError):
-            pass
-    headers["Content-Length"] = str(size)
-    return Response(content, status=200, mimetype=content_type, headers=headers)
+            if start:
+                grid_out.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = grid_out.read(min(RANGE_CHUNK_BYTES, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+                yield chunk
+        finally:
+            grid_out.close()
+
+    return Response(_generate(), status=status, mimetype=content_type, headers=headers, direct_passthrough=True)
+
+
+def _serve_gridfs_file(db, file_id: str) -> Response | None:
+    streamed = open_gridfs_stream(db, file_id)
+    if streamed is not None:
+        grid_out, filename, content_type = streamed
+        return _stream_gridfs_with_range(grid_out, content_type, filename)
+    found = get_image_from_gridfs(db, file_id=file_id)
+    if not found:
+        return None
+    content, filename, content_type = found
+    return _stream_media_with_range(content, content_type, filename, etag=str(file_id))
 
 
 def _start_lipsync_job(walkthrough_id: str, case_id: str, doctor_id: int) -> None:
@@ -546,11 +680,10 @@ def doc_get_photo():
     file_id = g.user.get("photo_file_id")
     if not file_id:
         return jsonify({"error": "No profile photo uploaded."}), 404
-    found = get_image_from_gridfs(db, file_id=file_id)
-    if not found:
+    resp = _serve_gridfs_file(db, file_id)
+    if not resp:
         return jsonify({"error": "Profile photo not found."}), 404
-    content, filename, content_type = found
-    return _stream_media_with_range(content, content_type, filename)
+    return resp
 
 
 @bp.delete("/api/doc/profile/photo")
@@ -693,7 +826,14 @@ def doc_save_walkthrough(case_id: str):
         metadata={"case_id": case_id, "walkthrough_id": walkthrough_id, "type": f"walkthrough_audio_{walkthrough_id}"},
     )
 
-    can_lipsync = (video_file_id is None) and bool(_did_api_key()) and bool(doctor.get("photo_file_id")) and bool(doctor.get("lipsync_consent"))
+    capture_mode = request.form.get("capture_mode", "").strip().lower()
+    can_lipsync = (
+        capture_mode != "photo"
+        and video_file_id is None
+        and bool(_did_api_key())
+        and bool(doctor.get("photo_file_id"))
+        and bool(doctor.get("lipsync_consent"))
+    )
     now_iso = _utc_iso()
     record = {
         "id": walkthrough_id,
@@ -716,7 +856,7 @@ def doc_save_walkthrough(case_id: str):
         "created_at": now_iso,
         "updated_at": now_iso,
     }
-    db.walkthroughs.replace_one({"case_id": case_id}, record, upsert=True)
+    db.walkthroughs.replace_one({"case_id": case_id, "eye": timeline["eye"]}, record, upsert=True)
 
     if can_lipsync:
         _start_lipsync_job(walkthrough_id, case_id, doctor["id"])
@@ -739,17 +879,28 @@ def doc_get_walkthrough(case_id: str):
         return jsonify({"error": "Case not found."}), 404
     if _case_doctor_id(case) != g.user["id"]:
         return jsonify({"error": "Forbidden"}), 403
-    doc = _recover_stale_lipsync(db, db.walkthroughs.find_one({"case_id": case_id}))
-    if not doc:
-        return jsonify({"walkthrough": None, "lipsync_configured": bool(_did_api_key())})
-    doctor = db.users.find_one({"id": doc["doctor_id"]}, {"password": 0})
-    return jsonify({
-        "walkthrough": _serialize_walkthrough(
-            doc_to_dict(doc),
-            doc_to_dict(doctor) if doctor else None,
+    raw_docs = [_recover_stale_lipsync(db, d) for d in db.walkthroughs.find({"case_id": case_id})]
+    docs = _sorted_walkthroughs([d for d in raw_docs if d])
+    if not docs:
+        return jsonify({"walkthrough": None, "walkthroughs": [], "lipsync_configured": bool(_did_api_key())})
+    doctor_cache: dict[int, dict | None] = {}
+    serialized: list[dict] = []
+    for d in docs:
+        did = d.get("doctor_id")
+        if did not in doctor_cache:
+            found_doc = db.users.find_one({"id": did}, {"password": 0})
+            doctor_cache[did] = doc_to_dict(found_doc) if found_doc else None
+        serialized.append(_serialize_walkthrough(
+            doc_to_dict(d),
+            doctor_cache[did],
             media_base=f"/api/doc/cases/{case_id}/walkthrough/media",
             photo_url="/api/doc/profile/photo",
-        ),
+        ))
+    req_eye = request.args.get("eye", "").strip().lower()
+    selected = next((item for item in serialized if item and item["eye"] == req_eye), None) if req_eye else serialized[0]
+    return jsonify({
+        "walkthrough": selected,
+        "walkthroughs": serialized,
         "lipsync_configured": bool(_did_api_key()),
     })
 
@@ -805,7 +956,13 @@ def doc_delete_walkthrough(case_id: str):
         return jsonify({"error": "Case not found."}), 404
     if _case_doctor_id(case) != g.user["id"]:
         return jsonify({"error": "Forbidden"}), 403
-    db.walkthroughs.delete_one({"case_id": case_id})
+    req_eye = request.args.get("eye", "").strip().lower()
+    if req_eye:
+        if req_eye not in ALLOWED_EYES:
+            return jsonify({"error": "Invalid eye parameter."}), 400
+        db.walkthroughs.delete_one({"case_id": case_id, "eye": req_eye})
+    else:
+        db.walkthroughs.delete_many({"case_id": case_id})
     return jsonify({"ok": True})
 
 
@@ -816,8 +973,8 @@ def doc_walkthrough_media(case_id: str):
     case = db.cases.find_one({"id": case_id})
     if not case or _case_doctor_id(case) != g.user["id"]:
         return jsonify({"error": "Forbidden"}), 403
-    doc = db.walkthroughs.find_one({"case_id": case_id})
-    if not doc or request.args.getlist("version") not in ([], [doc["id"]]):
+    doc = _find_walkthrough_for_media(db, case_id, published_only=False)
+    if not doc:
         return jsonify({"error": "Walkthrough not found."}), 404
     kind = request.args.get("kind", "audio")
     if kind not in ("audio", "video"):
@@ -825,11 +982,10 @@ def doc_walkthrough_media(case_id: str):
     file_id = doc.get("video_file_id") if kind == "video" else doc.get("audio_file_id")
     if not file_id:
         return jsonify({"error": f"Walkthrough {kind} not available."}), 404
-    found = get_image_from_gridfs(db, file_id=file_id)
-    if not found:
+    resp = _serve_gridfs_file(db, file_id)
+    if not resp:
         return jsonify({"error": "Media file missing."}), 404
-    content, filename, content_type = found
-    return _stream_media_with_range(content, content_type, filename)
+    return resp
 
 
 # ── Authenticated Patient Walkthrough Routes ─────────────────────────────────
@@ -846,19 +1002,33 @@ def patient_get_walkthrough(case_id: str):
     })
     if not case:
         return jsonify({"error": "Case not found."}), 404
-    doc = _recover_stale_lipsync(db, db.walkthroughs.find_one({"case_id": case_id, "published": True}))
-    if not doc:
-        return jsonify({"walkthrough": None})
-    doctor = db.users.find_one({"id": doc["doctor_id"]}, {"password": 0})
-    payload = _serialize_walkthrough(
-        doc_to_dict(doc),
-        doc_to_dict(doctor) if doctor else None,
-        media_base=f"/api/v1/patient/cases/{case_id}/walkthrough/media",
-        photo_url=f"/api/v1/patient/cases/{case_id}/doctor-photo",
-    )
-    payload.pop("video_error", None)
-    payload.pop("lipsync_configured", None)
-    return jsonify({"walkthrough": payload})
+    raw_docs = [
+        _recover_stale_lipsync(db, d)
+        for d in db.walkthroughs.find({"case_id": case_id, "published": True})
+    ]
+    docs = _sorted_walkthroughs([d for d in raw_docs if d])
+    if not docs:
+        return jsonify({"walkthrough": None, "walkthroughs": []})
+    doctor_cache: dict[int, dict | None] = {}
+    serialized: list[dict] = []
+    for d in docs:
+        did = d.get("doctor_id")
+        if did not in doctor_cache:
+            found_doc = db.users.find_one({"id": did}, {"password": 0})
+            doctor_cache[did] = doc_to_dict(found_doc) if found_doc else None
+        payload = _serialize_walkthrough(
+            doc_to_dict(d),
+            doctor_cache[did],
+            media_base=f"/api/v1/patient/cases/{case_id}/walkthrough/media",
+            photo_url=f"/api/v1/patient/cases/{case_id}/doctor-photo?eye={d.get('eye', 'primary')}",
+        )
+        if payload:
+            payload.pop("video_error", None)
+            payload.pop("lipsync_configured", None)
+            serialized.append(payload)
+    req_eye = request.args.get("eye", "").strip().lower()
+    selected = next((item for item in serialized if item["eye"] == req_eye), None) if req_eye else serialized[0]
+    return jsonify({"walkthrough": selected, "walkthroughs": serialized})
 
 
 @bp.get("/api/v1/patient/cases/<case_id>/walkthrough/media")
@@ -876,17 +1046,16 @@ def patient_walkthrough_media(case_id: str):
     })
     if not case:
         return jsonify({"error": "Case not found."}), 404
-    doc = db.walkthroughs.find_one({"case_id": case_id, "published": True})
-    if not doc or request.args.getlist("version") not in ([], [doc["id"]]):
+    doc = _find_walkthrough_for_media(db, case_id, published_only=True)
+    if not doc:
         return jsonify({"error": "Walkthrough not found."}), 404
     file_id = doc.get("video_file_id") if kind == "video" else doc.get("audio_file_id")
     if not file_id:
         return jsonify({"error": f"Walkthrough {kind} not available."}), 404
-    found = get_image_from_gridfs(db, file_id=file_id)
-    if not found:
+    resp = _serve_gridfs_file(db, file_id)
+    if not resp:
         return jsonify({"error": "Media file missing."}), 404
-    content, filename, content_type = found
-    return _stream_media_with_range(content, content_type, filename)
+    return resp
 
 
 @bp.get("/api/v1/patient/cases/<case_id>/doctor-photo")
@@ -900,14 +1069,13 @@ def patient_doctor_photo(case_id: str):
     })
     if not case:
         return jsonify({"error": "Case not found."}), 404
-    doc = db.walkthroughs.find_one({"case_id": case_id, "published": True})
+    doc = _find_walkthrough_for_media(db, case_id, published_only=True)
     if not doc:
         return jsonify({"error": "Walkthrough not found."}), 404
     doctor = db.users.find_one({"id": doc["doctor_id"]})
     if not doctor or not doctor.get("photo_file_id"):
         return jsonify({"error": "Doctor photo unavailable."}), 404
-    found = get_image_from_gridfs(db, file_id=doctor["photo_file_id"])
-    if not found:
+    resp = _serve_gridfs_file(db, doctor["photo_file_id"])
+    if not resp:
         return jsonify({"error": "Doctor photo not found."}), 404
-    content, filename, content_type = found
-    return _stream_media_with_range(content, content_type, filename)
+    return resp
