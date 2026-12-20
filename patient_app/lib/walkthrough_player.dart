@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
@@ -25,11 +26,19 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
   static const _border = Color(0xffdce9e2);
   static const _muted = Color(0xff5f7470);
 
+  static const _driftToleranceMs = 600;
+  static const _seekCooldownMs = 1200;
+
+  List<Map<String, dynamic>> _allWalkthroughs = [];
+  int _selectedIdx = 0;
+  bool _singleVideoMode = false;
   Map<String, dynamic>? _walkthrough;
   Uint8List? _retinaBytes;
   Uint8List? _doctorPhotoBytes;
   VideoPlayerController? _audio;
   VideoPlayerController? _video;
+  Directory? _tempDir;
+  DateTime? _lastAutoSeekAt;
   bool _failed = false;
   bool _cornerLeft = false;
   bool _pipExpanded = false;
@@ -49,7 +58,7 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
     final duration = _audio?.value.duration.inMilliseconds ?? 0;
     return duration > 0
         ? duration.toDouble()
-        : (_walkthrough!['duration_ms'] as num).toDouble();
+        : ((_walkthrough?['duration_ms'] as num?)?.toDouble() ?? 0);
   }
 
   @override
@@ -60,11 +69,26 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
 
   void _release() {
     _poll?.cancel();
-    _audio?.removeListener(_tick);
-    _audio?.dispose();
-    _video?.dispose();
+    _poll = null;
+    _lastAutoSeekAt = null;
+    _syncing = false;
+    _singleVideoMode = false;
+    final audio = _audio;
+    final video = _video;
     _audio = null;
     _video = null;
+    audio?.removeListener(_tick);
+    audio?.dispose();
+    if (video != null && video != audio) {
+      video.dispose();
+    }
+    final dir = _tempDir;
+    _tempDir = null;
+    if (dir != null) {
+      unawaited(
+        dir.delete(recursive: true).then<void>((_) {}, onError: (_) {}),
+      );
+    }
   }
 
   @override
@@ -73,7 +97,44 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<Directory?> _ensureTempDir() async {
+    if (_tempDir != null) return _tempDir;
+    try {
+      _tempDir = await Directory.systemTemp.createTemp('netra_wt_');
+      return _tempDir;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<VideoPlayerController> _createController(
+    String kind,
+    String version,
+    String token,
+  ) async {
+    final options = VideoPlayerOptions(mixWithOthers: true);
+    final dir = await _ensureTempDir();
+    if (dir != null) {
+      final file = await widget.api.downloadWalkthroughMedia(
+        widget.caseId,
+        kind,
+        version,
+        dir,
+      );
+      if (file != null) {
+        return VideoPlayerController.file(file, videoPlayerOptions: options);
+      }
+    }
+    return VideoPlayerController.networkUrl(
+      Uri.parse(
+        '${widget.api.baseUrl}/api/v1/patient/cases/${widget.caseId}/walkthrough/media',
+      ).replace(queryParameters: {'kind': kind, 'version': version}),
+      httpHeaders: {'Authorization': 'Bearer $token'},
+      videoPlayerOptions: options,
+    );
+  }
+
+  Future<void> _load({String? targetEye}) async {
     _release();
     setState(() {
       _failed = false;
@@ -84,12 +145,53 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
       _speed = 1;
     });
     try {
-      final wt = await widget.api.walkthrough(widget.caseId);
+      final list = await widget.api.walkthroughs(widget.caseId);
       if (!mounted) return;
-      if (wt == null || wt['has_audio'] != true) {
+      if (list.isEmpty) {
         setState(() => _failed = true);
         return;
       }
+      _allWalkthroughs = list;
+      var idx = 0;
+      if (targetEye != null) {
+        final found = list.indexWhere((item) => item['eye'] == targetEye);
+        if (found >= 0) idx = found;
+      } else if (_selectedIdx < list.length) {
+        idx = _selectedIdx;
+      }
+      _selectedIdx = idx;
+      await _openWalkthrough(list[idx]);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  Future<void> _selectWalkthrough(int idx) async {
+    if (idx < 0 || idx >= _allWalkthroughs.length || idx == _selectedIdx) {
+      return;
+    }
+    _release();
+    setState(() {
+      _selectedIdx = idx;
+      _failed = false;
+      _walkthrough = null;
+      _doctorPhotoBytes = null;
+      _retinaBytes = null;
+      _dragMs = null;
+      _speed = 1;
+    });
+    await _openWalkthrough(_allWalkthroughs[idx]);
+  }
+
+  Future<void> _openWalkthrough(Map<String, dynamic> wt) async {
+    try {
+      final isCamera =
+          wt['lipsync_provider'] == 'camera' && wt['has_video'] == true;
+      if (wt['has_audio'] != true && !isCamera) {
+        setState(() => _failed = true);
+        return;
+      }
+      final version = wt['id'] as String;
       _events = (wt['events'] as List).cast<Map<String, dynamic>>();
       _marks = _events
           .where((e) => e['kind'] == 'pin' || e['kind'] == 'circle')
@@ -101,30 +203,85 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
       final token = await widget.api.token;
       if (!mounted) return;
       if (token == null) throw StateError('Session expired');
-      VideoPlayerController media(
-        String kind,
-      ) => VideoPlayerController.networkUrl(
-        Uri.parse(
-          '${widget.api.baseUrl}/api/v1/patient/cases/${widget.caseId}/walkthrough/media',
-        ).replace(
-          queryParameters: {'kind': kind, 'version': wt['id'] as String},
-        ),
-        httpHeaders: {'Authorization': 'Bearer $token'},
-        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-      );
-      final audio = media('audio');
+
+      // Load retinal photo alongside media without blocking playback.
+      Future<void>? imageFuture;
+
+      // For Audio + Camera walkthroughs, play the camera video directly as a
+      // SINGLE player with its own audio track (volume: 1.0). This eliminates
+      // dual-decoder lag and makes audio/video drift impossible.
+      if (isCamera) {
+        VideoPlayerController? cam;
+        try {
+          cam = await _createController('video', version, token);
+          if (!mounted) {
+            await cam.dispose();
+            return;
+          }
+          await cam.initialize().timeout(const Duration(seconds: 30));
+          if (!mounted) {
+            await cam.dispose();
+            return;
+          }
+          await cam.setVolume(1);
+          await cam.setLooping(false);
+          _audio = cam;
+          _video = cam;
+          _singleVideoMode = true;
+          imageFuture = widget.api
+              .eyeImage(widget.caseId, side)
+              .then<void>((bytes) {
+                if (mounted && _audio == cam) {
+                  setState(() => _retinaBytes = bytes);
+                }
+              })
+              .catchError((_) {});
+          cam.addListener(_tick);
+          setState(() => _walkthrough = wt);
+          unawaited(imageFuture);
+          if (wt['has_doctor_photo'] == true) unawaited(_loadPhoto(cam));
+          return;
+        } catch (_) {
+          await cam?.dispose();
+          if (wt['has_audio'] != true) rethrow;
+        }
+      }
+
+      final audio = await _createController('audio', version, token);
+      if (!mounted) {
+        await audio.dispose();
+        return;
+      }
       _audio = audio;
-      await Future.wait([
-        audio.initialize(),
-        widget.api
-            .eyeImage(widget.caseId, side)
-            .then((bytes) => _retinaBytes = bytes),
-      ]).timeout(const Duration(seconds: 35));
-      if (!mounted || audio != _audio) return;
+
+      imageFuture = widget.api
+          .eyeImage(widget.caseId, side)
+          .then<void>((bytes) {
+            if (mounted && _audio == audio) {
+              setState(() => _retinaBytes = bytes);
+            }
+          })
+          .catchError((_) {});
+
+      await audio.initialize().timeout(const Duration(seconds: 35));
+      if (!mounted || audio != _audio) {
+        await audio.dispose();
+        return;
+      }
       audio.addListener(_tick);
       setState(() => _walkthrough = wt);
+      unawaited(imageFuture);
       if (wt['has_doctor_photo'] == true) unawaited(_loadPhoto(audio));
-      unawaited(_loadVideo(audio, wt, () => media('video'), 100));
+      if (!isCamera) {
+        unawaited(
+          _loadVideo(
+            audio,
+            wt,
+            () => _createController('video', version, token),
+            100,
+          ),
+        );
+      }
     } catch (_) {
       if (mounted) setState(() => _failed = true);
     }
@@ -142,7 +299,7 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
   Future<void> _loadVideo(
     VideoPlayerController audio,
     Map<String, dynamic> wt,
-    VideoPlayerController Function() create,
+    Future<VideoPlayerController> Function() create,
     int attempts, {
     int mediaAttempts = 2,
   }) async {
@@ -165,21 +322,31 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
       });
       return;
     }
+    if (!mounted || _audio != audio) return;
     if (_walkthrough != wt) setState(() => _walkthrough = wt);
     if (wt['has_video'] != true) return;
-    final video = create();
-    _video = video;
+    VideoPlayerController? video;
     try {
-      await video.initialize().timeout(const Duration(seconds: 20));
-      if (!mounted || _video != video) return;
+      video = await create();
+      if (!mounted || _audio != audio) {
+        await video.dispose();
+        return;
+      }
+      _video = video;
+      await video.initialize().timeout(const Duration(seconds: 30));
+      if (!mounted || _video != video) {
+        await video.dispose();
+        return;
+      }
       await video.setVolume(0);
+      await video.setLooping(false);
       if (!mounted || _video != video) return;
       setState(() => _walkthrough = wt);
-      _syncVideo();
+      await _syncVideo(forceSeek: true);
     } catch (_) {
-      _dropVideo(video);
+      if (video != null) _dropVideo(video);
       if (mounted && _audio == audio && mediaAttempts > 1) {
-        _poll = Timer(const Duration(seconds: 6), () {
+        _poll = Timer(const Duration(seconds: 4), () {
           unawaited(
             _loadVideo(
               audio,
@@ -195,55 +362,89 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
   }
 
   void _dropVideo(VideoPlayerController video) {
-    if (!mounted || _video != video) return;
-    setState(() => _video = null);
+    if (_video == video) {
+      _video = null;
+      if (mounted) setState(() {});
+    }
     video.dispose();
   }
 
   void _tick() {
-    if (!mounted) return;
-    setState(() => _failed = _audio!.value.hasError);
-    _syncVideo();
+    final audio = _audio;
+    if (!mounted || audio == null) return;
+    final hasError = audio.value.hasError;
+    if (hasError != _failed || !hasError) {
+      setState(() => _failed = hasError);
+    }
+    unawaited(_syncVideo());
   }
 
-  // Only the original recording drives the timeline. A slow avatar can catch up.
-  Future<void> _syncVideo() async {
+  // Only the original recording drives the timeline. A slightly lagging avatar
+  // catches up without triggering repeated mid-playback keyframe seeks.
+  Future<void> _syncVideo({bool forceSeek = false}) async {
     final video = _video;
     final audio = _audio;
-    if (_syncing ||
+    if (_singleVideoMode ||
+        _syncing ||
         video == null ||
         audio == null ||
         !video.value.isInitialized) {
       return;
     }
-    if (video.value.hasError) return _dropVideo(video);
+    if (video.value.hasError) {
+      _dropVideo(video);
+      return;
+    }
     _syncing = true;
     try {
-      final value = audio.value;
-      if (video.value.playbackSpeed != _speed) {
+      final aVal = audio.value;
+      final vVal = video.value;
+      final vDuration = vVal.duration;
+      final hasDuration = vDuration > Duration.zero;
+      final clampedTarget = hasDuration && aVal.position > vDuration
+          ? vDuration
+          : aVal.position;
+      final pastVideoEnd =
+          hasDuration &&
+          aVal.position >= vDuration - const Duration(milliseconds: 100);
+
+      if (vVal.playbackSpeed != _speed) {
         await video.setPlaybackSpeed(_speed);
       }
-      if ((video.value.position - value.position).inMilliseconds.abs() > 160) {
-        await video.seekTo(value.position);
+
+      final driftMs = (vVal.position - clampedTarget).inMilliseconds.abs();
+      final now = DateTime.now();
+      final cooledDown =
+          _lastAutoSeekAt == null ||
+          now.difference(_lastAutoSeekAt!).inMilliseconds >= _seekCooldownMs;
+      if (forceSeek || (driftMs > _driftToleranceMs && cooledDown)) {
+        _lastAutoSeekAt = now;
+        await video.seekTo(clampedTarget);
       }
-      final play = value.isPlaying && !value.isBuffering;
-      if (play != video.value.isPlaying) {
-        if (play) {
+
+      final shouldPlay = aVal.isPlaying && !aVal.isCompleted && !pastVideoEnd;
+      if (shouldPlay != video.value.isPlaying) {
+        if (shouldPlay) {
           await video.play();
         } else {
           await video.pause();
         }
       }
     } catch (_) {
-      _dropVideo(video);
+      // Transient seek/play errors shouldn't permanently kill a working clip.
+      if (video.value.hasError) _dropVideo(video);
     } finally {
       _syncing = false;
     }
   }
 
   Future<void> _seek(double ms) async {
-    await _audio!.seekTo(Duration(milliseconds: ms.round()));
+    final audio = _audio;
+    if (audio == null) return;
+    final target = Duration(milliseconds: ms.round().clamp(0, 600000));
+    await audio.seekTo(target);
     if (mounted) setState(() => _dragMs = null);
+    await _syncVideo(forceSeek: true);
   }
 
   ({double x, double y, bool active}) _pointerAt(double tMs) {
@@ -290,12 +491,18 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
   }
 
   Future<void> _toggleGuidePlayback() async {
-    final audio = _audio!;
+    final audio = _audio;
+    if (audio == null) return;
     if (_playing) {
       await audio.pause();
+      await _syncVideo();
     } else {
-      if (audio.value.isCompleted) await audio.seekTo(Duration.zero);
+      if (audio.value.isCompleted) {
+        await audio.seekTo(Duration.zero);
+        await _syncVideo(forceSeek: true);
+      }
       await audio.play();
+      await _syncVideo();
     }
   }
 
@@ -314,7 +521,7 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
         child: _failed
             ? Center(
                 child: TextButton.icon(
-                  onPressed: _load,
+                  onPressed: () => unawaited(_load()),
                   icon: const Icon(Icons.refresh),
                   label: Text(uiWord(context, 'walkthrough_retry')),
                 ),
@@ -435,6 +642,28 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
           ),
           const SizedBox(height: 4),
           Text(doctorName, style: const TextStyle(fontSize: 12, color: _muted)),
+          if (_allWalkthroughs.length > 1) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (var i = 0; i < _allWalkthroughs.length; i++)
+                  ChoiceChip(
+                    selected: i == _selectedIdx,
+                    selectedColor: _teal.withValues(alpha: 0.16),
+                    label: Text(
+                      _allWalkthroughs[i]['eye'] == 'right'
+                          ? uiWord(context, 'right_eye')
+                          : _allWalkthroughs[i]['eye'] == 'left'
+                          ? uiWord(context, 'left_eye')
+                          : uiWord(context, 'retinal_scan'),
+                    ),
+                    onSelected: (_) => unawaited(_selectWalkthrough(i)),
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: 12),
 
           // Retinal stage with pins, animated pointer, and corner doctor bubble
@@ -602,7 +831,19 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
                                       if (hasVideo)
                                         Transform.flip(
                                           flipX: isCameraVideo,
-                                          child: VideoPlayer(_video!),
+                                          child: FittedBox(
+                                            fit: BoxFit.cover,
+                                            child: SizedBox(
+                                              width: _video!.value.size.width > 0
+                                                  ? _video!.value.size.width
+                                                  : 100,
+                                              height:
+                                                  _video!.value.size.height > 0
+                                                  ? _video!.value.size.height
+                                                  : 100,
+                                              child: VideoPlayer(_video!),
+                                            ),
+                                          ),
                                         )
                                       else if (_doctorPhotoBytes != null)
                                         Image.memory(
@@ -695,13 +936,18 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
                 style: const TextStyle(fontSize: 12, color: _navy),
               ),
               Expanded(
-                child: Slider(
-                  activeColor: _teal,
-                  min: 0,
-                  max: _durationMs,
-                  value: _currentMs.clamp(0, _durationMs),
-                  onChanged: (v) => setState(() => _dragMs = v),
-                  onChangeEnd: _seek,
+                child: Builder(
+                  builder: (_) {
+                    final maxMs = _durationMs > 0 ? _durationMs : 1.0;
+                    return Slider(
+                      activeColor: _teal,
+                      min: 0,
+                      max: maxMs,
+                      value: _currentMs.clamp(0, maxMs),
+                      onChanged: (v) => setState(() => _dragMs = v),
+                      onChangeEnd: _seek,
+                    );
+                  },
                 ),
               ),
               Text(

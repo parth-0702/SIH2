@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -492,13 +493,22 @@ class PatientApi {
   }
 
   Future<Map<String, dynamic>?> walkthrough(String caseId) async {
+    final list = await walkthroughs(caseId);
+    return list.isEmpty ? null : list.first;
+  }
+
+  Future<List<Map<String, dynamic>>> walkthroughs(String caseId) async {
     final data = await request(
       'GET',
       '/patient/cases/$caseId/walkthrough',
       forceRefresh: true,
     );
+    final rawList = data['walkthroughs'];
+    if (rawList is List) {
+      return rawList.whereType<Map<String, dynamic>>().toList();
+    }
     final raw = data['walkthrough'];
-    return raw is Map<String, dynamic> ? raw : null;
+    return raw is Map<String, dynamic> ? [raw] : const [];
   }
 
   Future<Uint8List> doctorPhoto(String caseId) async {
@@ -524,5 +534,111 @@ class PatientApi {
       throw ApiException('Doctor photo unavailable.', response.statusCode);
     }
     return response.bodyBytes;
+  }
+
+  /// Download walkthrough audio or video once into a local temp file so
+  /// Android/iOS playback runs smoothly offline without mid-playback HTTP
+  /// range-request stalls or Atlas re-fetches.
+  Future<File?> downloadWalkthroughMedia(
+    String caseId,
+    String kind,
+    String version,
+    Directory tempDir,
+  ) async {
+    final session = _session;
+    final saved = await token;
+    _checkSession(session);
+    if (saved == null) throw ApiException('Please sign in again.', 401);
+    final uri = Uri.parse(
+      '$baseUrl/api/v1/patient/cases/$caseId/walkthrough/media',
+    ).replace(queryParameters: {'kind': kind, 'version': version});
+    final attempts = 2;
+    for (var attempt = 0; attempt < attempts; attempt++) {
+      _checkSession(session);
+      IOSink? sink;
+      File? target;
+      try {
+        final req = http.Request('GET', uri)
+          ..headers['Authorization'] = 'Bearer $saved'
+          ..headers['Cache-Control'] = 'no-store';
+        final streamed = await client
+            .send(req)
+            .timeout(const Duration(seconds: 60));
+        _checkSession(session);
+        if (streamed.statusCode == 401) {
+          await signOut();
+          onSessionExpired?.call();
+          throw ApiException('Your session has ended. Please sign in again.', 401);
+        }
+        if ({502, 503, 504}.contains(streamed.statusCode) &&
+            attempt + 1 < attempts) {
+          await streamed.stream.drain<void>();
+          await Future<void>.delayed(retryDelay);
+          continue;
+        }
+        if (streamed.statusCode != 200) {
+          throw ApiException(
+            'Walkthrough $kind could not be loaded.',
+            streamed.statusCode,
+          );
+        }
+        final ctype = (streamed.headers['content-type'] ?? '').toLowerCase();
+        final ext = kind == 'video'
+            ? (ctype.contains('webm') ? 'webm' : 'mp4')
+            : (ctype.contains('wav')
+                  ? 'wav'
+                  : (ctype.contains('mp4') || ctype.contains('m4a')
+                        ? 'm4a'
+                        : (ctype.contains('mpeg') || ctype.contains('mp3')
+                              ? 'mp3'
+                              : (ctype.contains('ogg') ? 'ogg' : 'webm'))));
+        target = File('${tempDir.path}/${kind}_$version.$ext');
+        sink = target.openWrite();
+        final maxBytes = kind == 'video' ? 25 * 1024 * 1024 : 10 * 1024 * 1024;
+        var total = 0;
+        await for (final chunk in streamed.stream.timeout(
+          const Duration(seconds: 60),
+        )) {
+          _checkSession(session);
+          total += chunk.length;
+          if (total > maxBytes) {
+            throw ApiException('Walkthrough $kind exceeded size limit.', 413);
+          }
+          sink.add(chunk);
+        }
+        await sink.flush();
+        await sink.close();
+        sink = null;
+        if (total == 0) {
+          throw ApiException('Walkthrough $kind is empty.', 502);
+        }
+        final expectedLength = streamed.contentLength;
+        if (expectedLength != null && expectedLength > 0 && total != expectedLength) {
+          throw ApiException('Walkthrough $kind download was incomplete.', 502);
+        }
+        return target;
+      } on ApiException {
+        await sink?.close().catchError((_) {});
+        if (target != null && target.existsSync()) {
+          try {
+            target.deleteSync();
+          } catch (_) {}
+        }
+        rethrow;
+      } catch (_) {
+        await sink?.close().catchError((_) {});
+        if (target != null && target.existsSync()) {
+          try {
+            target.deleteSync();
+          } catch (_) {}
+        }
+        if (attempt + 1 < attempts) {
+          await Future<void>.delayed(retryDelay);
+          continue;
+        }
+        rethrow;
+      }
+    }
+    return null;
   }
 }
