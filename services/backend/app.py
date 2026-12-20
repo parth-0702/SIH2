@@ -22,7 +22,7 @@ from flask import Flask, request, jsonify, send_file, g
 from flask_cors import CORS
 import bcrypt
 from itsdangerous import BadSignature, URLSafeSerializer
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 backend_dir = str(Path(__file__).resolve().parent)
 if sys.path[0] != backend_dir:
@@ -39,7 +39,7 @@ from config import (
     ALLOW_DEMO_MUTATIONS, PORT, HOST, IS_PRODUCTION, SECRET_KEY, PUBLIC_APP_URL,
     PUBLIC_REPORT_BASE_URL, MODEL_MIN_CONFIDENCE, TRANSFER_REASON_TYPES,
 )
-from db import init_db, get_db, ping_db, doc_to_dict
+from db import init_db, get_db, get_next_user_id, ping_db, doc_to_dict
 from template_policy import approved, demo_enabled
 from auth import make_token, role_required
 from request_validation import RequestJSONProvider, validate_request
@@ -604,6 +604,59 @@ def _admin_change(db, action, target):
     db.config_audit.insert_one({"actor_id": g.user["id"], "action": action,
                                 "target_id": str(target),
                                 "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat()})
+
+
+@app.post("/api/admin/staff")
+@role_required("admin", limit=15)
+def admin_create_staff():
+    if not request.is_json:
+        return jsonify(error="JSON required."), 415
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="Staff account must be a JSON object."), 400
+    role = data.get("role")
+    if role not in ("doctor", "health_worker"):
+        return jsonify(error="Choose Doctor or Health worker."), 400
+    fields = {"username": 120, "name": 100, "place_name": 160, "city": 100, "region": 100}
+    staff = {"role": role}
+    for field, limit in fields.items():
+        value = data.get(field)
+        if not isinstance(value, str) or not 1 <= len(value.strip()) <= limit:
+            return jsonify(error=f"Enter a valid {field.replace('_', ' ')} (up to {limit} characters)."), 400
+        staff[field] = value.strip()
+    staff["username"] = staff["username"].lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{2,119}", staff["username"]):
+        return jsonify(error="Use 3–120 letters, numbers, periods, underscores or hyphens for the username. Start with a letter or number."), 400
+    if role == "doctor":
+        for field, bound in (("latitude", 90), ("longitude", 180)):
+            value = data.get(field)
+            if type(value) not in (int, float) or not -bound <= value <= bound:
+                return jsonify(error=f"Hospital {field} must be a number between {-bound} and {bound}."), 400
+            staff[field] = float(value)
+
+    db = get_db()
+    password = secrets.token_urlsafe(18)
+    record = {**staff, "password": bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode(),
+              "created_by": g.user["id"], "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+    # The ID index protects concurrent inserts. Retry ID collisions without overwriting usernames.
+    for _ in range(5):
+        staff["id"] = get_next_user_id()
+        try:
+            db.users.insert_one({**record, "id": staff["id"]})
+            break
+        except DuplicateKeyError:
+            if db.users.find_one({"username": staff["username"]}, {"_id": 1}):
+                return jsonify(error="This username is already in use."), 409
+    else:
+        return jsonify(error="Could not allocate a staff ID. Please retry."), 503
+
+    try:
+        _admin_change(db, "staff_created", staff["id"])
+    except PyMongoError:
+        logger.warning("Could not append staff creation audit entry for user ID %s", staff["id"])
+    response = jsonify(staff=staff, initial_password=password)
+    response.headers["Cache-Control"] = "no-store"
+    return response, 201
 
 
 @app.post("/api/admin/staff/<int:user_id>/sign-out")

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, type AdminOperations, type AuditEvent } from '../api';
+import { api, type AdminOperations, type AuditEvent, type StaffRole } from '../api';
 import { useAuth } from '../auth-context';
+import { CreateStaffDialog } from '../components/CreateStaffDialog';
 import './AdminAudit.css';
 
 const sections = ['Case audit log', 'Staff access', 'Referral directory'] as const;
@@ -19,6 +20,7 @@ export default function AdminAudit() {
   const [section, setSection] = useState<string>(sections[0]);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState('');
+  const [newStaffRole, setNewStaffRole] = useState<StaffRole>();
 
   useEffect(() => {
     let active = true;
@@ -55,7 +57,7 @@ export default function AdminAudit() {
   const templates = operations?.templates;
 
   return (
-    <main className="admin-ops">
+    <div className="admin-shell"><main className="admin-ops">
       <header><div><small>NETRA-SCREEN / ADMIN</small><h1>Operations</h1></div>
         <button disabled={busy} onClick={() => { setNotice(''); refresh(); }}>Refresh</button>
         <button onClick={async () => { await logout(); navigate('/login'); }}>Sign out</button>
@@ -75,9 +77,15 @@ export default function AdminAudit() {
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       <section>
-        <h2>{section}</h2>
+        <div className="admin-section-heading">
+          <h2>{section}</h2>
+          {section === sections[1] && <div className="admin-staff-actions">
+            <button className="admin-primary" onClick={() => setNewStaffRole('doctor')}>Add doctor</button>
+            <button className="admin-primary" onClick={() => setNewStaffRole('health_worker')}>Add health worker</button>
+          </div>}
+        </div>
         <p>{section === sections[0] ? 'Up to 100 recent events. Patient names and clinical notes are omitted.'
-          : section === sections[1] ? 'End all sessions for a staff member. They can sign in again.'
+          : section === sections[1] ? 'Create staff accounts and manage active sessions.'
           : 'Changes apply to new referrals. Confirm availability with the hospital before travel.'}</p>
         <div className="admin-filters">
           <input type="search" aria-label="Search" placeholder={section === sections[0] ? 'Case ID, actor ID or event' :
@@ -108,6 +116,8 @@ export default function AdminAudit() {
           <p>{(section === sections[0] ? events : operations) ? 'No matching records.' : !error && 'Loading…'}</p>}
         {section === sections[2] && <p>Directory data © OpenStreetMap contributors · <a href="https://www.openstreetmap.org/copyright">ODbL</a></p>}
       </section>
-    </main>
+      {newStaffRole && <CreateStaffDialog role={newStaffRole} onClose={() => setNewStaffRole(undefined)}
+        onCreated={name => { setNotice(`${name} was added.`); setQuery(''); refresh(); }} />}
+    </main></div>
   );
 }

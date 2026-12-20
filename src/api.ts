@@ -18,9 +18,26 @@ function handleExpiredSession(status: number, path: string, token: string | null
 }
 
 export type Role = "health_worker" | "doctor" | "admin";
+export type StaffRole = Exclude<Role, 'admin'>;
+
+export type NewStaffAccount = {
+  role: StaffRole;
+  name: string;
+  username: string;
+  place_name: string;
+  city: string;
+  region: string;
+  latitude?: number;
+  longitude?: number;
+};
+
+export type CreatedStaffAccount = {
+  staff: NewStaffAccount & { id: number };
+  initial_password: string;
+};
 
 export type AdminOperations = {
-  staff: { id: number; name: string; username: string; role: "health_worker" | "doctor" }[];
+  staff: { id: number; name: string; username: string; role: StaffRole }[];
   facilities: { osm: string; name: string; area: string; active: boolean }[];
   templates: { approved: number; total: number; demo: boolean };
 };
@@ -546,6 +563,9 @@ export function apiMediaUrl(path: string | null | undefined): string {
 export const api = {
   admin: {
     operations: () => req<AdminOperations>("/admin/operations"),
+    createStaff: (staff: NewStaffAccount) => req<CreatedStaffAccount>("/admin/staff", {
+      method: "POST", body: JSON.stringify(staff),
+    }),
     signOutStaff: (id: number) => req<{ok: boolean}>(`/admin/staff/${id}/sign-out`, {
       method: "POST", body: "{}",
     }),
