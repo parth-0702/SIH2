@@ -38,17 +38,21 @@ Use ONLY the supplied retrieved guideline passages, clinical_context, exercise_c
 and eligible_options. Write the requested number of patient-specific plans. The eligible options
 are schema scaffolds, NOT answers to copy. Return each selected id with a plan containing ONLY
 the following four narrative fields. The server retains every other clinical field. Rewrite nutrition_guidance, activity_restrictions,
-glucose_instructions and precautions in plain language. Use two short sentences per field.
+glucose_instructions and precautions in plain language. Use up to two short sentences per field.
 Lead with a concrete discussion point tied to a recorded fact, then name the decision
 or missing detail the clinician must check. Avoid repeating the same summary in each field.
-Write directly to the patient using "you". Use familiar words and at most thirty-five words per field.
+Write directly to the patient using "you". Use at most thirty-five words per field. Use everyday
+words such as "blood sugar checks" and "eye changes". Avoid abbreviations and technical terms.
+Give one clear action at a time. Keep the distinction between the screening and the doctor's result.
 For nutrition use two lines starting "Choose:" and "Limit:" with a specific food or drink
 swap supported by the plate passage. Limit added sugar in routine drinks, never ban a food group.
 Use the recorded food pattern and preferences where safe. If any food allergy is recorded or
 kidney status needs specialist review, use exactly two lines starting with "Check first:" and "Until then:" instead and avoid new food recommendations.
 Do not put source names, rationales or clinician tasks in these fields. Use personalization for reasons.
 For activity never present candidates as approved. State the next safety check briefly. For glucose,
-distinguish patient logs from clinician measurements. For precautions identify what
+distinguish home logs from clinic measurements. Mention a test or reading only if the matching
+record exists. If no monitoring instructions are recorded, ask the patient to check with their doctor.
+For precautions identify what
 needs review. For activity describe the unresolved assessment or hold. Never treat an
 unknown factor as stable. Do not repeat the server's restriction paragraph.
 Tailor the decisions and explanations, not just a demographic opening sentence.
@@ -85,7 +89,13 @@ Required shape: {"options": [{id,plan,field_citations,personalization}, ...]}.
 All output remains draft-only until the attending physician edits and explicitly approves it.
 """
 
-PERSONALIZED_FIELDS = {"nutrition_guidance", "activity_restrictions", "glucose_instructions", "precautions"}
+FIELD_EVIDENCE = {
+    "nutrition_guidance": {"ada-plate", "icmr-food", "rssdi-mnt", "nin-diet", "nin-ifct", "kdigo-ckd"},
+    "activity_restrictions": {"ada-assessment", "ada-moderate-retina", "ada-retinopathy", "who-movement", "iwgdf-foot", "aao-retina"},
+    "glucose_instructions": {"ada-glucose-monitoring"},
+    "precautions": {"ada-assessment", "ada-moderate-retina", "ada-retinopathy", "iwgdf-foot", "aao-retina", "kdigo-ckd"},
+}
+PERSONALIZED_FIELDS = set(FIELD_EVIDENCE)
 MEASUREMENT_FIELDS = json.loads(
     (Path(__file__).resolve().parents[2] / "shared" / "review-measurements.json").read_text(encoding="utf-8")
 )
@@ -156,7 +166,8 @@ def clinical_context(case, recent_entries):
     context["clinical_notes_recorded"] = bool(case.get("doctor_note"))
     vitals = case.get("recent_vitals") if isinstance(case.get("recent_vitals"), dict) else {}
     context["clinician_recorded_vitals"] = {key: value for key, value in vitals.items()
-        if key in ("glucose_mg_dl", "hba1c_percent", "bp_systolic", "bp_diastolic") and _finite(value)}
+        if key in MEASUREMENT_FIELDS and _finite(value)
+        and MEASUREMENT_FIELDS[key]["min"] <= value <= MEASUREMENT_FIELDS[key]["max"]}
     observations = []
     today = dt.datetime.now(dt.timezone.utc)
     for row in recent_entries[:10]:
@@ -178,7 +189,7 @@ def clinical_context(case, recent_entries):
             "unit": str(row.get("unit", "count"))[:30], "recorded_at": recorded_at,
             "verification": "patient-entered observation; not independently verified"})
     context["recent_measurements"] = observations
-    assessment = context.get("exercise_context", {})
+    assessment = context.get("exercise_context") or {}
     for key in ("baseline_activity", "renal_status", "cardiovascular_status"):
         if not context.get(key) and assessment.get(key) not in (None, "unknown"):
             context[key] = assessment[key]
@@ -189,7 +200,7 @@ def clinical_context(case, recent_entries):
         missing.append("patient_age")
     for field in ("clinician_confirmed_diagnosis", "current_medications", "baseline_activity",
                   "renal_status", "cardiovascular_status", "foot_assessment"):
-        if not context.get(field):
+        if context.get(field) in (None, "", [], "unknown"):
             missing.append(field)
     if not context["clinician_recorded_vitals"].get("hba1c_percent"):
         missing.append("clinician_verified_hba1c")
@@ -227,20 +238,23 @@ def retrieve_clinical_context(dr_grade, keywords=None, *, context=None):
     query = (f"diabetic retinopathy grade {dr_grade} activity restrictions clearance "
              "nutrition dietary fibre plate sedentary behaviour " + " ".join(keywords or [])[:300])
     canonical = {p["id"]: p for p in passages}
+    safety_section = "ada-moderate-retina" if dr_grade == 2 else "ada-retinopathy" if dr_grade is not None and dr_grade >= 3 else "ada-assessment"
+    sections = [safety_section, "ada-plate", "who-movement", "icmr-food"]
+    if context is not None:
+        sections.append("ada-glucose-monitoring")
+        sections.extend(_supplemental_sections(dr_grade, context))
     try:
         ranked = query_index(query, n=len(passages))
         ranked = [canonical[p["id"]] for p in ranked if p["id"] in canonical]
+        if not set(sections).issubset(p["metadata"]["section_id"] for p in ranked):
+            raise ValueError("Vector results do not cover the required evidence")
         engine = "chroma_minilm"
     except Exception as exc:
         logger.info("Using curated lexical retrieval (%s)", type(exc).__name__)
         terms = set(re.findall(r"[a-z]+", query.lower()))
         ranked = sorted(passages, key=lambda p: -len(terms & set(re.findall(r"[a-z]+", p["text"].lower()))))
         engine = "curated_lexical_fallback"
-    safety_section = "ada-moderate-retina" if dr_grade == 2 else "ada-retinopathy" if dr_grade is not None and dr_grade >= 3 else "ada-assessment"
     selected = []
-    sections = [safety_section, "ada-plate", "who-movement", "icmr-food"]
-    if context is not None:
-        sections.extend(_supplemental_sections(dr_grade, context))
     for section in sections:
         row = next((p for p in ranked if p["metadata"]["section_id"] == section), None)
         if row is None:
@@ -348,12 +362,15 @@ def primary_care_model():
     return os.getenv("GEMINI_CARE_MODEL", "").strip() or DEFAULT_CARE_MODEL
 
 
+def _field_evidence_ids(key, sources):
+    return [source["id"] for source in sources if source["section_id"] in FIELD_EVIDENCE[key]]
+
+
 def _provider_generate(payload):
     """Only Gemini receives allowlisted context; SDK timeouts bound cold requests."""
     from google import genai
     from google.genai import types
 
-    evidence_ids = [p["id"] for p in payload["retrieved_passages"]]
     text_fields = {key: {"type": "string", "minLength": 40, "maxLength": 1500}
                    for key in sorted(PERSONALIZED_FIELDS)}
     context_keys = [k for k, v in payload["clinical_context"].items()
@@ -372,7 +389,7 @@ def _provider_generate(payload):
                     "field_citations": {"type": "object", "additionalProperties": False,
                         "required": sorted(PERSONALIZED_FIELDS), "properties": {
                             key: {"type": "array", "minItems": 1,
-                                  "items": {"type": "string", "enum": evidence_ids}}
+                                  "items": {"type": "string", "enum": _field_evidence_ids(key, payload["retrieved_passages"])}}
                             for key in sorted(PERSONALIZED_FIELDS)}},
                     "personalization": {"type": "object", "additionalProperties": False,
                         "required": context_keys, "properties": {key: {"type": "string",
@@ -494,6 +511,7 @@ def _validate_generated(generated, candidates, context=None, _filter_options=Tru
         citations = value["field_citations"]
         if not isinstance(citations, dict) or set(citations) != PERSONALIZED_FIELDS:
             raise ValueError("Missing field-level evidence")
+        field_citations = {}
         for key in PERSONALIZED_FIELDS:
             text = plan[key]
             ids = citations[key]
@@ -508,6 +526,10 @@ def _validate_generated(generated, candidates, context=None, _filter_options=Tru
             if (not isinstance(ids, list) or not ids or any(not isinstance(i, str) for i in ids)
                     or not set(ids).issubset(canonical["citation_ids"])):
                 raise ValueError("Unknown or missing clinical evidence")
+            allowed = set(_field_evidence_ids(key, canonical["sources"]))
+            field_citations[key] = list(dict.fromkeys(source_id for source_id in ids if source_id in allowed))
+            if not field_citations[key]:
+                raise ValueError(f"Evidence does not support the topic of {key}")
             # Numeric targets and dosing must be entered by the attending doctor.
             # This deliberately conservative gate also rejects digits used for demographics;
             # the exact recorded numbers are already displayed in clinical_findings/context.
@@ -548,7 +570,7 @@ def _validate_generated(generated, candidates, context=None, _filter_options=Tru
             canonical["plan"]["activity_restrictions"].split(" For clinician discussion:")[0]
             + " " + selected_option["plan"]["activity_restrictions"])
         selected_option["plan"] = _validate_plan(selected_option["plan"])
-        selected_option["field_citations"] = citations
+        selected_option["field_citations"] = field_citations
         selected_option["personalization"] = attribution
         seen.add(value["id"])
         selected.append(selected_option)
@@ -583,20 +605,22 @@ def _generate_care_plan_options(case, recent_entries, guidelines_only, single):
         kidney = "specialist_review_needed" in (context.get("renal_status"), (context.get("exercise_context") or {}).get("renal_status"))
         allergy = bool(context.get("food_allergies"))
         meal = f"{pattern} meal" if pattern in ("vegetarian", "vegan", "mixed") else "meal"
-        glucose = ("Bring your recent blood sugar results and medicine list to your next visit."
+        glucose = ("Bring your blood sugar results and medicine list to your next visit."
                    if any(k in vitals for k in ("glucose_mg_dl", "hba1c_percent"))
-                   else "No clinician-recorded blood sugar result is available. Bring any home readings and your medicine list.")
+                   else "No clinic blood sugar result is on file. Bring any home readings and your medicine list.")
         glucose += " Ask your doctor when to check your blood sugar."
         held = bool(exercise.get("missing_information") or exercise.get("hold_reasons"))
         for option in options:
             plan = option["plan"]
             plan["glucose_instructions"] = glucose
+            option["field_citations"]["glucose_instructions"] = _field_evidence_ids("glucose_instructions", passages)
+            option["field_citations"]["precautions"] = [passages[0]["id"]]
             if allergy or kidney:
                 checks = []
                 if allergy:
-                    checks.append("Check ingredients with your care team for your recorded allergies.")
+                    checks.append("Ask your care team which ingredients to avoid.")
                 if kidney:
-                    checks.append("Kidney review is pending. Ask your kidney team before changing meals or drinks.")
+                    checks.append("Ask your kidney care team before changing what you eat or drink.")
                 plan["nutrition_guidance"] = "Check first: " + " ".join(checks) + "\nUntil then: Follow your existing food restrictions."
             else:
                 ideas = {
@@ -613,10 +637,6 @@ def _generate_care_plan_options(case, recent_entries, guidelines_only, single):
                     f"Choose: Try leafy vegetables and whole grains with your {meal}.\n"
                     "Limit: Sugary drinks. Try water or an unsweetened drink instead.\n"
                     "Check first: Ask your care team about allergies and any food or fluid limits.")
-            plan["glucose_instructions"] += {
-                "nutrition": " Note when you ate alongside each reading.",
-                "activity": " Tell your doctor about your usual activity.",
-            }.get(option["id"], "")
             if exercise.get("hold_reasons"):
                 plan["precautions"] = "Speak with your doctor about the safety concerns before starting a new exercise."
             elif held:

@@ -72,7 +72,7 @@ class ClinicalRagTest(unittest.TestCase):
             self.assertIn("grade 3", plan["clinical_findings"])
             self.assertIn("not confirmed", plan["clinical_findings"])
             self.assertIn("incomplete", plan["precautions"])
-            self.assertIn("No clinician-recorded", plan["glucose_instructions"])
+            self.assertIn("No clinic blood sugar result is on file", plan["glucose_instructions"])
             self.assertEqual(plan["activity_clearance"], "none")
             self.assertEqual(plan["approved_activities"], [])
             self.assertFalse(plan["follow_up_interval"] or plan["prescription"])
@@ -138,7 +138,7 @@ class ClinicalRagTest(unittest.TestCase):
 
     def test_corpus_is_versioned_and_has_all_requested_sources(self):
         rows = load_passages()
-        self.assertEqual(len({p["metadata"]["source"] for p in rows}), 12)
+        self.assertEqual(len({p["metadata"]["source"] for p in rows}), 13)
         self.assertEqual(len({p["id"] for p in rows}), len(rows))
         self.assertEqual(corpus_version(rows), corpus_version(load_passages()))
         for row in rows:
@@ -167,14 +167,23 @@ class ClinicalRagTest(unittest.TestCase):
         sources = self.provider_mock.call_args.args[0]["retrieved_passages"]
         self.assertEqual({p["section_id"] for p in sources}, {
             "ada-retinopathy", "ada-plate", "who-movement", "icmr-food",
-            "rssdi-mnt", "nin-diet", "nin-ifct", "iwgdf-foot", "kdigo-ckd", "aao-retina"})
+            "ada-glucose-monitoring", "rssdi-mnt", "nin-diet", "nin-ifct", "iwgdf-foot", "kdigo-ckd", "aao-retina"})
         for option in draft["options"]:
             self.assertEqual(option["sources"], sources)
+            self.assertEqual(option["field_citations"]["glucose_instructions"],
+                             [p["id"] for p in sources if p["section_id"] == "ada-glucose-monitoring"])
 
     def test_unknown_findings_do_not_imply_comorbidities(self):
         sources = retrieve_clinical_context(None, context={"dietary_pattern": "unknown"})
         self.assertEqual([p["section_id"] for p in sources], [
-            "ada-assessment", "ada-plate", "who-movement", "icmr-food", "rssdi-mnt", "nin-diet"])
+            "ada-assessment", "ada-plate", "who-movement", "icmr-food", "ada-glucose-monitoring", "rssdi-mnt", "nin-diet"])
+
+    def test_old_vector_index_uses_current_corpus_for_monitoring(self):
+        stale = [p for p in load_passages() if p["metadata"]["section_id"] != "ada-glucose-monitoring"]
+        with patch("care_rag.query_index", return_value=stale):
+            sources = retrieve_clinical_context(2, context={})
+        glucose = next(p for p in sources if p["section_id"] == "ada-glucose-monitoring")
+        self.assertEqual(glucose["retrieval_engine"], "curated_lexical_fallback")
 
     def test_missing_required_specialist_source_blocks_generation(self):
         rows = [p for p in load_passages() if p["metadata"]["section_id"] != "iwgdf-foot"]
@@ -295,6 +304,8 @@ class ClinicalRagTest(unittest.TestCase):
         mutations = [
             lambda o,p: o["plan"].update(nutrition_guidance=p["eligible_options"][0]["plan"]["nutrition_guidance"]),
             lambda o,p: o["field_citations"].update(nutrition_guidance=["invented-source"]),
+            lambda o,p: o["field_citations"].update(glucose_instructions=[
+                row["id"] for row in p["retrieved_passages"] if row["section_id"] == "ada-plate"]),
             lambda o,p: o["plan"].update(nutrition_guidance="Eat exactly 1200 calories each day for your eyes."),
             lambda o,p: o.update(personalization=["clinical_notes_recorded"]),
             lambda o,p: o["plan"].update(activity_clearance="approved"),

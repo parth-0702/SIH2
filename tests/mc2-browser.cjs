@@ -123,7 +123,7 @@ let browser;
       if(await field.inputValue()!==values[i]) throw Error('Draft mismatch in '+label);
     }
     console.log('All five preview answers match their editable fields');
-    await page.getByRole('checkbox',{name:/Use local guidelines without AI/}).check();
+    await page.getByRole('checkbox',{name:'Use guidelines only'}).check();
     await generate.click();
     await use.waitFor();
     if(aiCalls!==1) throw Error('Local button contacted AI');

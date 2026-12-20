@@ -1965,6 +1965,25 @@ def doc_cases():
     })
 
 
+@app.put("/api/doc/cases/<case_id>/appointment")
+@role_required("doctor", limit=30)
+def doc_save_appointment(case_id):
+    from appointments import validate_appointment
+    db = get_db()
+    assigned_case = {"id": case_id, "assigned_doctor_id": g.user["id"]}
+    if not db.cases.find_one(assigned_case, {"_id": 1}):
+        return jsonify(error="Not found"), 404
+    try:
+        appointment = validate_appointment(request.get_json(silent=True))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    result = db.cases.update_one(assigned_case, {"$set": {"next_appointment": appointment}})
+    if not result.matched_count:
+        return jsonify(error="Case assignment changed. Refresh the queue."), 409
+    log_event(db, case_id, g.user["id"], "appointment_scheduled", f"Appointment date: {appointment['date']}")
+    return jsonify(appointment)
+
+
 @app.route("/api/doc/cases/<case_id>", methods=["GET"])
 @role_required("doctor")
 def doc_case_detail(case_id):
@@ -1987,15 +2006,17 @@ def doc_case_detail(case_id):
 
 
 def doctor_plan_record(db, plan):
+    from appointments import patient_appointment
     record = doc_to_dict(plan)
     author = db.users.find_one({"id": plan.get("author_id")}, {"name": 1})
     record["author_name"] = (author or {}).get("name") or "Doctor name unavailable"
     case = db.cases.find_one({"id": plan["case_id"]})
-    if case and case.get("care_plan_version") == plan.get("version") and plan["plan"].get("follow_up_date"):
+    appointment = patient_appointment(case, plan)
+    if case and case.get("care_plan_version") == plan.get("version") and appointment:
         from config_resolver import resolve_patient_config
         config = resolve_patient_config(case.get("patient_id"), case=case, db=db)["config"]
         if config["features"]["reminders"]:
-            due = datetime.date.fromisoformat(plan["plan"]["follow_up_date"])
+            due = datetime.date.fromisoformat(appointment["date"])
             record["reminder_dates"] = sorted((due - datetime.timedelta(days=lead)).isoformat()
                 for lead in config["follow_up"]["reminder_lead_days"])
     return record

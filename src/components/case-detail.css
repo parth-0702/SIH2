@@ -194,3 +194,35 @@ dialog.case-detail > .modal-card {
   .case-detail .modal-dl > div { flex-wrap: wrap; gap: 4px 10px; }
   .case-detail .modal-result .modal-dl dd { max-width: 100%; text-align: left; }
 }
+.case-appointment {
+  display: grid;
+  gap: 10px;
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid #bfdad4;
+  border-radius: 12px;
+  background: #f2faf7;
+  color: #123d38;
+}
+
+.case-appointment h3,
+.case-appointment p {
+  margin: 0;
+}
+
+.case-appointment time {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.case-appointment p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.case-appointment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}

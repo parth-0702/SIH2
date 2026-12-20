@@ -45,6 +45,24 @@ class ConfigApiTest(unittest.TestCase):
     def tearDown(self):
         set_test_db(None)
 
+    def test_appointment_is_owned_by_assigned_doctor_and_visible_in_patient_app(self):
+        path = "/api/doc/cases/c-1/appointment"
+        self.db.care_plans.update_one({"case_id": "c-1"}, {"$set": {"plan.follow_up_date": "2027-01-04"}})
+        legacy = self.client.get("/api/v1/patient/cases", headers=self.patient).json["cases"][0]
+        self.assertEqual(legacy["next_appointment"], {"date": "2027-01-04", "notes": ""})
+        appointment = {"date": "2027-01-12", "notes": "Bring your previous eye report.\nAsk for the retina clinic."}
+        self.assertEqual(self.client.put(path, headers=self.other, json=appointment).status_code, 404)
+        self.assertEqual(self.client.put(path, headers=self.worker, json=appointment).status_code, 403)
+        self.assertEqual(self.client.put(path, headers=self.doctor, json={**appointment, "date": "2027-02-30"}).status_code, 400)
+        result = self.client.put(path, headers=self.doctor, json=appointment)
+        self.assertEqual(result.status_code, 200, result.json)
+        self.assertEqual(result.json, appointment)
+        cases = self.client.get("/api/v1/patient/cases", headers=self.patient).json["cases"]
+        self.assertEqual(cases[0]["next_appointment"], appointment)
+        config = self.client.get("/api/v1/patient/config", headers=self.patient).json["config"]
+        self.assertEqual(config["doctor_plan"]["follow_up_date"], appointment["date"])
+        self.assertEqual(self.db.care_plans.count_documents({"case_id": "c-1"}), 1)
+
     def test_admin_operations_are_limited_to_staff_and_routing(self):
         from routing import nearest_referral_facility, referral_directory
         self.db.users.insert_one({"id": 7, "role": "admin", "username": "admin"})

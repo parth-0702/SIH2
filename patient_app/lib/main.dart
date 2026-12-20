@@ -677,6 +677,7 @@ class _PatientShellState extends State<PatientShell>
     if (tab >= tabs.length) tab = 0;
     final pages = <String, Widget>{
       'home': HomePage(
+        isVisible: tabs[tab] == 'home',
         api: widget.api,
         configRepo: repo,
         onNavigate: (key) => setState(() {
@@ -821,6 +822,53 @@ class CardBlock extends StatelessWidget {
   );
 }
 
+class NextAppointmentCard extends StatelessWidget {
+  const NextAppointmentCard({super.key, required this.appointment});
+
+  final Object? appointment;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = appointment;
+    if (data is! Map || data['date'] is! String) return const SizedBox.shrink();
+    final date = DateTime.tryParse(data['date'] as String);
+    if (date == null) return const SizedBox.shrink();
+    final notes = data['notes'] is String ? data['notes'] as String : '';
+    final (title, notesLabel) = switch (Localizations.localeOf(context).languageCode) {
+      'hi' => ('अगली मुलाकात', 'मुलाकात के निर्देश'),
+      'gu' => ('આગામી મુલાકાત', 'મુલાકાત માટેની સૂચનાઓ'),
+      'te' => ('తదుపరి అపాయింట్‌మెంట్', 'అపాయింట్‌మెంట్ సూచనలు'),
+      _ => ('Next appointment', 'Appointment notes'),
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: CardBlock(
+        tint: mintSurface,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              const Icon(Icons.event_available_outlined, color: blue),
+              const SizedBox(width: 10),
+              Expanded(child: Text(title, style: const TextStyle(
+                color: navy, fontWeight: FontWeight.bold, fontSize: 18,
+              ))),
+            ]),
+            const SizedBox(height: 6),
+            Text(MaterialLocalizations.of(context).formatFullDate(date),
+              style: const TextStyle(color: navy, fontWeight: FontWeight.w700, fontSize: 20)),
+            if (notes.trim().isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(notesLabel, style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(notes),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class PageFrame extends StatelessWidget {
   const PageFrame({super.key, required this.children});
   final List<Widget> children;
@@ -895,20 +943,42 @@ class HomePage extends StatefulWidget {
     required this.api,
     required this.configRepo,
     required this.onNavigate,
+    this.isVisible = true,
   });
   final PatientApi api;
   final ConfigRepository configRepo;
   final void Function(String) onNavigate;
+  final bool isVisible;
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late Future<List<Map<String, dynamic>>> future;
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     future = widget.api.cases();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isVisible && !oldWidget.isVisible) future = widget.api.refreshCases();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (widget.isVisible && state == AppLifecycleState.resumed) {
+      setState(() => future = widget.api.refreshCases());
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   @override
@@ -961,6 +1031,8 @@ class _HomePageState extends State<HomePage> {
                 ],
               ),
             ),
+            if (rows.isNotEmpty)
+              NextAppointmentCard(appointment: rows.first['next_appointment']),
             NavigationMenuTable(
               repo: widget.configRepo,
               onNavigate: widget.onNavigate,
@@ -1037,20 +1109,6 @@ class _HomePageState extends State<HomePage> {
                           ),
                           title: Text('Records'),
                           subtitle: Text('Your readings are your observations'),
-                        ),
-                      if (widget.configRepo.section(
-                            'doctor_plan',
-                          )['follow_up_date'] !=
-                          null)
-                        ListTile(
-                          leading: const Icon(
-                            Icons.event_available_outlined,
-                            color: blue,
-                          ),
-                          title: const Text('Follow-up'),
-                          subtitle: Text(
-                            '${widget.configRepo.section('doctor_plan')['follow_up_date']}',
-                          ),
                         ),
                     ],
                   ),
@@ -1254,6 +1312,7 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
                         "${uiWord(context, 'eye_doctor_grade')} ${row['doctor_grade']}",
                     ].join(' · '),
                   ),
+                  NextAppointmentCard(appointment: row['next_appointment']),
                   if (row['has_walkthrough'] == true &&
                       const {'Reviewed', 'Referred'}.contains(row['status']))
                     Padding(
@@ -1313,7 +1372,8 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
                         for (final item in orderedPlanItems(
                           versioned['plan'] as Map<String, dynamic>,
                         ))
-                          if (_showPlanItem(item))
+                          if (_showPlanItem(item) &&
+                              !(item.key == 'follow_up_date' && row['next_appointment'] != null))
                             Padding(
                               padding: const EdgeInsets.only(top: 10),
                               child: Ink(

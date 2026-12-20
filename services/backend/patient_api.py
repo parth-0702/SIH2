@@ -504,6 +504,7 @@ def patient_plan_view(plan):
 @bp.get("/patient/cases")
 @role_required("patient")
 def cases():
+    from appointments import patient_appointment
     db = get_db()
     try:
         limit, offset = paging(20, 50)
@@ -528,6 +529,7 @@ def cases():
                        "ai_grade": row.get("ai_grade"), "doctor_grade": row["doctor_grade"],
                        "doctor_note": row.get("doctor_note", ""), "referral_note": row.get("referral_note", ""),
                        "reviewed_at": row.get("reviewed_at"), "care_plan": patient_plan_view(plan),
+                       "next_appointment": patient_appointment(row, plan),
                        "plan_changes": changed, "has_walkthrough": row["id"] in recordings})
     _audit(db, "read_cases")
     return jsonify({"cases": result})
@@ -537,6 +539,7 @@ def cases():
 @role_required("patient")
 def patient_summary():
     """Observed totals only; never claims a retinal change from lifestyle metrics."""
+    from appointments import patient_appointment
     db = get_db()
     patient_id = g.user["patient_id"]
     observations = patient_entry_summary(db, patient_id)
@@ -547,7 +550,7 @@ def patient_summary():
     return jsonify({"patient_entered_observations": observations,
                     "doctor_decisions": {"final_grade": case.get("doctor_grade"), "reviewed_at": case.get("reviewed_at"),
                                          "plan_version": plan["version"] if plan else None,
-                                         "follow_up_date": plan["plan"].get("follow_up_date") if plan else None} if case else None,
+                                         "follow_up_date": (patient_appointment(case, plan) or {}).get("date")} if case else None,
                     "automated_summary": "Recent logged observations are shown without interpreting retinal healing."})
 
 
@@ -758,6 +761,7 @@ def entry_detail(kind, entry_id):
 @bp.get("/patient/assistant")
 @role_required("patient")
 def assistant():
+    from appointments import patient_appointment
     db = get_db()
     if not resolve_patient_config(g.user["patient_id"], db=db)["config"]["features"].get("assistant", False):
         return error("Assistant is unavailable under the current care configuration", 403)
@@ -768,7 +772,8 @@ def assistant():
     plan = db.care_plans.find_one({"case_id": case["id"]}, sort=[("version", -1)])
     care = plan["plan"] if plan else {}
     if "follow" in question:
-        answer = care.get("follow_up_date") or care.get("follow_up_interval") or "No follow-up date is recorded. Ask your care team."
+        appointment = patient_appointment(case, plan)
+        answer = (appointment or {}).get("date") or care.get("follow_up_interval") or "No follow-up date is recorded. Ask your care team."
         source = "doctor plan: follow-up"
     elif "fasting" in question or "glucose" in question:
         rows = list(db.patient_entries.find({"patient_id": g.user["patient_id"], "kind": "glucose", "context": "fasting"}).sort("recorded_at", -1).limit(7))

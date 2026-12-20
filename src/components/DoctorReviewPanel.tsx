@@ -27,6 +27,14 @@ import measurementFields from '../../shared/review-measurements.json';
 import { deleteWorkspaceDraft, loadReviewDraft, saveReviewDraft } from '../offline-capture';
 import { draftMessage, queueDraftOperation, useDraftAutosave, useDraftRestore } from '../workspace-draft';
 
+const PATIENT_FIELDS = [
+  ['clinical_findings', 'Eye screening result'],
+  ['nutrition_guidance', 'Food and drink'],
+  ['glucose_instructions', 'Blood sugar checks'],
+  ['activity_restrictions', 'Exercises to avoid'],
+  ['precautions', 'Before you start'],
+] as const satisfies ReadonlyArray<readonly [(typeof DRAFT_SECTIONS)[number][0], string]>;
+
 const TREATMENT_LABELS: Record<string, string> = {
   unspecified: 'Unspecified',
   insulin: 'Insulin',
@@ -123,9 +131,6 @@ function ReviewForm({ c, onClose, onDone, onTransfer, onCancelTransfer, draftKey
       [key, Array.isArray(value) ? value.join(', ') : String(value ?? '')])) };
     return {...initial, activity_clearance: clearanceForSelectedActivities(initial.activity_clearance, initial.approved_activities) || 'none', ...draft?.plan};
   });
-  const [additionalPlanOpen, setAdditionalPlanOpen] = useState(() =>
-    ['follow_up_date', 'follow_up_interval', 'referral_instructions', 'prescription', 'medication_schedule']
-      .some(key => Boolean(String(draft?.plan[key] ?? (c.care_plan?.plan as Record<string, unknown> | undefined)?.[key] ?? '').trim())));
   const [carePlanFieldsOpen, setCarePlanFieldsOpen] = useState(() =>
     ['clinical_findings', 'nutrition_guidance', 'glucose_instructions', 'precautions', 'activity_restrictions']
       .some(key => Boolean(String(draft?.plan[key] ?? (c.care_plan?.plan as Record<string, unknown> | undefined)?.[key] ?? '').trim())));
@@ -394,9 +399,8 @@ function ReviewForm({ c, onClose, onDone, onTransfer, onCancelTransfer, draftKey
   const renderPlanField = (key: keyof typeof plan, label: string) => (
     <div key={key}>
     <label className="dash-label" key={key}>{label} {templateFields.has(key) && <small>Template suggestion</small>}
-      {(['follow_up_date', 'follow_up_interval', 'step_goal'] as string[]).includes(key)
-        ? <input aria-label={label} type={key === 'step_goal' ? 'number' : key === 'follow_up_date' ? 'date' : 'text'} value={plan[key]}
-            min={key === 'step_goal' ? 1 : undefined} max={key === 'step_goal' ? 50000 : undefined}
+      {key === 'step_goal'
+        ? <input aria-label={label} type="number" value={plan[key]} min={1} max={50000}
             onChange={e => { setApproved(false); setTouched(x => new Set(x).add(key)); setTemplateFields(x => { const next = new Set(x); next.delete(key); return next; }); setPlan(p => ({ ...p, [key]: e.target.value })); }} />
         : <textarea aria-label={label} rows={Math.max(3, Math.min(10, Math.ceil(plan[key].length / 65) + 1))} value={plan[key]}
             onChange={e => { setApproved(false); setTouched(x => new Set(x).add(key)); setTemplateFields(x => { const next = new Set(x); next.delete(key); return next; }); setPlan(p => ({ ...p, [key]: e.target.value })); }} />}
@@ -419,7 +423,7 @@ function ReviewForm({ c, onClose, onDone, onTransfer, onCancelTransfer, draftKey
         <form className="review-form" onSubmit={handleSubmit} >
           <p className="dash-note" role="status">{draftMessage(draftStatus, Boolean(draft), restoreError) ||
             (caseChanged ? 'The saved case changed since this draft was written. Review the current details before editing.' : '')}</p>
-          <h3 className="review-step-title"><span>1</span> Confirm the assessment</h3>
+          <h3 className="review-step-title"><span>1</span> Review the eye screening</h3>
           {!captured.length && <ScoreDetails score={c} />}
           {c.missing_eye_reason && <p>Only one eye captured. {c.missing_eye_reason}</p>}
           {c.laterality_override && <p>Operator’s label check — {c.laterality_override}</p>}
@@ -586,39 +590,29 @@ function ReviewForm({ c, onClose, onDone, onTransfer, onCancelTransfer, draftKey
                 setExerciseSelectionNotice('');
                 setPlan(current => ({...current, approved_activities: '', activity_clearance: 'none', step_goal: ''}));}}
           />
-          <h3 className="review-step-title"><span>2</span> Food and daily care</h3>
+          <h3 className="review-step-title"><span>2</span> Plan for the patient</h3>
           <fieldset className="action-fieldset">
-            <legend>Care plan for this patient</legend>
+            <legend>Care plan</legend>
             <div className="care-options" aria-label="Care-plan draft options">
-              <p>Review one draft, edit it, then approve it for the patient.</p>
               <button type="button" className="button primary" disabled={generating || busy} onClick={() => generateDraft(localOnly)}>
                 {generating ? 'Preparing your draft…' : 'Generate draft'}
               </button>
               <label className="care-plan-approval"><input type="checkbox" checked={localOnly} disabled={busy || generating}
-                onChange={event => setLocalOnly(event.target.checked)} /> Use local guidelines without AI</label>
+                onChange={event => setLocalOnly(event.target.checked)} /> Use guidelines only</label>
               {draftError && <p className="dash-error" role="alert">{draftError}</p>}
-              {selectedOption && !draftStale && <p role="status">Applied {suggestions?.generation_mode === 'guideline_only' ? 'local guideline template' : 'AI draft'}: {suggestions?.options.find(option => option.id === selectedOption)?.title}. Review all populated fields before approval.</p>}
-              {selectedOption && draftStale && <p className="dash-error">Patient details, grade or clinical assessment changed. Generate and apply a new draft.</p>}
-              {selectedOption && <button type="button" className="button" onClick={() => {setSelectedOption(''); setSelectedDraftId(''); setApproved(false);}}>Continue as a doctor-authored plan</button>}
+              {selectedOption && !draftStale && <p role="status">{suggestions?.generation_mode === 'guideline_only' ? 'Guideline draft' : 'AI draft'} added. Check the text before approving it.</p>}
+              {selectedOption && draftStale && <p className="dash-error">Case details changed. Generate and apply a new draft.</p>}
+              {selectedOption && <button type="button" className="button" onClick={() => {setSelectedOption(''); setSelectedDraftId(''); setApproved(false);}}>Use as my own plan</button>}
             </div>
-            <details className="review-collapsible" open={carePlanFieldsOpen}
+            <details className="review-collapsible review-patient-plan" open={carePlanFieldsOpen}
               onToggle={e => setCarePlanFieldsOpen((e.target as HTMLDetailsElement).open)}>
-              <summary>Edit care-plan sections <small>{selectedOption ? 'Check each answer before approval' : 'Write your own plan or use the draft above'}</small></summary>
-              <div className="plan-edit-grid">{DRAFT_SECTIONS.map(([key, label]) => renderPlanField(key, label))}</div>
+              <summary>What the patient will read</summary>
+              <div className="plan-edit-grid">{PATIENT_FIELDS.map(([key, label]) => renderPlanField(key, label))}</div>
               {appliedOption && suggestions && !draftStale && <details className="plan-references">
-                <summary>Draft sources and doctor edits</summary>
-                {DRAFT_SECTIONS.map(([key, label]) => <div key={key}><b>{label}</b>
+                <summary>Draft sources</summary>
+                {PATIENT_FIELDS.map(([key, label]) => <div key={key}><b>{label}</b>
                   <DraftSources field={key} record={appliedOption} mode={suggestions.generation_mode} edited={plan[key] !== appliedOption.plan[key]} /></div>)}
               </details>}
-            </details>
-            <details className="review-collapsible" open={additionalPlanOpen}
-              onToggle={e => setAdditionalPlanOpen((e.target as HTMLDetailsElement).open)}>
-              <summary>Follow-up, referral and medicines <small>The doctor sets dates and medication instructions</small></summary>
-              {([
-                ['follow_up_date', 'Follow-up date'], ['follow_up_interval', 'Follow-up interval'],
-                ['referral_instructions', 'Referral instructions'], ['prescription', 'Entered prescription'],
-                ['medication_schedule', 'Medication reminder schedule'],
-              ] as const).map(([key, label]) => renderPlanField(key, label))}
             </details>
           </fieldset>
 
@@ -666,7 +660,7 @@ function ReviewForm({ c, onClose, onDone, onTransfer, onCancelTransfer, draftKey
                   <option value="clear">Clear selection and withhold exercise</option>
                 </select>
               </label>
-              {plan.activity_clearance === 'limited' && <p>Record the limits in Activity restrictions in step 2.</p>}
+              {plan.activity_clearance === 'limited' && <p>Record the limits in Exercises to avoid.</p>}
             </div>}
             {((plan.approved_activities.trim() && plan.activity_clearance !== 'none') || plan.step_goal) && (
             <details className="review-collapsible">

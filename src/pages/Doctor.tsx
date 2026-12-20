@@ -247,8 +247,10 @@ export default function Doctor() {
       {/* Case detail / review modal */}
       {!isProfile && !isAdherence && selectedCase && !reviewMode && !transferCase && (
         <CaseResultCard
+          key={selectedCase.id}
           c={selectedCase}
           role="doctor"
+          onCaseUpdated={setSelectedCase}
           onClose={() => navigate('/doctor', { replace: true })}
           photoUrl={api.doc.imageUrl(selectedCase.id, 'photo')}
           heatmapUrl={api.doc.imageUrl(selectedCase.id, 'heatmap')}

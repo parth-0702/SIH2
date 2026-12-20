@@ -15,7 +15,8 @@ from care_rag import _provider_generate, _draft_deadline, _gemini_request_limits
 class ProviderFailoverTest(unittest.TestCase):
     def setUp(self):
         self.payload = {
-            "retrieved_passages": [{"id": "reviewed-source"}],
+            "retrieved_passages": [{"id": section, "section_id": section} for section in
+                                   ("ada-assessment", "ada-plate", "ada-glucose-monitoring")],
             "clinical_context": {"patient_age": 58},
             "eligible_options": [{"id": "assessment"}, {"id": "activity"}],
         }

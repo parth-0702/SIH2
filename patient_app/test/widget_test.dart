@@ -33,6 +33,17 @@ void main() {
       child: Text('Results appear only after a doctor completes the review.')))));
     expect(find.textContaining('doctor completes the review'), findsOneWidget);
   });
+  testWidgets('appointment highlights the doctor date and notes', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body:
+      NextAppointmentCard(appointment: {
+        'date': '2027-06-12',
+        'notes': 'Bring your eye report.',
+      }),
+    )));
+    expect(find.text('Next appointment'), findsOneWidget);
+    expect(find.text('Saturday, June 12, 2027'), findsOneWidget);
+    expect(find.text('Bring your eye report.'), findsOneWidget);
+  });
   testWidgets('home cards open their matching page', (tester) async {
     String? chosen;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: HomePage(

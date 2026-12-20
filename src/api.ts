@@ -201,7 +201,10 @@ export interface ScoreInfo {
   calibration?: { method: string; temperature: number; dataset: string; id: string } | null;
   uncertainty?: { flagged: boolean; reasons: string[]; margin: number | null; normalized_entropy: number | null };
 }
+export type CaseAppointment = { date: string; notes: string };
+
 export interface Case extends ScoreInfo {
+  next_appointment?: CaseAppointment | null;
   identity_unavailable?: boolean;
   screening_patient_id?: string;
   uncertain_eyes?: string[];
@@ -618,6 +621,10 @@ export const api = {
       req<User>("/doc/profile", { method: "PUT", body: JSON.stringify(profile) }),
     cases: () => req<{ cases: Case[]; pending_count: number }>("/doc/cases"),
     caseDetail: (id: string) => req<Case>(`/doc/cases/${id}`),
+    saveAppointment: (id: string, appointment: CaseAppointment) =>
+      req<CaseAppointment>(`/doc/cases/${encodeURIComponent(id)}/appointment`, {
+        method: "PUT", body: JSON.stringify(appointment),
+      }),
     carePlanHistory: (id: string) => req<{plans: SavedCarePlan[]}>(`/doc/cases/${encodeURIComponent(id)}/care-plan-history`),
     review: (id: string, body: {
       action: "review" | "refer";
