@@ -100,16 +100,18 @@ export default defineConfig(({ mode, command, isPreview }) => {
     && !['production', 'prod'].includes((backendEnv.ENVIRONMENT || env.ENVIRONMENT || '').toLowerCase());
   const localDemo = localDevelopment && localMongo;
   const localCredentials = localDemo ? loadEnv(mode, '.netra', 'DEMO_') : {};
-  // Team-Demo disables dotenv in Python. Match its seeder even if a shared
-  // development database has separately configured role credentials.
-  const demoPassword = (key: string) => localDemo && env.PYTHON_DOTENV_DISABLED === '1'
-    ? localCredentials[key] || ''
-    : backendEnv[key] || env[key] || localCredentials[key] || '';
-  const roles = {
-    health_worker: demoPassword('DEMO_WORKER_PASSWORD'),
-    doctor: demoPassword('DEMO_DOCTOR_PASSWORD'),
-    admin: demoPassword('DEMO_ADMIN_PASSWORD'),
-  };
+  function demoRoles() {
+    const sharedCredentials = localDemo ? {} : loadEnv(mode, '.netra/shared-demo', 'DEMO_');
+    // Team-Demo's seeder ignores the backend .env and uses the local demo credentials.
+    const demoPassword = (key: string) => localDemo && env.PYTHON_DOTENV_DISABLED === '1'
+      ? localCredentials[key] || ''
+      : sharedCredentials[key] || backendEnv[key] || env[key] || localCredentials[key] || '';
+    return {
+      health_worker: demoPassword('DEMO_WORKER_PASSWORD'),
+      doctor: demoPassword('DEMO_DOCTOR_PASSWORD'),
+      admin: demoPassword('DEMO_ADMIN_PASSWORD'),
+    };
+  }
   const demoEnv = isPreview ? loadEnv('development', '.', '') : env;
   let accounts: Record<string, string> = {};
   try {
@@ -141,7 +143,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
         return;
       }
       res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({roles, accounts: localDemo ? {} : accounts}));
+      res.end(JSON.stringify({roles: demoRoles(), accounts: localDemo ? {} : accounts}));
     });
   }
   const proxy = {
@@ -180,7 +182,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
       // Flutter locks transient build and test files on Windows.
       watch: { ignored: ['**/patient_app/**', '**/.team/**', '**/.venv/**', '**/tmp/**', '**/data/**'] },
       fs: { deny: ['.env', '.env.*', '**/.env*', '**/.netra/**', '**/*.{key,crt,pem}', '**/.git/**'] },
-      host: localDevelopment && (localDemo || Object.values(roles).some(Boolean) || Object.keys(accounts).length) ? '127.0.0.1' : '0.0.0.0',
+      host: localDevelopment && (localDemo || Object.values(demoRoles()).some(Boolean) || Object.keys(accounts).length) ? '127.0.0.1' : '0.0.0.0',
       port: 5174,
       strictPort: true,
       proxy,
