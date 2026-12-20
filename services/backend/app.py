@@ -2048,7 +2048,7 @@ def doc_generate_ai_draft(case_id):
     entries = recent_care_entries(db, case)
     try:
         result = generate_care_plan_options(draft_case, entries,
-            guidelines_only=request.args.get("source") == "guidelines")
+            guidelines_only=request.args.get("source") == "guidelines", single=request.args.get("plan") == "single")
     except PatientDraftUnavailable as exc:
         return jsonify({"error": str(exc), "code": "personalized_ai_unavailable", "retryable": True}), 503
     except ValueError:

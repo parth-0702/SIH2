@@ -34,6 +34,11 @@ def provider_fixture(payload):
             'glucose_instructions': 'Review the recorded medicines and available readings with the doctor; do not infer a monitoring schedule or change any medicine.',
             'precautions': retina + ' Missing health assessments must be completed before a personalized activity plan is approved.',
         })
+        if len(payload['eligible_options']) == 1:
+            caution = context.get('food_allergies') or assessment.get('renal_status') == 'specialist_review_needed'
+            option['plan']['nutrition_guidance'] = (
+                "Check first: Review food restrictions with your doctor.\nUntil then: Keep your current restrictions."
+                if caution else "Choose: Discuss leafy vegetables with your usual meal.\nLimit: Drinks with added sugar.")
         option['field_citations'] = {k: option['citation_ids'] for k in
             ('nutrition_guidance', 'activity_restrictions', 'glucose_instructions', 'precautions')}
         option['personalization'] = {key: 'Synthetic contract explanation: review the recorded ' + key.replace('_', ' ') + ' before approving this plan.' for key in context}

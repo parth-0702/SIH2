@@ -620,7 +620,7 @@ export const api = {
     }) => req<Case>(`/doc/cases/${id}/review`, { method: "POST", body: JSON.stringify(body) }),
     carePlanOptions: (id: string) => req<{options: Array<{id: string; title: string; plan: Record<string, unknown>; sources: Array<{id: string; title: string; url: string; version_date: string}>; available_context: Record<string, unknown>; missing_information: string[]; safety_status: string}>; collection_version: string; review_due: string}>(`/doc/cases/${id}/care-plan-options`),
     generateAiDraft: (id: string, context: {doctor_grade?: number; doctor_note?: string; exercise_context?: ExerciseAssessment; care_context?: PatientCareContext} = {}, guidelinesOnly = false, signal?: AbortSignal) => req<AiDraftResponse>(
-      `/doc/cases/${encodeURIComponent(id)}/generate-ai-draft${guidelinesOnly ? '?source=guidelines' : ''}`, {
+      `/doc/cases/${encodeURIComponent(id)}/generate-ai-draft?plan=single${guidelinesOnly ? '&source=guidelines' : ''}`, {
         method: 'POST',
         body: JSON.stringify(context),
         // RAG + exercise policy can exceed the default 35s client timeout.

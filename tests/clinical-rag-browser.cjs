@@ -7,7 +7,9 @@ const {spawn} = require('node:child_process');
 
 (async () => {
   const base = 'http://127.0.0.1:5187';
-  const backend = spawn(path.resolve('services/backend/.venv/Scripts/python.exe'),
+  const python = fs.existsSync('services/backend/.rag/.venv/ready.flag')
+    ? 'services/backend/.rag/.venv/Scripts/python.exe' : 'services/backend/.venv/Scripts/python.exe';
+  const backend = spawn(path.resolve(process.env.MC2_PYTHON || python),
     ['tests/clinical_rag_browser_server.py'], {windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']});
   let backendLog = '';
   backend.stdout.on('data', data => {backendLog = (backendLog + data.toString()).slice(-12000);});
@@ -44,17 +46,24 @@ const {spawn} = require('node:child_process');
     await page.getByLabel('Your retinal grade').selectOption('3');
     await page.getByLabel('Clinical Note', {exact: true}).fill('Reviewed retinal findings');
     const exercises = page.getByRole('region', {name: 'Patient-specific exercise candidates'});
-    await exercises.getByText('No activities are selectable yet', {exact: false}).waitFor();
+    await exercises.getByText('No exercise cleared', {exact:true}).waitFor();
+    await exercises.scrollIntoViewIfNeeded();
+    await page.screenshot({path:path.join(output,'activity-pending.png')});
+    await exercises.getByRole('button', {name:'Review safety checks'}).click();
+    const checks = page.locator('#activity-checks');
+    assert.equal(await checks.evaluate(el => el.open), true);
+    assert.equal(await checks.locator('select').count(), 9);
+    assert.equal(await page.getByRole('button', {name:'Mark all routine checks stable'}).count(), 0);
     assert.equal(await exercises.getByRole('checkbox', {name: 'Select Gentle walking', exact: true}).count(), 0);
-    assert.equal(await page.getByLabel('Activity clearance').locator('option[value="approved"]').evaluate(el => el.disabled), true);
-    await exercises.locator('summary').filter({hasText: 'Assess clinical factors'}).click();
+    assert.equal(await page.getByLabel('Activity clearance').count(), 0);
+
     const assessments = {
       'Baseline activity': 'sedentary', 'Mobility': 'independent', 'Fall risk': 'assessed_low',
       'Foot health': 'assessed_no_ulcer', 'Cardiovascular status': 'assessed_stable',
       'Kidney status': 'assessed_stable', 'Blood pressure assessment': 'assessed_controlled',
       'Hypoglycemia risk': 'assessed_low', 'Retinal activity assessment': 'assessed_stable',
     };
-    for (const [label, value] of Object.entries(assessments)) await exercises.getByLabel(label, {exact: true}).selectOption(value);
+    for (const [label, value] of Object.entries(assessments)) await checks.getByLabel(label, {exact: true}).selectOption(value);
     await page.getByText('Patient details for a more specific draft', {exact: false}).click();
     await page.getByLabel('Food preference', {exact: true}).selectOption('vegan');
     await page.getByLabel('Current medicines (press Enter or comma to add)', {exact: true}).fill('metformin, recorded second medicine');
@@ -62,28 +71,40 @@ const {spawn} = require('node:child_process');
     await exercises.getByRole('checkbox', {name: 'Select Gentle walking', exact: true}).check();
     assert.equal(await exercises.getByRole('checkbox', {name: 'Select Low-resistance stationary cycling', exact: true}).count(), 0);
     await page.getByRole('button', {name: 'Generate draft', exact: true}).click();
-    const dialog = page.getByRole('dialog', {name: 'Choose a care-plan draft'});
+    const dialog = page.getByRole('dialog', {name: 'Review your care plan'});
     await dialog.waitFor();
-    assert.equal(await dialog.locator('.plan-picker button').count(), 3);
+    assert.equal(await dialog.locator('.plan-picker button').count(), 0);
     assert.equal(await dialog.locator('.clinical-draft-option').count(), 1);
     await dialog.getByText('Retinal strain risk: CRITICAL', {exact: true}).waitFor();
+    await dialog.getByRole('button', {name:'Show personalized wording'}).waitFor();
+    await page.screenshot({path:path.join(output,'single-plan.png')});
+    await dialog.getByRole('button', {name:'Show personalized wording'}).click();
+    await dialog.getByText(/Gemini AI draft/).first().waitFor();
+    assert.equal(await dialog.locator('.clinical-draft-option').count(), 1);
+    await dialog.getByText('Choose:', {exact:true}).waitFor();
     await dialog.getByText('Sources & reasoning', {exact: false}).click();
     await dialog.getByText('All retrieved passages', {exact: false}).first().click();
     await page.screenshot({path: path.join(output, 'desktop-options.png'), fullPage: true});
-    await dialog.getByRole('button', {name: 'Use this draft'}).first().click();
+    await dialog.getByRole('button', {name: 'Edit this plan'}).first().click();
     assert.equal(await dialog.count(), 0);
-    assert.match(await page.getByLabel('Activity restrictions', {exact: true}).inputValue(), /no heavy weightlifting/);
-    assert.equal(await page.getByLabel('Activity clearance').inputValue(), 'none');
-    assert.equal(await page.getByLabel('Patient-specific step goal', {exact: true}).inputValue(), '');
+    assert.match(await page.getByLabel('Activity restrictions', {exact: true}).inputValue(), /avoid heavy weightlifting/);
+    assert.equal(await page.getByLabel('Activity clearance').count(), 0);
+    assert.equal(await page.getByLabel('Patient-specific step goal', {exact: true}).count(), 0);
     await exercises.getByRole('checkbox', {name: 'Select Gentle walking', exact: true}).check();
-    await page.getByText('Selected: walking', {exact: true}).waitFor();
+    await page.getByLabel('Activity clearance', {exact:true}).waitFor();
+    assert.ok((await page.locator('.activity-decision').innerText()).includes('walking'));
+    await page.locator('#review-activity-section').scrollIntoViewIfNeeded();
+    await page.screenshot({path:path.join(output,'activity-decision.png')});
     assert.equal(await page.getByLabel('Activity clearance', {exact: true}).inputValue(), 'none');
     await page.getByLabel('Activity clearance', {exact: true}).selectOption('approved');
     await exercises.getByRole('checkbox', {name: 'Select Gentle walking', exact: true}).uncheck();
-    assert.equal(await page.getByLabel('Activity clearance', {exact: true}).inputValue(), 'none');
-    assert.equal(await page.getByLabel('Activity clearance').locator('option[value="approved"]').evaluate(el => el.disabled), true);
+    assert.equal(await page.getByLabel('Activity clearance').count(), 0);
     await exercises.getByRole('checkbox', {name: 'Select Gentle walking', exact: true}).check();
     await page.getByLabel('Activity clearance', {exact: true}).selectOption('approved');
+    await page.getByLabel('Activity clearance', {exact:true}).selectOption('clear');
+    assert.equal(await page.getByLabel('Activity clearance').count(), 0);
+    await exercises.getByRole('checkbox', {name:'Select Gentle walking', exact:true}).check();
+    await page.getByLabel('Activity clearance', {exact:true}).selectOption('approved');
     await page.getByText('Patient app settings', {exact: false}).first().click();
     const literacy = page.getByLabel('Show icon-led summaries in the patient app');
     const box = await literacy.boundingBox();
@@ -131,7 +152,7 @@ const {spawn} = require('node:child_process');
     await page.getByRole('button', {name: 'Update review and care plan', exact: true}).click();
     await page.setViewportSize({width: 390, height: 844});
     await page.getByRole('button', {name: 'Generate draft', exact: true}).click();
-    const mobileDialog = page.getByRole('dialog', {name: 'Choose a care-plan draft'});
+    const mobileDialog = page.getByRole('dialog', {name: 'Review your care plan'});
     await mobileDialog.waitFor();
     assert.equal(await mobileDialog.evaluate(el => el.scrollWidth > el.clientWidth + 1), false);
     await page.screenshot({path: path.join(output, 'mobile-options.png'), fullPage: true});
