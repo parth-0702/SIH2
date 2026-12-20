@@ -2555,5 +2555,7 @@ if __name__ == "__main__":
         check_key()
     else:
         init_local_key()
-    init_app()
-    app.run(host=HOST, port=PORT, debug=False)
+    reload_api = not IS_PRODUCTION and os.getenv("NETRA_DEV_RELOAD") == "1"
+    if not reload_api or os.getenv("WERKZEUG_RUN_MAIN") == "true":
+        init_app()
+    app.run(host=HOST, port=PORT, debug=False, use_reloader=reload_api)

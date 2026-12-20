@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, type Case, type AiDraftResponse, type AiDraftOption, type PatientCareContext } from '../api';
 import { GRADE_LABELS } from '../dash-utils';
 import { LogoLoader } from './LogoLoader';
-import { applyClinicalDraft, clinicalDraftFields, DRAFT_SECTIONS } from '../clinical-draft';
+import { applyClinicalDraft, careContextPayload, careRequestError, clinicalDraftFields, DRAFT_SECTIONS } from '../clinical-draft';
 import { DraftSources } from './DraftSources';
 import { ClinicalDraftDialog } from './ClinicalDraftDialog';
 import { ActivityChecks, ExerciseRecommendations } from './ExerciseRecommendations';
@@ -180,7 +180,7 @@ function ReviewForm({ c, onClose, onDone, onTransfer, onCancelTransfer, draftKey
     return false;
   };
   // Saved entries already appear as chips. Only keep unfinished input here.
-  const [careLists, setCareLists] = useState(draft?.careLists ?? {food_allergies: '', food_preferences: '', current_medications: ''});
+  const [careLists, setCareLists] = useState({food_allergies: '', food_preferences: '', avoided_foods: '', current_medications: '', ...draft?.careLists});
   const updateCareContext = (next: PatientCareContext) => {
     setCareContext(next); setApproved(false); setDraftStale(true);
   };
@@ -223,7 +223,7 @@ function ReviewForm({ c, onClose, onDone, onTransfer, onCancelTransfer, draftKey
     const {signal} = controller;
     const context = {
       ...(doctorGrade === '' ? {} : {doctor_grade: doctorGrade}), doctor_note: note.trim(),
-      exercise_context: exerciseAssessment, care_context: careContext,
+      exercise_context: exerciseAssessment, care_context: careContextPayload(careContext),
     };
     setGenerating(true);
     setDraftError('');
@@ -233,7 +233,7 @@ function ReviewForm({ c, onClose, onDone, onTransfer, onCancelTransfer, draftKey
       if (signal.aborted) return;
       setPreview(local);
     } catch (err) {
-      if (!signal.aborted) setDraftError(err instanceof Error ? err.message : 'Could not load guideline evidence.');
+      if (!signal.aborted) setDraftError(careRequestError(err, 'Could not load guideline evidence.'));
       return;
     } finally {
       if (!signal.aborted) setGenerating(false);
@@ -272,7 +272,7 @@ function ReviewForm({ c, onClose, onDone, onTransfer, onCancelTransfer, draftKey
       // Templates may configure app layout/features, never fill patient care advice.
       // Diet/exercise narratives must come from the personalized generator or doctor.
       setTemplateFields(new Set());
-      setTemplateNotice(notice || 'No generic care advice is filled automatically. Generate a patient-specific draft or enter your own plan.');
+      setTemplateNotice(notice?.startsWith('No clinically validated care-plan template') ? '' : notice || '');
       if (!touchedRef.current.has('config') && !c.care_plan && template?.config) {
         const next = template.config as Record<string, unknown>;
         setConfigForm(configToForm(next));
@@ -362,7 +362,7 @@ function ReviewForm({ c, onClose, onDone, onTransfer, onCancelTransfer, draftKey
         doctor_note: note,
         referral_note: referralNote,
         exercise_context: exerciseAssessment,
-        care_context: careContext,
+        care_context: careContextPayload(careContext),
         care_plan: { ...planFields, approved_activities: approved_activities.split(',').map(x => x.trim()).filter(Boolean),
           ...(step_goal ? { step_goal: Number(step_goal) } : {}), ...(config ? {config} : {}) },
         ...(selectedOption ? {suggestion_option_id: selectedOption, suggestion_draft_id: selectedDraftId, approve_care_plan: approved} : {}),
@@ -383,7 +383,7 @@ function ReviewForm({ c, onClose, onDone, onTransfer, onCancelTransfer, draftKey
       }
       onDone(updated);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Review failed';
+      const message = careRequestError(err, 'Review failed');
       if (message.includes('Exercise selection requires')) {
         setExerciseSelectionNotice('Activity was not saved. Complete the clinical factors, then select an available exercise and set clearance.');
         document.getElementById('review-activity-section')?.scrollIntoView({behavior: 'smooth', block: 'start'});
@@ -396,11 +396,19 @@ function ReviewForm({ c, onClose, onDone, onTransfer, onCancelTransfer, draftKey
   };
 
   const appliedOption = suggestions?.options.find(option => option.id === selectedOption);
+  const fieldHelp: Record<string, string> = {
+    nutrition_guidance: 'Give a meal or drink example and a swap. If a review is pending, explain what to keep eating.',
+    activity_restrictions: 'List movements to avoid. Approve activities separately below.',
+    glucose_instructions: 'Explain when to check blood sugar and what to record.',
+    precautions: 'Explain when to wait or contact the care team.',
+    clinical_findings: 'Explain the eye result in everyday words.',
+  };
   const renderPlanField = (key: keyof typeof plan, label: string) => (
     <div key={key}>
     <label className="dash-label" key={key}>{label} {templateFields.has(key) && <small>Template suggestion</small>}
-      {key === 'step_goal'
-        ? <input aria-label={label} type="number" value={plan[key]} min={1} max={50000}
+      {fieldHelp[key] && <small className="field-help">{fieldHelp[key]}</small>}
+      {(['follow_up_date', 'follow_up_interval', 'step_goal'] as string[]).includes(key)
+        ? <input aria-label={label} type={key === 'step_goal' ? 'number' : key === 'follow_up_date' ? 'date' : 'text'} value={plan[key]}
             onChange={e => { setApproved(false); setTouched(x => new Set(x).add(key)); setTemplateFields(x => { const next = new Set(x); next.delete(key); return next; }); setPlan(p => ({ ...p, [key]: e.target.value })); }} />
         : <textarea aria-label={label} rows={Math.max(3, Math.min(10, Math.ceil(plan[key].length / 65) + 1))} value={plan[key]}
             onChange={e => { setApproved(false); setTouched(x => new Set(x).add(key)); setTemplateFields(x => { const next = new Set(x); next.delete(key); return next; }); setPlan(p => ({ ...p, [key]: e.target.value })); }} />}
@@ -447,7 +455,7 @@ function ReviewForm({ c, onClose, onDone, onTransfer, onCancelTransfer, draftKey
             ))}
           </div>
           {captured.length === 2 && <p>Overall grade for the care plan (higher of both eyes) — {doctorGrade === '' ? 'Grade both eyes first' : doctorGrade}</p>}
-          {templateNotice.startsWith('Demo only') ? <p className="review-note">{templateNotice}</p> : templateNotice && <details className="review-note"><summary>About care-plan templates</summary><p>{templateNotice}</p></details>}
+          {templateNotice && <p className="review-note">{templateNotice}</p>}
 
           {/* Clinical note */}
           <label className="dash-label">
@@ -466,28 +474,39 @@ function ReviewForm({ c, onClose, onDone, onTransfer, onCancelTransfer, draftKey
             <label className="dash-label">Confirmed diagnosis
               <input maxLength={200} value={careContext.clinician_confirmed_diagnosis ?? ''} onChange={e => updateCareContext({...careContext, clinician_confirmed_diagnosis: e.target.value})} />
             </label>
-            <label className="dash-label">Food preference
-              <select aria-label="Food preference" value={careContext.dietary_pattern ?? 'unknown'} onChange={e => updateCareContext({...careContext, dietary_pattern: e.target.value as PatientCareContext['dietary_pattern']})}>
+            <label className="dash-label">Usual diet
+              <select aria-label="Usual diet" value={careContext.dietary_pattern ?? 'unknown'} onChange={e => updateCareContext({...careContext, dietary_pattern: e.target.value as PatientCareContext['dietary_pattern']})}>
                 <option value="unknown">Not recorded</option><option value="vegetarian">Vegetarian</option><option value="vegan">Vegan</option><option value="mixed">Mixed diet</option>
               </select>
             </label>
-            {(['food_allergies', 'food_preferences', 'current_medications'] as const).map(key => {
+            <p className="review-helper">Record allergies separately. Allergies and avoided foods take priority over likes.</p>
+            {(['food_allergies', 'food_preferences', 'avoided_foods', 'current_medications'] as const).map(key => {
               const items = careContext[key] ?? [];
               const addItems = (raw: string) => {
                 const incoming = raw.split(',').map(v => v.trim()).filter(Boolean);
                 if (!incoming.length) return;
-                const next = [...items, ...incoming.filter(v => !items.some(x => x.toLowerCase() === v.toLowerCase()))].slice(0, 20);
+                const next = [...items, ...incoming].filter((v, i, all) =>
+                  all.findIndex(x => x.toLowerCase() === v.toLowerCase()) === i).slice(0, 20);
+                if (key !== 'current_medications') {
+                  const exclusions = [...(careContext.food_allergies ?? []), ...(careContext.avoided_foods ?? []),
+                    ...(key === 'food_preferences' ? [] : next)].map(x => x.toLowerCase());
+                  const likes = key === 'food_preferences' ? next : careContext.food_preferences ?? [];
+                  updateCareContext({...careContext, [key]: next, food_preferences: likes.filter(v => !exclusions.includes(v.toLowerCase()))});
+                  return;
+                }
                 updateCareContext({...careContext, [key]: next});
               };
               const suggestionsForKey = {
                 food_allergies: ['Peanuts', 'Dairy', 'Gluten', 'Shellfish'],
-                food_preferences: ['Millets', 'Green leafy vegetables', 'Avoid sugary drinks', 'Low salt'],
+                food_preferences: ['Millets', 'Green leafy vegetables', 'Dal'],
+                avoided_foods: ['Sugary drinks', 'Fried foods'],
                 current_medications: ['Metformin', 'Insulin', 'Glimepiride', 'Statins'],
               }[key];
               const label = {
-                food_allergies: 'Food allergies (press Enter or comma to add)',
-                food_preferences: 'Preferred or avoided foods (press Enter or comma to add)',
-                current_medications: 'Current medicines (press Enter or comma to add)',
+                food_allergies: 'Food allergies (for safety)',
+                food_preferences: 'Foods the patient likes',
+                avoided_foods: 'Foods the patient avoids by choice',
+                current_medications: 'Current medicines',
               }[key];
               return (
                 <div className="dash-label" key={key}>

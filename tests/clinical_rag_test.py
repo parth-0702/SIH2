@@ -100,6 +100,18 @@ class ClinicalRagTest(unittest.TestCase):
         with self.assertRaises(PatientDraftUnavailable):
             generate_care_plan_options(self.case, [], single=True)
 
+    def test_avoided_foods_are_separate_and_excluded(self):
+        case = {**self.case, "care_context": {"food_preferences": ["dal"], "avoided_foods": ["Leafy vegetables"]}}
+        context, _ = clinical_context(case, [])
+        self.assertEqual(context["food_preferences"], ["dal"])
+        self.assertEqual(context["avoided_foods"], ["Leafy vegetables"])
+        draft = generate_care_plan_options(case, [], guidelines_only=True, single=True)
+        self.assertNotIn("leafy vegetables", draft["options"][0]["plan"]["nutrition_guidance"].lower())
+        with self.assertRaises(PatientDraftUnavailable):
+            generate_care_plan_options(case, [], single=True)
+        with self.assertRaises(ValueError):
+            validate_care_context({"avoided_foods": "milk"})
+
     def test_food_choices_and_restrictions(self):
         for context in ({}, {"food_allergies": ["spinach"]}, {"renal_status": "specialist_review_needed"}):
             draft = generate_care_plan_options({**self.case, **context}, [], guidelines_only=True)

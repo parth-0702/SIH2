@@ -188,6 +188,7 @@ export interface PatientCareContext {
   dietary_pattern?: 'unknown' | 'vegetarian' | 'vegan' | 'mixed';
   food_allergies?: string[];
   food_preferences?: string[];
+  avoided_foods?: string[];
   current_medications?: string[];
   clinician_confirmed_diagnosis?: string;
   recent_vitals?: Record<string, number>;

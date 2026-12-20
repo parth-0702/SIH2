@@ -30,7 +30,7 @@ export function ClinicalDraftDialog({draft, onApply, onClose, aiStatus, onViewAI
       onCancel={event => {event.preventDefault(); onClose();}}>
       <div className="clinical-draft-heading">
         <div><span className="clinical-draft-eyebrow">DRAFT ONLY · {draftOrigin(draft.generation_mode, draft.provider_model)}</span>
-          <h2 id="clinical-draft-title">Review your care plan</h2></div>
+          <h2 id="clinical-draft-title">Review patient instructions</h2></div>
         <button className="button" type="button" onClick={onClose} aria-label="Close draft">Close</button>
       </div>
       <div className="clinical-draft-content">
@@ -41,8 +41,8 @@ export function ClinicalDraftDialog({draft, onApply, onClose, aiStatus, onViewAI
           <strong>Retinal strain risk: {audit.retinal_strain_risk_level}</strong> · Safety grade {audit.effective_grade ?? 'unknown'}
           {audit.grade_disagreement && <p><strong>Grades differ. Check the images. The higher grade sets the safety limits.</strong></p>}
           {exercise?.hold_reasons.map(reason => <p key={reason}>{reason}</p>)}
-          <p>{canSelect ? 'Exercise needs your approval in step 3. This draft does not grant permission.'
-            : 'No exercise cleared. You can save the plan without approving activity.'}</p>
+          <p>{canSelect ? 'Approve activities separately in step 3.'
+            : 'Exercise on hold. You can still save the plan.'}</p>
           {!!audit.missing_vital_information.length && <details><summary>{audit.missing_vital_information.length} details to check</summary>
             <p>{audit.missing_vital_information.join(', ').replaceAll('_', ' ')}</p></details>}
         </div>
@@ -68,7 +68,7 @@ export function ClinicalDraftDialog({draft, onApply, onClose, aiStatus, onViewAI
               <CarePlanDraftTable option={option} draft={draft} evidenceTableId={evidenceId} />
             </details>
           </details>
-          <div className="plan-apply"><small>Replaces the five answers above. Exercise approval and step goals reset. Your follow-up, referral and medicine entries stay unchanged.</small>
+          <div className="plan-apply"><small>Applying this draft resets exercise approval and step goals. Follow-up, referrals and medicines stay unchanged.</small>
             <button type="button" className="button primary" onClick={() => onApply(option)}>Edit this plan</button></div>
         </article>}
       </div>

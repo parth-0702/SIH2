@@ -65,12 +65,46 @@ def seal(scope, record_id, data):
     return nonce + cipher.encrypt(nonce, plaintext, _context(scope, record_id))
 
 
+def _fallback_ciphers(primary_encoded: str):
+    """Return additional decryption ciphers from PATIENT_DATA_FALLBACK_KEYS and local key."""
+    candidates = [
+        item.strip()
+        for item in os.getenv("PATIENT_DATA_FALLBACK_KEYS", "").split(",")
+        if item.strip()
+    ]
+    if not IS_PRODUCTION:
+        try:
+            local = LOCAL_KEY.read_text(encoding="ascii").strip()
+            if local:
+                candidates.append(local)
+        except (OSError, UnicodeError):
+            pass
+    ciphers = []
+    seen = {primary_encoded}
+    for encoded in candidates:
+        if encoded in seen:
+            continue
+        seen.add(encoded)
+        try:
+            cipher, _ = _derive_keys(encoded)
+            ciphers.append(cipher)
+        except PrivateDataUnavailable:
+            continue
+    return ciphers
+
+
 def unseal(scope, record_id, payload):
+    primary_encoded = os.getenv("PATIENT_DATA_KEY", "").strip()
     cipher, _ = _keys()
-    try:
-        return json.loads(cipher.decrypt(payload[:12], payload[12:], _context(scope, record_id)))
-    except (InvalidTag, TypeError, ValueError):
-        raise PrivateDataUnavailable("Patient data could not be authenticated") from None
+    context = _context(scope, record_id)
+    for candidate in (cipher, *_fallback_ciphers(primary_encoded)):
+        try:
+            return json.loads(candidate.decrypt(payload[:12], payload[12:], context))
+        except InvalidTag:
+            continue
+        except (TypeError, ValueError):
+            break
+    raise PrivateDataUnavailable("Patient data could not be authenticated") from None
 
 
 def email_lookup_key(email):
