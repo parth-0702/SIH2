@@ -511,14 +511,15 @@ class PatientApi {
     return raw is Map<String, dynamic> ? [raw] : const [];
   }
 
-  Future<Uint8List> doctorPhoto(String caseId) async {
+  Future<Uint8List> doctorPhoto(String caseId, {String? version}) async {
     final session = _session;
     final saved = await token;
     _checkSession(session);
     if (saved == null) throw ApiException('Please sign in again.', 401);
     final response = await client
         .get(
-          Uri.parse('$baseUrl/api/v1/patient/cases/$caseId/doctor-photo'),
+          Uri.parse('$baseUrl/api/v1/patient/cases/$caseId/doctor-photo')
+              .replace(queryParameters: version == null ? null : {'version': version}),
           headers: {
             'Authorization': 'Bearer $saved',
             'Cache-Control': 'no-store',
@@ -535,6 +536,9 @@ class PatientApi {
     }
     return response.bodyBytes;
   }
+
+  Future<Directory?> createWalkthroughDirectory() =>
+      Directory.systemTemp.createTemp('netra_wt_');
 
   /// Download walkthrough audio or video once into a local temp file so
   /// Android/iOS playback runs smoothly offline without mid-playback HTTP

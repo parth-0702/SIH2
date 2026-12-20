@@ -513,9 +513,12 @@ def cases():
     rows = db.cases.find({"patient_id": g.user["patient_id"], "status": {"$in": ["Reviewed", "Referred"]}},
                          {"_id": 0, "image_file_id": 0, "heatmap_file_id": 0, "public_report_access_token": 0}).sort("submitted_at", -1).skip(offset).limit(limit)
     rows = list(rows)
-    recordings = {item["case_id"] for item in db.walkthroughs.find(
-        {"case_id": {"$in": [row["id"] for row in rows]}, "published": True}, {"case_id": 1}
-    )}
+    recordings = {}
+    for item in db.walkthroughs.find(
+        {"case_id": {"$in": [row["id"] for row in rows]}, "published": True},
+        {"case_id": 1, "eye": 1},
+    ):
+        recordings.setdefault(item["case_id"], set()).add(item.get("eye", "primary"))
     result = []
     for row in rows:
         plan = db.care_plans.find_one({"case_id": row["id"]}, sort=[("version", -1)])
@@ -530,7 +533,9 @@ def cases():
                        "doctor_note": row.get("doctor_note", ""), "referral_note": row.get("referral_note", ""),
                        "reviewed_at": row.get("reviewed_at"), "care_plan": patient_plan_view(plan),
                        "next_appointment": patient_appointment(row, plan),
-                       "plan_changes": changed, "has_walkthrough": row["id"] in recordings})
+                       "plan_changes": changed, "has_walkthrough": row["id"] in recordings,
+                       "walkthrough_eyes": [eye for eye in ("right", "left", "primary")
+                                            if eye in recordings.get(row["id"], ())]})
     _audit(db, "read_cases")
     return jsonify({"cases": result})
 

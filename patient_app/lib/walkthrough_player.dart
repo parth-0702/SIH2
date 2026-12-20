@@ -11,10 +11,12 @@ class PatientWalkthroughPage extends StatefulWidget {
     super.key,
     required this.api,
     required this.caseId,
+    this.initialEye,
   });
 
   final PatientApi api;
   final String caseId;
+  final String? initialEye;
 
   @override
   State<PatientWalkthroughPage> createState() => _PatientWalkthroughPageState();
@@ -64,7 +66,7 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _load(targetEye: widget.initialEye);
   }
 
   void _release() {
@@ -78,9 +80,9 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
     _audio = null;
     _video = null;
     audio?.removeListener(_tick);
-    audio?.dispose();
+    if (audio != null) unawaited(_stopController(audio));
     if (video != null && video != audio) {
-      video.dispose();
+      unawaited(_stopController(video));
     }
     final dir = _tempDir;
     _tempDir = null;
@@ -89,6 +91,17 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
         dir.delete(recursive: true).then<void>((_) {}, onError: (_) {}),
       );
     }
+  }
+
+  Future<void> _stopController(VideoPlayerController controller) async {
+    if (controller.value.isPlaying) {
+      try {
+        await controller.pause();
+      } catch (_) {
+        // Disposal still releases the decoder after a playback error.
+      }
+    }
+    await controller.dispose();
   }
 
   @override
@@ -100,7 +113,7 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
   Future<Directory?> _ensureTempDir() async {
     if (_tempDir != null) return _tempDir;
     try {
-      _tempDir = await Directory.systemTemp.createTemp('netra_wt_');
+      _tempDir = await widget.api.createWalkthroughDirectory();
       return _tempDir;
     } catch (_) {
       return null;
@@ -239,7 +252,8 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
           cam.addListener(_tick);
           setState(() => _walkthrough = wt);
           unawaited(imageFuture);
-          if (wt['has_doctor_photo'] == true) unawaited(_loadPhoto(cam));
+          if (wt['has_doctor_photo'] == true)
+            unawaited(_loadPhoto(cam, version));
           return;
         } catch (_) {
           await cam?.dispose();
@@ -271,7 +285,7 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
       audio.addListener(_tick);
       setState(() => _walkthrough = wt);
       unawaited(imageFuture);
-      if (wt['has_doctor_photo'] == true) unawaited(_loadPhoto(audio));
+      if (wt['has_doctor_photo'] == true) unawaited(_loadPhoto(audio, version));
       if (!isCamera) {
         unawaited(
           _loadVideo(
@@ -287,9 +301,12 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
     }
   }
 
-  Future<void> _loadPhoto(VideoPlayerController audio) async {
+  Future<void> _loadPhoto(VideoPlayerController audio, String version) async {
     try {
-      final photo = await widget.api.doctorPhoto(widget.caseId);
+      final photo = await widget.api.doctorPhoto(
+        widget.caseId,
+        version: version,
+      );
       if (mounted && _audio == audio) setState(() => _doctorPhotoBytes = photo);
     } catch (_) {
       // The voice and markers also work without a portrait.
@@ -306,13 +323,16 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
     if (wt['video_status'] == 'processing' && attempts > 0) {
       _poll = Timer(const Duration(seconds: 6), () async {
         try {
-          final updated = await widget.api.walkthrough(widget.caseId);
-          if (!mounted ||
-              _audio != audio ||
-              updated == null ||
-              updated['id'] != wt['id']) {
-            return;
-          }
+          final recordings = await widget.api.walkthroughs(widget.caseId);
+          if (!mounted || _audio != audio) return;
+          final matches = recordings.where((item) => item['id'] == wt['id']);
+          if (matches.isEmpty) return;
+          final updated = matches.first;
+          setState(() {
+            _allWalkthroughs = _allWalkthroughs
+                .map((item) => item['id'] == updated['id'] ? updated : item)
+                .toList();
+          });
           await _loadVideo(audio, updated, create, attempts - 1);
         } on ApiException {
           if (mounted && _audio == audio) {
@@ -518,20 +538,58 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
     return Scaffold(
       appBar: AppBar(title: Text(uiWord(context, 'walkthrough_title'))),
       body: SafeArea(
-        child: _failed
-            ? Center(
-                child: TextButton.icon(
-                  onPressed: () => unawaited(_load()),
-                  icon: const Icon(Icons.refresh),
-                  label: Text(uiWord(context, 'walkthrough_retry')),
+        child: Column(
+          children: [
+            if (_allWalkthroughs.length > 1)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (var i = 0; i < _allWalkthroughs.length; i++)
+                      ChoiceChip(
+                        selected: i == _selectedIdx,
+                        selectedColor: _teal.withValues(alpha: 0.16),
+                        label: Text(
+                          uiWord(context, switch (_allWalkthroughs[i]['eye']) {
+                            'right' => 'right_eye',
+                            'left' => 'left_eye',
+                            _ => 'retinal_scan',
+                          }),
+                        ),
+                        onSelected: _walkthrough == null && !_failed
+                            ? null
+                            : (_) => unawaited(_selectWalkthrough(i)),
+                      ),
+                  ],
                 ),
-              )
-            : _walkthrough == null
-            ? const Center(child: CircularProgressIndicator())
-            : SingleChildScrollView(
-                padding: const EdgeInsets.all(12),
-                child: _player(),
               ),
+            Expanded(
+              child: _failed
+                  ? Center(
+                      child: TextButton.icon(
+                        onPressed: () => unawaited(
+                          _load(
+                            targetEye: _allWalkthroughs.isEmpty
+                                ? widget.initialEye
+                                : _allWalkthroughs[_selectedIdx]['eye']
+                                      as String?,
+                          ),
+                        ),
+                        icon: const Icon(Icons.refresh),
+                        label: Text(uiWord(context, 'walkthrough_retry')),
+                      ),
+                    )
+                  : _walkthrough == null
+                  ? const Center(child: CircularProgressIndicator())
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.all(12),
+                      child: _player(),
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -642,28 +700,13 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
           ),
           const SizedBox(height: 4),
           Text(doctorName, style: const TextStyle(fontSize: 12, color: _muted)),
-          if (_allWalkthroughs.length > 1) ...[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                for (var i = 0; i < _allWalkthroughs.length; i++)
-                  ChoiceChip(
-                    selected: i == _selectedIdx,
-                    selectedColor: _teal.withValues(alpha: 0.16),
-                    label: Text(
-                      _allWalkthroughs[i]['eye'] == 'right'
-                          ? uiWord(context, 'right_eye')
-                          : _allWalkthroughs[i]['eye'] == 'left'
-                          ? uiWord(context, 'left_eye')
-                          : uiWord(context, 'retinal_scan'),
-                    ),
-                    onSelected: (_) => unawaited(_selectWalkthrough(i)),
-                  ),
-              ],
+          if (isCameraVideo && wt['has_video'] == true && !hasVideo)
+            TextButton.icon(
+              onPressed: () =>
+                  unawaited(_load(targetEye: wt['eye'] as String?)),
+              icon: const Icon(Icons.refresh),
+              label: Text(uiWord(context, 'walkthrough_retry')),
             ),
-          ],
           const SizedBox(height: 12),
 
           // Retinal stage with pins, animated pointer, and corner doctor bubble
@@ -834,7 +877,8 @@ class _PatientWalkthroughPageState extends State<PatientWalkthroughPage> {
                                           child: FittedBox(
                                             fit: BoxFit.cover,
                                             child: SizedBox(
-                                              width: _video!.value.size.width > 0
+                                              width:
+                                                  _video!.value.size.width > 0
                                                   ? _video!.value.size.width
                                                   : 100,
                                               height:

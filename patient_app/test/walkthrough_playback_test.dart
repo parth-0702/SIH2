@@ -11,6 +11,8 @@ class Api extends PatientApi {
   @override
   Future<String?> get token async => 'fake';
   @override
+  Future<Directory?> createWalkthroughDirectory() async => null;
+  @override
   Future<List<Map<String, dynamic>>> walkthroughs(String id) async => [
     await walkthrough(id),
   ];
@@ -43,21 +45,25 @@ class Api extends PatientApi {
 }
 
 class Media extends VideoPlayerPlatform {
-  Media({this.expectedVersion = 'v1'});
-  final String expectedVersion;
+  Media({String expectedVersion = 'v1', Set<String>? allowedVersions})
+    : allowedVersions = allowedVersions ?? {expectedVersion};
+  final Set<String> allowedVersions;
+  final requested = <String>[];
   int count = 0;
   final positions = <int, Duration>{};
   final playing = <int>{};
   @override
   Future<void> init() async {}
   @override
-  Future<void> dispose(int id) async {}
+  Future<void> dispose(int id) async => playing.remove(id);
   @override
   Future<void> setMixWithOthers(bool mix) async {}
   @override
   Future<int> createWithOptions(VideoCreationOptions options) async {
     expect(options.dataSource.httpHeaders['Authorization'], 'Bearer fake');
-    expect(options.dataSource.uri, contains('version=$expectedVersion'));
+    final query = Uri.parse(options.dataSource.uri!).queryParameters;
+    expect(allowedVersions, contains(query['version']));
+    requested.add('${query['kind']}:${query['version']}');
     return ++count;
   }
 
@@ -116,7 +122,8 @@ class BothEyesApi extends Api {
       'eye': 'left',
       'duration_ms': 4000,
       'has_audio': true,
-      'has_video': false,
+      'has_video': true,
+      'lipsync_provider': 'camera',
       'summary_note': 'Left eye summary',
       'events': [
         {'kind': 'pin', 'x': 0.4, 'y': 0.6, 't': 1000, 'label': 'L1'},
@@ -165,21 +172,32 @@ class DelayedVideoApi extends Api {
   var requests = 0;
 
   @override
-  Future<Map<String, dynamic>> walkthrough(String id) async {
+  Future<List<Map<String, dynamic>>> walkthroughs(String id) async {
     requests++;
     if (requests == 2) throw ApiException('Temporary network error', 503);
     final ready = requests >= 33;
-    return {
-      ...await super.walkthrough(id),
-      'has_video': ready,
-      'video_status': ready ? 'ready' : 'processing',
-      'lipsync_provider': 'd-id',
-    };
+    return [
+      await super.walkthrough(id),
+      {
+        ...await super.walkthrough(id),
+        'id': 'v-left',
+        'eye': 'left',
+        'has_video': ready,
+        'video_status': ready ? 'ready' : 'processing',
+        'lipsync_provider': 'd-id',
+      },
+    ];
   }
+
+  @override
+  Future<Uint8List> eyeImage(String id, String? side) => super.eyeImage(id, 'right');
 }
 
 class FileApi extends Api {
   Directory? lastTempDir;
+  @override
+  Future<Directory?> createWalkthroughDirectory() async =>
+      Directory.systemTemp.createTempSync('netra_wt_test_');
   @override
   Future<File?> downloadWalkthroughMedia(
     String caseId,
@@ -190,7 +208,7 @@ class FileApi extends Api {
     lastTempDir = tempDir;
     final ext = kind == 'video' ? 'mp4' : 'wav';
     final file = File('${tempDir.path}/${kind}_$version.$ext');
-    await file.writeAsBytes([1, 2, 3, 4]);
+    file.writeAsBytesSync([1, 2, 3, 4]);
     return file;
   }
 }
@@ -240,51 +258,53 @@ class FileMedia extends VideoPlayerPlatform {
   @override
   Future<Duration> getPosition(int id) async => positions[id] ?? Duration.zero;
   @override
-  Widget buildViewWithOptions(VideoViewOptions options) => const Text('FileAvatar');
+  Widget buildViewWithOptions(VideoViewOptions options) =>
+      const Text('FileAvatar');
 }
 
 void main() {
-  testWidgets('downloads walkthrough media to local temp files and plays smoothly', (
-    tester,
-  ) async {
-    final media = FileMedia();
-    VideoPlayerPlatform.instance = media;
-    final api = FileApi();
-    await tester.binding.setSurfaceSize(const Size(360, 850));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PatientWalkthroughPage(api: api, caseId: 'demo'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(media.sourceTypes, [DataSourceType.file, DataSourceType.file]);
-    expect(find.text('FileAvatar'), findsOneWidget);
-    await tester.tap(find.byTooltip('Play explanation'));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(media.playing, containsAll([1, 2]));
-    final seeksBefore = media.seekCounts[2] ?? 0;
-    // Small drift (< 600ms) must not trigger a jittery keyframe seek.
-    media.positions[1] = const Duration(milliseconds: 250);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(media.seekCounts[2] ?? 0, seeksBefore);
-    final dir = api.lastTempDir;
-    expect(dir, isNotNull);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-  });
+  testWidgets(
+    'downloads walkthrough media to local temp files and plays smoothly',
+    (tester) async {
+      final media = FileMedia();
+      VideoPlayerPlatform.instance = media;
+      final api = FileApi();
+      await tester.binding.setSurfaceSize(const Size(360, 850));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PatientWalkthroughPage(api: api, caseId: 'demo'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(media.sourceTypes, [DataSourceType.file, DataSourceType.file]);
+      expect(find.text('FileAvatar'), findsOneWidget);
+      await tester.tap(find.byTooltip('Play explanation'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(media.playing, containsAll([1, 2]));
+      final seeksBefore = media.seekCounts[2] ?? 0;
+      // Small drift (< 600ms) must not trigger a jittery keyframe seek.
+      media.positions[1] = const Duration(milliseconds: 250);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(media.seekCounts[2] ?? 0, seeksBefore);
+      final dir = api.lastTempDir;
+      expect(dir, isNotNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
 
-  testWidgets('late lip-sync video loads while the explanation is open', (
+  testWidgets('a late video for the second eye loads while its explanation is open', (
     tester,
   ) async {
-    final media = Media();
+    final media = Media(expectedVersion: 'v-left');
     VideoPlayerPlatform.instance = media;
     final api = DelayedVideoApi();
     await tester.binding.setSurfaceSize(const Size(360, 850));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
-        home: PatientWalkthroughPage(api: api, caseId: 'demo'),
+        home: PatientWalkthroughPage(api: api, caseId: 'demo', initialEye: 'left'),
       ),
     );
     await tester.pumpAndSettle();
@@ -329,7 +349,7 @@ void main() {
   testWidgets('patient can switch between right and left eye walkthroughs', (
     tester,
   ) async {
-    final media = Media(expectedVersion: 'v-right');
+    final media = Media(allowedVersions: {'v-right', 'v-left'});
     VideoPlayerPlatform.instance = media;
     await tester.binding.setSurfaceSize(const Size(360, 850));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -341,8 +361,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ChoiceChip), findsNWidgets(2));
     expect(find.text('Right eye summary'), findsOneWidget);
-    // Single-player Audio + Camera mode creates only ONE controller
-    expect(media.count, 1);
+    await tester.tap(find.byTooltip('Play explanation'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(media.playing, {1});
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Left eye'));
+    await tester.pumpAndSettle();
+    expect(find.text('Left eye summary'), findsOneWidget);
+    expect(media.playing, isEmpty);
+    await tester.tap(find.byTooltip('Play explanation'));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(media.playing, {2});
+    expect(media.requested, ['video:v-right', 'video:v-left']);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   });

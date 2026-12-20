@@ -23,6 +23,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 import auth  # noqa: E402
+import patient_api  # noqa: E402
 import walkthrough_api  # noqa: E402
 
 
@@ -55,12 +56,15 @@ class WalkthroughApiTest(unittest.TestCase):
                 "assigned_doctor_id": 1,
                 "patient_id": "pat-1",
                 "status": "Reviewed",
+                "doctor_grade": 2,
+                "submitted_at": "2026-01-01",
             },
         ])
 
         self.app = Flask(__name__)
         self.app.config["TESTING"] = True
         self.app.register_blueprint(walkthrough_api.bp)
+        self.app.register_blueprint(patient_api.bp)
         self.http = self.app.test_client()
 
         # Simple in-memory replacement for GridFS helper functions used by walkthrough_api
@@ -95,6 +99,7 @@ class WalkthroughApiTest(unittest.TestCase):
 
         self.patches = [
             patch.object(walkthrough_api, "get_db", return_value=self.db),
+            patch.object(patient_api, "get_db", return_value=self.db),
             patch.object(auth, "get_db", return_value=self.db),
             patch.object(walkthrough_api, "save_image_to_gridfs", side_effect=fake_save),
             patch.object(walkthrough_api, "get_image_from_gridfs", side_effect=fake_get),
@@ -307,6 +312,26 @@ class WalkthroughApiTest(unittest.TestCase):
         self.assertEqual(pat_res["walkthroughs"][1]["id"], left_wt["id"])
         self.assertEqual(self.http.get(pat_res["walkthroughs"][0]["video_url"], headers=self.pat1).data, b"\x00\x00\x00\x18ftypmp42right")
         self.assertEqual(self.http.get(pat_res["walkthroughs"][1]["audio_url"], headers=self.pat1).data, b"RIFFleft")
+
+        # Publishing a camera recording for the second eye preserves both videos.
+        path = "/api/doc/cases/case-reviewed/walkthrough"
+        timeline = json.dumps({"eye": "left", "duration_ms": 6000, "events": []})
+        for include_video in (True, False):
+            form = {"audio": (io.BytesIO(b"RIFFleft"), "left.wav", "audio/wav"),
+                    "capture_mode": "camera", "timeline": timeline}
+            if include_video:
+                form["video"] = (io.BytesIO(b"\x00\x00\x00\x18ftypmp42left"), "left.mp4", "video/mp4")
+            saved = self.http.post(path, headers=self.doc1, data=form)
+            self.assertEqual(saved.status_code, 201 if include_video else 400, saved.get_json())
+        both = self.http.get("/api/v1/patient/cases/case-reviewed/walkthrough", headers=self.pat1).get_json()
+        self.assertEqual([w["eye"] for w in both["walkthroughs"]], ["right", "left"])
+        for entry in both["walkthroughs"]:
+            self.assertTrue(entry["has_video"])
+            media = self.http.get(entry["video_url"], headers=self.pat1)
+            self.assertEqual(media.data, b"\x00\x00\x00\x18ftypmp42" + entry["eye"].encode())
+        cases = self.http.get("/api/v1/patient/cases", headers=self.pat1).get_json()["cases"]
+        row = next(c for c in cases if c["id"] == "case-reviewed")
+        self.assertEqual(row["walkthrough_eyes"], ["right", "left"])
 
         # Deleting only left eye keeps right eye intact
         self.assertEqual(self.http.delete("/api/doc/cases/case-reviewed/walkthrough?eye=left", headers=self.doc1).status_code, 200)

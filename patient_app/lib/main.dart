@@ -1249,6 +1249,39 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
     });
   }
 
+  Widget walkthroughButtons(BuildContext context, Map<String, dynamic> row) {
+    final listedEyes = row['walkthrough_eyes'];
+    final eyes = listedEyes is List
+        ? listedEyes.whereType<String>().where((eye) => eye == 'right' || eye == 'left').toSet()
+        : <String>{};
+    final choices = eyes.isEmpty ? <String?>[null] : eyes.toList();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final eye in choices)
+            FilledButton.icon(
+              icon: const Icon(Icons.play_circle_outline),
+              label: Text(eye == null
+                  ? uiWord(context, 'watch_explanation')
+                  : '${uiWord(context, 'watch_explanation')} · ${uiWord(context, eye == 'right' ? 'right_eye' : 'left_eye')}'),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => PatientWalkthroughPage(
+                    api: widget.api,
+                    caseId: row['id'] as String,
+                    initialEye: eye,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: future,
@@ -1315,21 +1348,7 @@ class _EyePageState extends State<EyePage> with WidgetsBindingObserver {
                   NextAppointmentCard(appointment: row['next_appointment']),
                   if (row['has_walkthrough'] == true &&
                       const {'Reviewed', 'Referred'}.contains(row['status']))
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: FilledButton.icon(
-                        icon: const Icon(Icons.play_circle_outline),
-                        label: Text(uiWord(context, 'watch_explanation')),
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => PatientWalkthroughPage(
-                              api: widget.api,
-                              caseId: row['id'] as String,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                    walkthroughButtons(context, row),
                   const SizedBox(height: 8),
                   if (row['doctor_name'] != null ||
                       row['ai_grade'] != null &&

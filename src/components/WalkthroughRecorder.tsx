@@ -501,6 +501,7 @@ export function WalkthroughRecorder({
     pointerDownPosRef.current = null;
     const rec = mediaRecorderRef.current;
     if (rec && rec.state !== 'inactive') {
+      setProcessingAudio(true);
       rec.stop();
     }
     setRecording(false);
@@ -605,7 +606,11 @@ export function WalkthroughRecorder({
         const measuredDuration = currentRecordingMs();
         const resolvedMime = normalizeMime(recorder.mimeType || mimeType, withVideo ? 'video/webm' : 'audio/webm');
         const rawBlob = new Blob(chunksRef.current, { type: resolvedMime });
-        if (rawBlob.size === 0) return;
+        if (rawBlob.size === 0) {
+          setProcessingAudio(false);
+          setError('The recording is empty. Record this eye again.');
+          return;
+        }
 
         if (withVideo) {
           const vUrl = URL.createObjectURL(rawBlob);
@@ -770,6 +775,10 @@ export function WalkthroughRecorder({
 
   const saveWalkthrough = async () => {
     if (!audioBlob) return;
+    if (captureMode === 'camera' && !videoBlob) {
+      setError('Camera video is missing. Record this eye again before publishing.');
+      return;
+    }
     setBusy(true);
     setError('');
     setNotice('');

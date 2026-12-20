@@ -787,7 +787,10 @@ def doc_save_walkthrough(case_id: str):
 
     walkthrough_id = uuid.uuid4().hex
     local = request.form.get("video_provider") == "local"
+    capture_mode = request.form.get("capture_mode", "").strip().lower()
     video_file = request.files.get("video")
+    if capture_mode == "camera" and not video_file:
+        return jsonify(error="Camera video is missing. Record this eye again before publishing."), 400
     if local and (not video_file or request.form.get("consent") != "true" or not doctor.get("photo_file_id")):
         return jsonify(error="Confirm photo animation before saving."), 400
     video_file_id = None
@@ -826,7 +829,6 @@ def doc_save_walkthrough(case_id: str):
         metadata={"case_id": case_id, "walkthrough_id": walkthrough_id, "type": f"walkthrough_audio_{walkthrough_id}"},
     )
 
-    capture_mode = request.form.get("capture_mode", "").strip().lower()
     can_lipsync = (
         capture_mode != "photo"
         and video_file_id is None
@@ -1020,7 +1022,7 @@ def patient_get_walkthrough(case_id: str):
             doc_to_dict(d),
             doctor_cache[did],
             media_base=f"/api/v1/patient/cases/{case_id}/walkthrough/media",
-            photo_url=f"/api/v1/patient/cases/{case_id}/doctor-photo?eye={d.get('eye', 'primary')}",
+            photo_url=f"/api/v1/patient/cases/{case_id}/doctor-photo?version={d['id']}",
         )
         if payload:
             payload.pop("video_error", None)
