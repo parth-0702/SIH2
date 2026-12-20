@@ -13,7 +13,7 @@ npm run backend
 npm run dev
 ```
 
-The index uses CPU MiniLM (`sentence-transformers/all-MiniLM-L6-v2`) and persistent Chroma storage in `services/backend/guideline_db`. The first run downloads the model. The corpus contains twelve Markdown files. The original six cover ADA 2026 Section 5, ADA Plate education, WHO 2020, ICMR 2018, ADA's 2016 exercise position statement, and a separately labelled Netra-Screen safety policy. They are summaries of official sources, not copies of full clinical publications or signed clinical validation.
+The index uses CPU MiniLM (`sentence-transformers/all-MiniLM-L6-v2`) and persistent Chroma storage in `services/backend/guideline_db`. The first run downloads the model. The [13 curated Markdown sources](../tests/guideline_references_test.py) include the glucose monitoring summary and a separately labelled Netra-Screen safety policy.
 
 Original NEI/HHS educational PDFs and their source links are in `services/backend/guidelines/reference_pdfs/`. That folder's README explains provenance, scope, and the clinician-review process for adding new sources. These PDFs are not automatically indexed, and are not proof of product accuracy. The mobile app uses everyday headings and limited display-only explanations for common technical terms; original doctor wording remains available and prescriptions/doses are not rewritten.
 

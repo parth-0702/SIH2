@@ -1,10 +1,10 @@
 # Netra-Screen Phase 2 verification
 
-Team #Arjuna · HWA26-4KQ6 · 42 rubric points across R1–R5 and NFR. The table follows every “Done when” check in the organizer’s four-page requirements PDF. **Verified** means a local check ran or versioned evidence supports the claim. **Partial** means a working implementation or scoped result exists with a material limitation. **Open** means the requested evidence or feature is missing.
+HWA26-4KQ6 · 42 rubric points across R1–R5 and NFR. The table follows every “Done when” check in the organizer’s four-page requirements PDF. **Verified** means a local check ran or versioned evidence supports the claim. **Partial** means a working implementation or scoped result exists with a material limitation. **Open** means the requested evidence or feature is missing.
 
-**21 checks supported locally or by recorded evidence, 3 partial.** The 24 checks have different weights. See the [latest rehearsal and three-minute sequence](DEMO_REHEARSAL.md) for the current run. R1.1 has post-capture feedback only. R1.4 and NFR.1 retain their evidence limitations. Password autofill is restricted to local demo servers.
+The [current evidence index](../EVIDENCE.md) maps all 24 checks to code and tests. R1.1 covers post-capture feedback, R1.4 uses controlled images and NFR.1 uses an emulator. NFR.2 meets the coverage threshold with one failing test. The [19 December rehearsal](DEMO_REHEARSAL.md) records earlier results.
 
-[Verification snapshot](verification-snapshot.json) · [Reproduction commands](QUALITY_GATES.md) · [Recording outline](SUBMISSION.md#three-minute-recording-outline)
+[Verification snapshot](verification-snapshot.json) · [Reproduction commands](QUALITY_GATES.md) · [Recording outline](SUBMISSION.md#recording-outline)
 
 ## R1 · Capture and offline queue · 10 points
 
@@ -56,7 +56,7 @@ Team #Arjuna · HWA26-4KQ6 · 42 rubric points across R1–R5 and NFR. The table
 | Check | Status | Implementation and evidence |
 | --- | --- | --- |
 | NFR.1 CPU under 3 seconds and capture works on a 2 GB phone | Partial | [CPU timings](../scripts/benchmark_cpu.py) include decoding, QC, calibrated grading and Grad-CAM. Model initialization took **3.082 s** before service readiness. The first request took **0.664 s**. Twelve subsequent requests had a **0.627 s** median and **0.920 s** maximum. The [2 GB Android test](QUALITY_GATES.md#android-verification) passed intake, rejection, replacement and speech at 360 px in Android 16 WebView with 2,018,820 KiB reported memory. A physical 2 GB handset remains unverified. |
-| NFR.2 One-command suite and at least 60% backend coverage | Verified | `python scripts/verify.py --coverage` produced **74.26%** branch-aware backend coverage, with **259 tests**, **six real integrations**, **zero skips**, and no failures. The [CI workflow](../.github/workflows/verify.yml) enforces the threshold and uploads both reports. |
+| NFR.2 One-command suite and at least 60% backend coverage | Coverage met, suite failing | The [local run](../EVIDENCE.md#local-verification) measured **74.10%** branch-aware coverage. All six live integrations passed. One of 266 tests failed on the local care-plan draft. The [CI workflow](../.github/workflows/verify.yml) checks the suite and the threshold. |
 | NFR.3 Integration test of the main user flow | Verified | [Real MongoDB, GridFS and CPU inference](../tests/mongo_integration_test.py) covers login, capture, case visibility, doctor decision, saved follow-up, report and referral slip. The live test uses a synthetic patient and a de-identified retinal fixture. |
 | NFR.4 One-command setup and README | Verified in a fresh project copy | One [Team-Demo.cmd](../Team-Demo.cmd) invocation installed dependencies, seeded a disposable MongoDB and started all three services. The [first launch check](QUALITY_GATES.md#first-launch) got HTTP 200 from the web root, API and model health endpoints and all three staff sign-ins. The [README](../README.md#windows-team-demo) covers prerequisites, environment and tests. The Windows host already had Node, uv, Python, MongoDB binaries and package caches. A new operating system installation was not tested. |
 
@@ -66,12 +66,16 @@ The [browser test](../tests/walkthrough-browser.cjs) verified preview, pause, se
 
 ## Submission evidence
 
-| Organizer deliverable | Audit result |
+Use team code `HWA26-4KQ6` throughout the submission. The deadline is **20 December 2026 at 2:00 PM**.
+
+| Deliverable | Final check |
 | --- | --- |
-| Working demo covering R1–R5 and NFR | [Demo walkthrough](SUBMISSION.md) and the checks above. Partial items remain available to the evaluator as explicit gaps. |
-| GitHub repository tagged `phase2-final` with history | History present. The tag was absent both locally and on origin when checked on 19 December. The local log shows three distinct author labels before MC-1 for a team of four. Member identities and per-checkpoint compliance need confirmation. |
-| README and one-page architecture diagram | Included in the [README](../README.md#architecture). |
-| Test evidence and three-minute video | [Commands and output locations](QUALITY_GATES.md) and a [three-minute recording outline](SUBMISSION.md#three-minute-recording-outline). The local file `output/Netra-Screen-Phase2-Demo.mp4` is a narrated still-screen walkthrough with captions and [transcript](../output/Netra-Screen-Phase2-Demo.txt). Both audio and video measure 180 seconds. Attach the exported MP4 separately. |
+| Public GitHub repository | Tag the submitted revision `phase2-final` and retain the full commit history. |
+| `HWA26-4KQ6_code.zip` | Include `.git`. Exclude dependency directories, virtual environments, local environment files and private keys. |
+| [README](../README.md) | Check [setup](../README.md#getting-started), environment variables, [tests](../README.md#testing-and-quality-gates) and [architecture](../README.md#architecture). |
+| `HWA26-4KQ6_docs.pdf` | Match the screenshots to R1–R5 and NFR using synthetic cases. |
+| `HWA26-4KQ6_demo.mp4` | Record each requirement in 4–6 minutes. The [outline](SUBMISSION.md#recording-outline) targets five minutes. |
+| [EVIDENCE.md](../EVIDENCE.md) (recommended) | Check each file, test, screenshot and timestamp against the final revision and recording. |
 
 ## Event rules
 

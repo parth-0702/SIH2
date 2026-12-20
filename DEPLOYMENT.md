@@ -70,7 +70,7 @@ This document details the production deployment architecture, step-by-step setup
 
 ### Option B: Manual Web Service Setup
 1. In the Render Dashboard, select **New** -> **Web Service**.
-2. Connect your Git repository (`parth-0702/SIH2`).
+2. Connect your Git repository.
 3. Set the following fields:
    - **Name**: `netrascreen-api`
    - **Region**: Oregon (or your preferred region)
@@ -128,7 +128,7 @@ invitation** if the existing link has expired.
 ## 4. Vercel Frontend Deployment
 
 1. Log in to [Vercel](https://vercel.com/) and click **Add New** -> **Project**.
-2. Import your Git repository (`parth-0702/SIH2`).
+2. Import your Git repository.
 3. Set project settings:
    - **Framework Preset**: `Vite`
    - **Root Directory**: `./`

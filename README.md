@@ -6,7 +6,6 @@
 
   <p>
     <img src="https://img.shields.io/badge/Status-Research%20Prototype-amber" alt="Research prototype"/>
-    <a href="https://github.com/parth-0702/SIH2/actions/workflows/verify.yml"><img src="https://github.com/parth-0702/SIH2/actions/workflows/verify.yml/badge.svg" alt="Verify workflow"/></a>
     <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=000" alt="React 19"/>
     <img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=fff" alt="TypeScript"/>
     <img src="https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=fff" alt="Vite"/>
@@ -18,7 +17,9 @@
   </p>
 
   <p>
-    <a href="docs/PHASE2_REQUIREMENTS.md">Phase 2 Evidence</a> ·
+    <a href="EVIDENCE.md">HWA26-4KQ6 · Requirement evidence</a> ·
+    <a href="#windows-team-demo">Run locally</a> ·
+    <a href="#testing-and-quality-gates">Run tests</a> ·
     <a href="docs/SUBMISSION.md">Demo Guide</a> ·
     <a href="docs/QUALITY_GATES.md">Quality Gates</a> ·
     <a href="patient_app/README.md">Patient App</a> ·
@@ -43,7 +44,7 @@
 - [Privacy, Safety and Ethics](#privacy-safety-and-ethics)
 - [Proposed Business Model](#proposed-business-model)
 - [Roadmap](#roadmap)
-- [Team, Contributing and License](#team-contributing-and-license)
+- [Contributing and License](#contributing-and-license)
 
 ---
 
@@ -86,7 +87,7 @@
 
 ```mermaid
 flowchart LR
-    Worker["Health Worker · React PWA"] -->|"Live QC & consent"| Queue["IndexedDB Offline Queue"]
+    Worker["Health Worker · React PWA"] -->|"Photo checks & consent"| Queue["IndexedDB Offline Queue"]
     Queue -->|"Reconnect & sync"| API["Flask API · Auth, QC, Routing, RAG"]
     Worker -->|"Online capture"| API
     API -->|"Validated image"| Model["Private FastAPI · EfficientNet-B4 + Grad-CAM"]
@@ -181,23 +182,13 @@ flowchart LR
 
 ## Screenshots and Demo
 
-* Follow the 3-minute walkthrough in [docs/SUBMISSION.md](docs/SUBMISSION.md) or the [Phase 2 evidence index](docs/PHASE2_REQUIREMENTS.md).
-* Calibration and retake benchmark visuals already in the repo: [IDRiD Reliability Diagram](docs/IDRiD-reliability.png) · [R1 Retake Comparison](docs/r1_retake_comparison.png).
+Follow a synthetic case from capture to referral in the [demo guide](docs/SUBMISSION.md). The [evidence index](EVIDENCE.md) links each requirement to its implementation and checks.
 
-> [!NOTE]
-> Screenshots must use seeded synthetic demo data only (never real patient data).
+| Original retinal fixture | Grad-CAM for the same image |
+| --- | --- |
+| ![Retinal image used for the uncertainty example](docs/audit-assets/uncertain-original.png) | ![Model influence overlay for the uncertainty example](docs/audit-assets/uncertain-overlay.png) |
 
-<!-- TODO: Capture these 4 screens from the seeded local demo (Team-Demo.cmd / npm start) and save them under docs/assets/screenshots/:
-  - docs/assets/screenshots/hw-capture.png          (Health worker bilateral capture and photo quality checks)
-  - docs/assets/screenshots/doctor-review-gradcam.png (Doctor review with Grad-CAM overlay)
-  - docs/assets/screenshots/patient-app.png         (Flutter patient app reviewed care plan)
-  - docs/assets/screenshots/reviewed-pdf-report.png (Generated ReportLab PDF referral slip)
-Then uncomment the markdown below:
-![Health worker capture](docs/assets/screenshots/hw-capture.png)
-![Doctor review with Grad-CAM](docs/assets/screenshots/doctor-review-gradcam.png)
-![Patient app](docs/assets/screenshots/patient-app.png)
-![Reviewed PDF report](docs/assets/screenshots/reviewed-pdf-report.png)
--->
+[Controlled retake comparison](docs/r1_retake_comparison.png) · [IDRiD reliability diagram](docs/IDRiD-reliability.png)
 
 ---
 
@@ -283,7 +274,7 @@ SIH2/
 │       ├── gradcam.py          # Retina-bounded Grad-CAM v2
 │       └── models/             # Checkpoint .pth, .meta.json, .calibration.json
 ├── patient_app/                # Flutter Android patient companion app
-├── docs/                       # Reports, calibration notes, SVG assets, proof PDFs
+├── docs/                       # Verification reports, calibration notes and diagrams
 ├── scripts/                    # verify.py, benchmark_cpu.py, evaluate_r1_retake.py, dev.mjs
 ├── tests/                      # Python unittest, Node tests, Playwright browser tests
 ├── Team-Demo.cmd               # One-command Windows launcher
@@ -410,7 +401,7 @@ The local option uses the application server and does not send the photo or reco
 
 ## Testing and Quality Gates
 
-See [docs/QUALITY_GATES.md](docs/QUALITY_GATES.md) and [docs/verification-snapshot.json](docs/verification-snapshot.json) for full CI and local verification commands.
+Use the backend virtual environment from [Manual Setup](#manual-setup). The combined suite starts its own disposable database and CPU inference service. Put `mongod` on PATH or pass `--mongod "path/to/mongod.exe"` to the runner. See [verification commands](docs/QUALITY_GATES.md) and [current results](EVIDENCE.md#local-verification).
 
 ```powershell
 npm run build
@@ -422,7 +413,7 @@ services/backend/.venv/Scripts/python tests/ml_contract.py
 services/backend/.venv/Scripts/python scripts/benchmark_cpu.py
 ```
 
-* [Latest recorded verification](docs/verification-snapshot.json) includes 255 Python tests, six live integrations, zero skips, 73.8% branch-aware backend coverage, 56 web tests and 50 Flutter tests. Lighthouse scored the capture page 100/100. CPU model startup took 3.082 s and the first grading request took 0.664 s. The next 12 requests had a 0.627 s median and 0.920 s maximum.
+* The [19 December snapshot](docs/verification-snapshot.json) records earlier CPU timings, accessibility checks and Android emulator results.
 * **Bilateral & Browser Checks:** `services/backend/.venv/Scripts/python.exe tests/bilateral_test.py`, `node tests/bilateral-browser.cjs`, `node tests/offline-capture-browser.cjs` (requires Playwright + Microsoft Edge after `npm run build`).
 
 ---
@@ -438,7 +429,7 @@ services/backend/.venv/Scripts/python scripts/benchmark_cpu.py
 
 ## Privacy, Safety and Ethics
 
-**QR codes and report links** use `PUBLIC_REPORT_BASE_URL` or fall back to `PUBLIC_APP_URL`. Local links stay on the demo installation. To open a link on a phone, configure a reachable HTTPS frontend connected to the same API. Only a linked patient, the submitting health worker or the assigned doctor can see a reviewed report, image or PDF. A patient signs in with the activated account email and password. A pending link only shows review status.
+**QR codes and report links** use `PUBLIC_REPORT_BASE_URL` or fall back to `PUBLIC_APP_URL`. Local links stay on the demo installation. To open a link on a phone, configure a reachable HTTPS frontend connected to the same API. Anyone with the complete QR code or report link can view the reviewed report, images and PDF. Share it privately with the intended recipient. A pending link only shows review status.
 
 * **Authentication & RBAC:** `bcrypt` (cost factor 12) password hashing, JWT auth, and server-side `@role_required(...)` guards (Health Worker, Doctor, Admin). No public staff signup; patient access requires single-use email invitation or existing account.
 * **Pseudonymous Images & Encrypted PII:** GridFS stores retinal scans under random case IDs; identifying patient details are encrypted in a separate collection (`services/backend/private_records.py`) and encrypted in the offline IndexedDB queue.
@@ -482,8 +473,7 @@ flowchart LR
 
 ---
 
-## Team, Contributing and License
+## Contributing and License
 
-* **Team:** **#Arjuna** (`HWA26-4KQ6`) — repository contributors: **Oza Parth Bharat** and **Manav206** (`manavlakhnai`).
 * **Contributing:** Fork or branch from `main`, keep clinical/safety boundaries intact, and run `npm run build`, `npm test`, and `scripts/verify.py` before opening a pull request.
 * **License:** No `LICENSE` file is currently present in this repository (all rights reserved by default until a license is added).

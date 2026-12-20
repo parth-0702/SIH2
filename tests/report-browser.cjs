@@ -12,15 +12,17 @@ async function main() {
     page.setDefaultTimeout(15000);
     const errors = [];
     page.on('pageerror', err => errors.push(err.message));
-    const token = require('node:crypto').randomUUID();
+    const reportPath = '/api/public/report/sample';
     await page.route('**/api/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
-      assert.ok(!url.href.includes(token));
-      if (url.pathname === '/api/v1/patient/login') return route.fulfill({json: {token}});
-      if (!url.pathname.startsWith('/api/public/report/') ||
-          request.headers().authorization !== 'Bearer ' + token) {
-        return route.fulfill({status: 401, json: {error: 'Sign in'}});
+      if (url.pathname.startsWith('/api/public/report/')) {
+        assert.ok(url.pathname === reportPath || url.pathname.startsWith(reportPath + '/'));
+        assert.equal(request.headers().authorization, undefined);
+        assert.equal(request.headers().cookie, undefined);
+      } else {
+        assert.notEqual(url.pathname, '/api/v1/patient/login');
+        return route.fulfill({status: 401});
       }
       if (url.pathname.endsWith('/image')) return route.fulfill({
         path: 'docs/audit-assets/non_referable-original.png', contentType: 'image/png',
@@ -31,22 +33,15 @@ async function main() {
     });
     const url = 'http://127.0.0.1:5191/report/sample';
     await page.goto(url, {waitUntil: 'domcontentloaded'});
-    const email = page.locator('input[name=email]');
-    await email.waitFor();
-    assert.equal(await page.locator('.scan-report-page').count(), 0);
-    await email.fill('sample@example.invalid');
-    await page.locator('input[type=password]').fill(require('node:crypto').randomUUID());
-    await page.locator('form button').click();
     await page.locator('.scan-report-page img').nth(1).waitFor();
-    assert.equal(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('sample@example.invalid')), false);
-    assert.equal(await page.evaluate(key => JSON.stringify([localStorage, sessionStorage]).includes(key), token), false);
+    assert.equal(await page.locator('input[type=password]').count(), 0);
     const download = page.waitForEvent('download');
     await page.locator('.scan-primary-action').click();
     assert.equal((await download).suggestedFilename(), 'netra-report.pdf');
     await page.reload({waitUntil: 'domcontentloaded'});
-    await email.waitFor();
+    await page.locator('.scan-report-page img').nth(1).waitFor();
     assert.deepEqual(errors, []);
-    console.log('Protected report sign-in, image, overlay, PDF and reload passed.');
+    console.log('Direct QR report, image, overlay, PDF and reload without login passed.');
   } finally {
     await browser?.close();
     server.httpServer.close();

@@ -128,20 +128,17 @@ class PublicReportPendingTest(unittest.TestCase):
         self.assertFalse(any(k.startswith("patient_") for k in body))
         img = self.client.get("/api/public/report/pending-token/image?type=heatmap")
         self.assertEqual(img.status_code, 409)
+        self.assertEqual(self.client.get("/api/public/report/pending-token/pdf").status_code, 409)
 
-    def test_reviewed_returns_clinical_details(self):
-        from auth import make_token
+    def test_valid_qr_opens_reviewed_report_without_login(self):
         url = "/api/public/report/reviewed-token"
         for suffix in ("", "/image", "/pdf"):
-            self.assertEqual(self.client.get(url + suffix).status_code, 401)
-        self.db.users.rows.extend([{"id": 3, "role": "doctor"}, {"id": 4, "role": "patient", "patient_id": "p4"}])
-        for uid, role in [(3, "doctor"), (4, "patient")]:
-            headers = {"Authorization": "Bearer " + make_token(uid, role)}
-            for suffix in ("", "/image", "/pdf"):
-                self.assertEqual(self.client.get(url + suffix, headers=headers).status_code, 403)
-        self.db.cases.rows[1]["patient_id"] = "p4"
-        res = self.client.get(url, headers=headers)
+            self.assertEqual(self.client.get(url + "-invalid" + suffix).status_code, 404)
+            self.assertEqual(self.client.get("/api/public/report/case-reviewed-report" + suffix).status_code, 404)
+        res = self.client.get(url)
         self.assertEqual(res.status_code, 200, res.json)
+        self.assertEqual(res.headers["Cache-Control"], "private, no-store")
+        self.assertEqual(res.headers["Referrer-Policy"], "no-referrer")
         body = res.json
         self.assertFalse(body.get("awaiting_doctor_review"))
         self.assertEqual(body.get("status"), "Reviewed")

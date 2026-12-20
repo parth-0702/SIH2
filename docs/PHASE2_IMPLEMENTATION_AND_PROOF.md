@@ -2,7 +2,7 @@
 
 > Historical snapshot. Use the [current checklist](PHASE2_REQUIREMENTS.md) and [demo rehearsal](DEMO_REHEARSAL.md) for the presentation. Capture checks now run after photo selection. The live viewfinder described below is no longer available.
 
-**Team:** #Arjuna (`HWA26-4KQ6`)  
+**Team code** `HWA26-4KQ6`
 **Scope:** Full breakdown of Phase-2 requirements (**R1–R5 + NFR**, 42 rubric points), implementation logic, created/modified files, verification coverage, remaining field/submission tasks, and measured proof.  
 **Clinical Governance Notice:** *Research and hackathon prototype. Not a clinically validated medical device (`clinicallyValidated: false`). Doctors make all clinical decisions.*
 
@@ -10,14 +10,14 @@
 
 ## 1. Executive Summary & Rubric Coverage
 
-| Code | Requirement | Points | Checked In | Status | Proof Document |
+| Code | Requirement | Points | Checked In | Status | Evidence |
 |---|---|---:|---|---|---|
-| **R1** | Health-worker capture app with quality guidance & offline queue | 10 | MC-2 | `R1.1–R1.3` Verified; `R1.4` Partial (controlled benchmark) | [Netra_Screen_R1_Proof.pdf](Netra_Screen_R1_Proof.pdf) |
-| **R2** | Validated DR grading with calibrated confidence & Grad-CAM | 9 | MC-2 | **All 4 checks Verified** | [Netra_Screen_R2_MC2_Proof.pdf](Netra_Screen_R2_MC2_Proof.pdf) |
-| **R3** | Doctor review, referral & automatic follow-up workflow | 7 | MC-3 | `R3.2, R3.4` Verified locally; `R3.1, R3.3` Partial | [Netra_Screen_R3_Proof.pdf](Netra_Screen_R3_Proof.pdf) |
-| **R4** | Role-based access & protection of retinal images and patient data | 7 | MC-3 | `R4.1, R4.2 (main), R4.4` Verified locally; `R4.3` Partial | [Netra_Screen_R4_Proof.pdf](Netra_Screen_R4_Proof.pdf) |
-| **R5** | Telugu & Hindi support and accessible capture app | 5 | MC-4 | `R5.3, R5.4` Verified; `R5.1, R5.2` Partial | [Netra_Screen_R5_Proof.pdf](Netra_Screen_R5_Proof.pdf) |
-| **NFR** | Performance (`< 3s` CPU), automated tests (`>= 60%`) & 1-command setup | 4 | MC-4 | `NFR.2, NFR.3` Verified; `NFR.1, NFR.4` Partial | [Netra_Screen_NFR_Proof.pdf](Netra_Screen_NFR_Proof.pdf) |
+| **R1** | Health-worker capture app with quality guidance & offline queue | 10 | MC-2 | `R1.1–R1.3` Verified; `R1.4` Partial (controlled benchmark) | [R1 checks](../EVIDENCE.md#requirement-map) |
+| **R2** | Validated DR grading with calibrated confidence & Grad-CAM | 9 | MC-2 | **All 4 checks Verified** | [R2 checks](../EVIDENCE.md#requirement-map) |
+| **R3** | Doctor review, referral & automatic follow-up workflow | 7 | MC-3 | `R3.2, R3.4` Verified locally; `R3.1, R3.3` Partial | [R3 checks](../EVIDENCE.md#requirement-map) |
+| **R4** | Role-based access & protection of retinal images and patient data | 7 | MC-3 | `R4.1, R4.2 (main), R4.4` Verified locally; `R4.3` Partial | [R4 checks](../EVIDENCE.md#requirement-map) |
+| **R5** | Telugu & Hindi support and accessible capture app | 5 | MC-4 | `R5.3, R5.4` Verified; `R5.1, R5.2` Partial | [R5 checks](../EVIDENCE.md#requirement-map) |
+| **NFR** | Performance (`< 3s` CPU), automated tests (`>= 60%`) & 1-command setup | 4 | MC-4 | `NFR.2, NFR.3` Verified; `NFR.1, NFR.4` Partial | [NFR checks](../EVIDENCE.md#requirement-map) |
 
 ---
 
@@ -129,8 +129,8 @@ These items are **honestly disclosed** as operational/field tasks rather than co
    * **R3.4 & R5.2:** Test local reminder delivery and Telugu/Hindi TTS audio output on a physical Android phone.
    * **NFR.1 & NFR.4:** Benchmark capture app memory on a physical **2 GB RAM** Android phone and run `Team-Demo.cmd` on a clean machine.
 2. **Submission Packaging:**
-   * Capture 4 live demo screenshots into `docs/assets/screenshots/` and uncomment them in [README.md](../README.md).
-   * Record the final 3-minute Phase-2 walkthrough video following [docs/SUBMISSION.md](SUBMISSION.md).
+   * Include screenshots covering R1–R5 and NFR in `HWA26-4KQ6_docs.pdf`.
+   * Record the 4–6 minute walkthrough following the [demo guide](SUBMISSION.md).
    * Tag the final submitted commit as `phase2-final` (`git tag phase2-final && git push origin phase2-final`).
 
 ---

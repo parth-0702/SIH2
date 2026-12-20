@@ -147,7 +147,7 @@ def assign_doctor(
     Skip doctors whose pending case count >= OVERFLOW_THRESHOLD.
     If all doctors are over threshold, assign to the doctor with the smallest pending queue.
 
-    Returns (doctor_id, routing_note).
+    Returns (doctor_id, routing_note), with an optional third item for audit details.
     """
     database = db if db is not None else get_db()
 
@@ -158,68 +158,52 @@ def assign_doctor(
     if not doctors:
         raise RuntimeError("No doctors seeded in database.")
 
-    # Count pending cases per doctor
+    # A worker's simulation has a separate queue from real cases and other workers.
     pending = {}
     for doc in doctors:
         doc_id = doc["id"]
+        query = pending_case_query(doc_id)
         if simulated_by is None:
-            query = {
-                "assigned_doctor_id": doc_id,
-                "status": "Pending",
-                "simulated": {"$ne": 1},
-            }
+            query["simulated"] = {"$ne": 1}
         else:
-            query = {
-                "assigned_doctor_id": doc_id,
-                "status": "Pending",
-                "simulated": 1,
-                "health_worker_id": simulated_by,
-            }
-        count = database.cases.count_documents(query)
-        pending[doc_id] = count
+            query.update(simulated=1, health_worker_id=simulated_by)
+        pending[doc_id] = database.cases.count_documents(query)
 
-    # Sort by distance
-    ranked = sorted(
-        doctors,
-        key=lambda d: haversine_km(case_lat, case_lon, d["latitude"], d["longitude"]),
-    )
+    ranked = [
+        (haversine_km(case_lat, case_lon, doc["latitude"], doc["longitude"]), doc)
+        for doc in doctors
+    ]
+    ranked.sort(key=lambda entry: entry[0])
 
     skipped_notes = []
-    for doc in ranked:
-        dist_km = haversine_km(case_lat, case_lon, doc["latitude"], doc["longitude"])
-        if pending[doc["id"]] < OVERFLOW_THRESHOLD:
+    fallback = False
+    for dist_km, doc in ranked:
+        count = pending[doc["id"]]
+        if count < OVERFLOW_THRESHOLD:
             note = f"Assigned to {doc['name']} ({doc['place_name']}, {dist_km:.0f} km away)."
-            if skipped_notes:
-                note += " Skipped: " + "; ".join(skipped_notes) + "."
-            details = {
-                "distance_km": round(dist_km, 3),
-                "pending_count": pending[doc["id"]],
-                "overflow_threshold": OVERFLOW_THRESHOLD,
-                "queue_counts": {str(key): value for key, value in pending.items()},
-                "skipped": list(skipped_notes),
-                "fallback": False,
-            }
-            return (doc["id"], note, details) if return_details else (doc["id"], note)
-        else:
-            skipped_notes.append(
-                f"{doc['name']}'s queue full ({pending[doc['id']]} pending)"
-            )
+            break
+        skipped_notes.append(f"{doc['name']}'s queue full ({count} pending)")
+    else:
+        # With every queue full, distance breaks ties between the shortest queues.
+        fallback = True
+        dist_km, doc = min(ranked, key=lambda entry: pending[entry[1]["id"]])
+        count = pending[doc["id"]]
+        note = (
+            f"All doctors at capacity. Assigned to {doc['name']} "
+            f"({doc['place_name']}, {dist_km:.0f} km away, {count} pending)."
+        )
 
-    # Everyone is over threshold — pick smallest queue
-    fallback = min(ranked, key=lambda d: pending[d["id"]])
-    dist_km = haversine_km(case_lat, case_lon, fallback["latitude"], fallback["longitude"])
-    note = (
-        f"All doctors at capacity. Assigned to {fallback['name']} "
-        f"({fallback['place_name']}, {dist_km:.0f} km away, "
-        f"{pending[fallback['id']]} pending). "
-        "Skipped: " + "; ".join(skipped_notes) + "."
-    )
+    if skipped_notes:
+        note += " Skipped: " + "; ".join(skipped_notes) + "."
+    if not return_details:
+        return doc["id"], note
+
     details = {
         "distance_km": round(dist_km, 3),
-        "pending_count": pending[fallback["id"]],
+        "pending_count": count,
         "overflow_threshold": OVERFLOW_THRESHOLD,
         "queue_counts": {str(key): value for key, value in pending.items()},
-        "skipped": list(skipped_notes),
-        "fallback": True,
+        "skipped": skipped_notes,
+        "fallback": fallback,
     }
-    return (fallback["id"], note, details) if return_details else (fallback["id"], note)
+    return doc["id"], note, details

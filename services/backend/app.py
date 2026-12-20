@@ -377,14 +377,9 @@ def notifications_unsubscribe(token):
     )
 
 
-# ── Signed QR report routes ─────────────────────────────────────────────────
-
-def _can_read_report(case):
-    user = g.user
-    return ((user["role"] == "patient" and bool(user.get("patient_id"))
-             and user["patient_id"] == case.get("patient_id"))
-            or (user["role"] == "doctor" and user["id"] == case.get("assigned_doctor_id"))
-            or (user["role"] == "health_worker" and user["id"] == case.get("health_worker_id")))
+# ── QR report routes ────────────────────────────────────────────────────────
+# The QR token is the credential for these three routes. Staff and patient
+# account routes continue to enforce their own session and case permissions.
 
 
 @app.route("/api/public/report/<token>", methods=["GET"])
@@ -399,10 +394,12 @@ def public_report(token):
     return _reviewed_report(db, case)
 
 
-@role_required("patient", "doctor", "health_worker", limit=30)
 def _reviewed_report(db, case):
-    if not _can_read_report(case) or case.get("status") not in ("Reviewed", "Referred"):
+    if case.get("status") not in ("Reviewed", "Referred"):
         return jsonify(error="Report unavailable"), 403
+    limited = rate_limit(db, "qr_report", request.remote_addr or "unknown", 30, 60)
+    if limited is not None:
+        return limited
     item = enrich_case(db, doc_to_dict(case))
     status = item["status"]
     payload = {
@@ -470,10 +467,12 @@ def public_report_image(token):
     return _reviewed_image(db, case)
 
 
-@role_required("patient", "doctor", "health_worker", limit=30)
 def _reviewed_image(db, case):
-    if not _can_read_report(case) or case.get("status") not in ("Reviewed", "Referred"):
+    if case.get("status") not in ("Reviewed", "Referred"):
         return jsonify(error="Report unavailable"), 403
+    limited = rate_limit(db, "qr_report_image", request.remote_addr or "unknown", 30, 60)
+    if limited is not None:
+        return limited
     image_type = request.args.get("type", "photo")
     file_fields = {"photo": "image_file_id", "heatmap": "heatmap_file_id"}
     if image_type not in file_fields:
@@ -505,10 +504,12 @@ def public_report_pdf(token):
     return _reviewed_pdf(db, case)
 
 
-@role_required("patient", "doctor", "health_worker", limit=30)
 def _reviewed_pdf(db, case):
-    if not _can_read_report(case) or case.get("status") not in ("Reviewed", "Referred"):
+    if case.get("status") not in ("Reviewed", "Referred"):
         return jsonify(error="Report unavailable"), 403
+    limited = rate_limit(db, "qr_report_pdf", request.remote_addr or "unknown", 30, 60)
+    if limited is not None:
+        return limited
     case_id = case["id"]
     item = enrich_case(db, doc_to_dict(case))
     photo_res = get_image_from_gridfs(db, file_id=item.get("image_file_id"), case_id=case_id, image_type="photo")

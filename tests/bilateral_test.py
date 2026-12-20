@@ -100,8 +100,10 @@ class BilateralTest(unittest.TestCase):
         saved = review(grades, 2)
         self.assertEqual(saved.status_code, 200, saved.data)
         self.assertEqual(saved.json["eye_grades"], grades)
-        self.assertEqual(self.client.get(public, headers=self.headers[2]).json["eye_grades"], grades)
-        self.assertEqual(self.client.get(public + "/image?eye=right", headers=self.headers[2]).data, RIGHT)
+        self.assertEqual(self.client.get(public).json["eye_grades"], grades)
+        self.assertEqual(self.client.get(public + "/image?eye=right").data, RIGHT)
+        self.assertEqual(self.client.get(public + "/image?eye=left&type=heatmap").data, LEFT)
+        self.assertTrue(self.client.get(public + "/pdf").data.startswith(b"%PDF"))
         self.db.cases.update_one({"id": cid}, {"$set": {"patient_id": "p"}})
         path = "/api/v1/patient/cases/" + cid + "/image?eye=left"
         self.assertEqual(self.client.get(path, headers=self.headers[4]).data, LEFT)

@@ -6,11 +6,7 @@
 
 ## Local Phase 2 verification
 
-See the [latest rehearsal](DEMO_REHEARSAL.md) for current measurements, the role-by-role sequence and the three partial requirements. The figures below and the sample narration refer to the earlier [verification snapshot](verification-snapshot.json).
-
-[Current checklist and measurements](PHASE2_REQUIREMENTS.md) · [Automated checks](../.github/workflows/verify.yml)
-
-The latest local Phase 2 run passed 57 web tests, 52 Flutter tests and 259 Python tests, including six live integration checks with zero skips. Branch-aware backend coverage was 74.26%. Use the latest CI run for the submitted revision.
+Use the [current test results and requirement map](../EVIDENCE.md) alongside the [CI workflow](../.github/workflows/verify.yml). The [earlier rehearsal](DEMO_REHEARSAL.md) includes setup instructions and synthetic cases.
 
 ## What to inspect
 
@@ -23,16 +19,18 @@ The latest local Phase 2 run passed 57 web tests, 52 Flutter tests and 259 Pytho
 | What continues after review? | [Patient API](../services/backend/patient_api.py), [Flutter client](../patient_app/lib/main.dart) | [Consent and handoff](../tests/patient_handoff_test.py), [mobile recovery](../patient_app/test/reliability_test.dart) |
 | How is uncertainty measured? | [Training](../services/ml/train_robust.py), [calibration profile](../services/ml/models/robust_efficientnet_b4_dr.calibration.json) | [Held-out results and exclusions](calibration.md), [calibration tests](../tests/calibration_test.py) |
 
-## Three-minute recording outline
+## Recording outline
 
-| Time | Show on screen | Suggested narration |
+Plan for five minutes within the 4–6 minute limit. Use separate worker, doctor and administrator browser profiles. Select the location while connected and open the assigned doctor's queue before the upload. Use the same synthetic case ID throughout.
+
+| Planned time | Show on screen | Requirements |
 | --- | --- | --- |
-| 0 to 25 s | Replay the capture guide at 360 px, switch to Telugu and select a photo. | The app checks blur, lighting and the visible retinal field as soon as we select a photo. |
-| 25–55 s | Use synthetic intake details, reject a dark image, tap Listen, replace the image, save offline, reload and reconnect. Show the [20-pair comparison](R1_RETAKE_EVALUATION.md). | “The capture survives an offline reload. In our controlled image test, 16 first attempts failed quality checks and all 20 replacement images passed.” |
-| 55–85 s | Show the result, per-eye Grad-CAM, uncertainty priority, reliability diagram and [APTOS results](MC2_EVALUATION_REPORT.md). | “The held-out APTOS test reached 0.9109 kappa. On a separate IDRiD test, temperature scaling reduced confidence error from 36.52 to 18.47 percent. A doctor reviews the case.” |
-| 85–125 s | Open the assigned doctor’s queue, override one grade, record notes, create the referral and open the slip. Show the grade-based follow-up date and the scheduled reminder dates. | “The override is recorded. The slip names the nearest eye hospital in our directory, and the configured grade template supplies a follow-up date.” |
-| 125–150 s | Sign in as the admin and show the review audit event. Show a wrong-role 403 and the login integration’s 429 assertion. | “The audit view shows the action, case, actor and timestamp. It does not expose the clinical notes.” |
-| 150–180 s | Show the start command, browser accessibility report, coverage summary and CPU benchmark with initialization and grading times shown separately. | “All 259 Python tests passed, including six live integrations. On this computer, model startup took 3.082 seconds. The first grading request took 0.664 seconds and the slowest subsequent request took 0.920 seconds.” |
+| 00:00–00:35 | Replay the five-step guide, switch languages and show the 360 px form and recorded accessibility result. | R5.1, R5.3, R5.4 |
+| 00:35–01:35 | Generate an ID, enter age and diabetes duration, select a dark image and play the warning. Replace it, save offline, reload and reconnect. Show the [controlled retake chart](r1_retake_comparison.png). | R1.1–1.4, R5.2 |
+| 01:35–02:15 | Show [APTOS grading results](MC2_EVALUATION_REPORT.md), the separate [IDRiD calibration chart](IDRiD-reliability.png), uncertainty flag and Grad-CAM for each eye. | R2.1–2.4 |
+| 02:15–03:15 | Match the pending case in the priority queue. Change a grade, add notes, save the referral and open the slip. Show the follow-up date and reminder schedule. | R3.1–3.4 |
+| 03:15–04:05 | Find the override in the audit log. Show the role and rate-limit tests, pending and reviewed report controls, and the [identity storage layout](PATIENT_DATA_STORAGE.md). Keep access tokens off screen. | R4.1–4.4 |
+| 04:05–05:00 | Show initialization and prediction timing separately, the emulator configuration, latest suite status, coverage, six live integration results and the startup command. | NFR.1–1.4 |
 
 The location lookup needs connectivity. For an offline walkthrough after dependency installation, use the [verification runner](../scripts/verify.py). Its integration tests sign a fixed test location and use the real local model and database. The bilateral tests use deterministic substitutes for inference. A simulated queue cannot establish patient impact.
 
@@ -40,7 +38,7 @@ The location lookup needs connectivity. For an offline walkthrough after depende
 
 - **Morning** — Run one case and one rejected capture. Record the mentor's exact concern, the observed failure and the expected behavior.
 - **Evening** — Replay the same case, show the change and link its regression test. Distinguish what was completed during the event from earlier work.
-- **Final submission** — Identify the tested commit, include the run summary, and match the narration and deck to that revision. Use the event's actual duration and format rules. Add captions and a text transcript based on the final cut.
+- **Final submission** — Identify the tested commit, include the run summary, and match the narration and deck to that revision. Match the timestamps and screenshots in [EVIDENCE.md](../EVIDENCE.md) to the final cut.
 
 ## R1 Verification & MC-2 Demo Flow
 

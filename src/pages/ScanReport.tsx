@@ -38,26 +38,25 @@ export default function ScanReport() {
   return <ReportContent key={token} token={token} />;
 }
 
-async function fetchReport(url: string, access: string) {
+async function fetchReport(url: string) {
   return fetch(url, {
     redirect: 'error', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
-    headers: access ? { Authorization: 'Bearer ' + access } : {},
   });
 }
 
-function ReportPhoto({ url, access, alt }: { url: string; access: string; alt: string }) {
+function ReportPhoto({ url, alt }: { url: string; alt: string }) {
   const [src, setSrc] = useState('');
   useEffect(() => {
     let active = true;
     let local = '';
     setSrc('');
-    fetchReport(url, access).then(async response => {
+    fetchReport(url).then(async response => {
       if (!response.ok) return;
       const blob = await response.blob();
       if (active) setSrc(local = URL.createObjectURL(blob));
     }).catch(() => {});
     return () => { active = false; if (local) URL.revokeObjectURL(local); };
-  }, [url, access]);
+  }, [url]);
   return src ? <img src={src} alt={alt} /> : <span>{alt}</span>;
 }
 
@@ -67,54 +66,25 @@ function ReportContent({ token }: { token: string }) {
   const [chosen, choose] = useState<Eye>();
   const [report, setReport] = useState<PublicReport | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [intro, setIntro] = useState(true);
   const [reveal, setReveal] = useState(52);
 
-  const [access, setAccess] = useState(() => localStorage.getItem('netra_jwt') || '');
-  const [signIn, setSignIn] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [denied, setDenied] = useState(false);
 
   useEffect(() => {
     let active = true;
-    fetchReport(BASE + '/public/report/' + encodeURIComponent(token), access)
+    fetchReport(BASE + '/public/report/' + encodeURIComponent(token))
       .then(async response => {
-        if (response.status === 401 || response.status === 403) {
-          if (active) {
-            setSignIn(true);
-            setDenied(Boolean(access));
-          }
-          return;
-        }
         if (!response.ok) throw new Error();
         const data = await response.json();
         if (active) setReport(data);
       }).catch(() => { if (active) setError(''); });
-    const timer = window.setTimeout(() => setIntro(false), 3400);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [token, access]);
-
-  async function authenticate(form: FormData) {
-    setBusy(true);
-    try {
-      const response = await fetch(BASE + '/v1/patient/login', {
-        method: 'POST', redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: form.get('email'), password: form.get('password') }),
-      });
-      if (!response.ok) throw new Error();
-      const data = await response.json();
-      if (!data.token || data.token === access) throw new Error();
-      setSignIn(false);
-      setAccess(data.token);
-    } catch { setDenied(true); }
-    finally { setBusy(false); }
-  }
+    return () => { active = false; };
+  }, [token]);
 
   async function download() {
     setBusy(true);
     try {
-      const response = await fetchReport(api.public.pdfUrl(token), access);
+      const response = await fetchReport(api.public.pdfUrl(token));
       if (!response.ok) throw new Error();
       const link = document.createElement('a');
       link.href = URL.createObjectURL(await response.blob());
@@ -124,22 +94,6 @@ function ReportContent({ token }: { token: string }) {
     } catch { setError(''); }
     finally { setBusy(false); }
   }
-
-  if (signIn) return (
-    <main className="scan-error">
-      <ReportLanguageSelect />
-      <form style={{ display: 'grid', gap: 16, maxWidth: '90vw' }} onSubmit={event => {
-        event.preventDefault();
-        void authenticate(new FormData(event.currentTarget));
-      }}>
-        <h1>{copy.secureReport}</h1>
-        <label className="login-field">{t.emailField}<input name="email" type="email" autoComplete="username" required /></label>
-        <label className="login-field">{t.loginPassword}<input name="password" type="password" autoComplete="current-password" required /></label>
-        {denied && <p role="alert">{copy.verificationFailed}</p>}
-        <button className="button primary" disabled={busy}>{busy ? t.loginSubmitting : t.loginSubmit}</button>
-      </form>
-    </main>
-  );
 
   if (error !== null) return (
     <main className="scan-error">
@@ -166,18 +120,17 @@ function ReportContent({ token }: { token: string }) {
     );
   }
 
-  if (intro || !report) return (
+  if (!report) return (
     <main className="scan-cinematic">
       <ReportLanguageSelect />
       <div className="scan-stars" aria-hidden="true" />
       <div className="scan-orbit" aria-hidden="true"><i /><i /><i /><span /></div>
       <div className="scan-cinematic-copy" aria-live="polite">
         <span>{copy.secureReport}</span>
-        <h1>{report ? copy.verified : copy.verifying}</h1>
-        <p>{report ? `${copy.report} ${report.report_id} · ${copy.signatureValid}` : copy.verifyingDetail}</p>
+        <h1>{copy.verifying}</h1>
+        <p>{copy.verifyingDetail}</p>
         <div className="scan-cinematic-line"><i /></div>
       </div>
-      {report && <button type="button" onClick={() => setIntro(false)}>{copy.enterReport} ↗</button>}
     </main>
   );
 
@@ -240,8 +193,8 @@ function ReportContent({ token }: { token: string }) {
         <div className="scan-section-heading"><span>01</span><div><h2>{copy.imageHeading}</h2><p>{copy.compareInstructions}</p></div></div>
         <div className="scan-comparison">
           <div key={eye} className="scan-comparison-frame">
-            {report.has_photo ? <ReportPhoto access={access} url={photoUrl} alt={copy.photoAlt} /> : <div className="scan-no-image">{copy.noImage}</div>}
-            {report.has_heatmap && <div className="scan-heatmap-layer" style={{ clipPath: `inset(0 ${100 - reveal}% 0 0)` }}><ReportPhoto access={access} url={heatmapUrl} alt={copy.overlayAlt} /></div>}
+            {report.has_photo ? <ReportPhoto url={photoUrl} alt={copy.photoAlt} /> : <div className="scan-no-image">{copy.noImage}</div>}
+            {report.has_heatmap && <div className="scan-heatmap-layer" style={{ clipPath: `inset(0 ${100 - reveal}% 0 0)` }}><ReportPhoto url={heatmapUrl} alt={copy.overlayAlt} /></div>}
             <div className="scan-divider" style={{ left: `${reveal}%` }}><i /></div>
             <span className="scan-image-label original">{scan?.image_enhanced ? copy.enhanced : copy.original}</span>
             <span className="scan-image-label attention">{copy.aiAttention}</span>
