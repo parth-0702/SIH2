@@ -1,0 +1,165 @@
+.offline-capture-panel {
+  max-width: 1450px;
+  margin: 0 auto 28px;
+  padding: clamp(16px, 2.4vw, 24px);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 4px 16px #274f4605;
+}
+
+.offline-capture-setup,
+.offline-capture-queue,
+.offline-capture-message { margin-top: 16px; }
+
+.offline-capture-header,
+.offline-capture-toolbar,
+.offline-capture-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.offline-capture-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 260px;
+}
+
+.offline-capture-icon {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border: 1px solid #d7eae5;
+  border-radius: 12px;
+  background: #edf6f2;
+  color: var(--accent);
+}
+
+.offline-capture-panel :is(h2, h3) {
+  color: var(--ink);
+  font-weight: 650;
+  letter-spacing: normal;
+  line-height: 1.35;
+}
+
+.offline-capture-panel h2 { font-size: 17px; }
+.offline-capture-panel h3 { font-size: 14px; }
+.offline-capture-panel p { font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.offline-capture-heading p { margin-top: 3px; }
+
+.offline-capture-setup {
+  position: static;
+  width: 100%;
+  margin-inline: 0;
+  padding: 14px;
+  color: var(--ink);
+  background: #f6faf9;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.offline-capture-setup p { margin-top: 6px; }
+.offline-capture-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+.offline-capture-queue {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.offline-capture-toolbar {
+  padding: 10px 14px;
+  background: #f4f9f7;
+}
+
+.clinical-workspace .offline-capture-sync {
+  justify-content: center;
+  gap: 8px;
+  min-inline-size: 118px;
+}
+
+.offline-capture-sync .workspace-icon { width: 17px; height: 17px; }
+
+.clinical-workspace .offline-capture-queue[data-syncing='true'] .offline-capture-sync:disabled {
+  cursor: wait;
+  color: #205e5b;
+  background: #dcefeb;
+  border-color: #cee5df;
+}
+
+.offline-capture-progress { height: 3px; overflow: hidden; background: #dcefeb; }
+
+.offline-capture-progress::before {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #3e8e80;
+}
+
+.offline-capture-list { list-style: none; margin: 0; padding: 0; }
+.offline-capture-list > li { padding: 11px 14px; border-top: 1px solid var(--line); }
+.offline-capture-row { gap: 6px 12px; }
+.offline-capture-row strong { overflow-wrap: anywhere; font-size: 13px; }
+
+.offline-capture-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 20px;
+  background: #eaf2f5;
+  color: #355a68;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.offline-capture-state::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.offline-capture-state[data-attention='true'] { background: #fbf0dc; color: #764d18; }
+.offline-capture-review { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }
+.offline-capture-review p { flex: 1 1 240px; }
+
+.offline-capture-panel .offline-capture-message {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #edf4f3;
+  color: #314f56;
+}
+
+@media (max-width: 540px) {
+  .offline-capture-panel { margin-bottom: 20px; }
+  .offline-capture-header > .button,
+  .offline-capture-toolbar > .button { width: 100%; justify-content: center; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .offline-capture-queue[data-syncing='true'] .offline-capture-sync .workspace-icon {
+    animation: offline-capture-spin 1s linear infinite;
+  }
+
+  .offline-capture-progress::before {
+    width: 40%;
+    animation: offline-capture-progress 1.35s ease-in-out infinite;
+  }
+}
+
+@keyframes offline-capture-spin { to { transform: rotate(360deg); } }
+
+@keyframes offline-capture-progress {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
