@@ -74,7 +74,8 @@ Use team code `HWA26-4KQ6` throughout the submission. The deadline is **20 Decem
 | `HWA26-4KQ6_code.zip` | Include `.git`. Exclude dependency directories, virtual environments, local environment files and private keys. |
 | [README](../README.md) | Check [setup](../README.md#getting-started), environment variables, [tests](../README.md#testing-and-quality-gates) and [architecture](../README.md#architecture). |
 | `HWA26-4KQ6_docs.pdf` | Match the screenshots to R1–R5 and NFR using synthetic cases. |
-| `HWA26-4KQ6_demo.mp4` | Record each requirement in 4–6 minutes. The [outline](SUBMISSION.md#recording-outline) targets five minutes. |
+| `screenshots.zip` | Include only PNG, JPG or WebP screenshots in the screenshots folder. Maximum 50 MB. |
+| `HWA26-4KQ6_demo.mp4` | Show each requirement in 4–5 minutes, within the portal limit of 300 MB. The [outline](SUBMISSION.md#recording-outline) targets five minutes. |
 | [EVIDENCE.md](../EVIDENCE.md) (recommended) | Check each file, test, screenshot and timestamp against the final revision and recording. |
 
 ## Event rules
